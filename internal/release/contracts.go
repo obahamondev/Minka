@@ -54,6 +54,7 @@ func (a Artifact) Validate(final, profile string, required []string) error {
 }
 
 type Profile struct {
+	DestinationHash                                                       string
 	Project, Version, Target, Environment, Policy, BuildProfile, Registry string
 	Production, PermitRollback, SchemaCompatible                          bool
 	CostMicros, CapMicros                                                 int64
