@@ -200,6 +200,9 @@ func (w *wire) start(ctx context.Context) error {
 	if e := w.rpc(ctx, 1, "initialize", fields{"clientInfo": fields{"name": "minka", "title": "Minka", "version": "0.1.0"}}, &hello); e != nil {
 		return e
 	}
+	if strings.TrimSpace(hello.UserAgent) == "" {
+		return ErrProtocol
+	}
 	if e := w.send(ctx, fields{"method": "initialized", "params": fields{}}); e != nil {
 		return e
 	}
@@ -216,14 +219,28 @@ func (w *wire) start(ctx context.Context) error {
 		params["threadId"] = r.Resume.Thread
 	}
 	var thread struct {
-		Thread struct{ ID string }
-		Model  string
+		Thread                     struct{ ID string }
+		Model, Cwd, ApprovalPolicy string
+		Sandbox                    struct {
+			Type          string
+			NetworkAccess *bool
+			WritableRoots []string
+		}
 	}
 	if e := w.rpc(ctx, 2, method, params, &thread); e != nil {
 		return e
 	}
-	if !domain.ID(thread.Thread.ID) || r.Resume != nil && thread.Thread.ID != r.Resume.Thread || thread.Model != "" && thread.Model != r.Scope.Model {
+	if !domain.ID(thread.Thread.ID) || r.Resume != nil && thread.Thread.ID != r.Resume.Thread || thread.Model != r.Scope.Model {
 		return ErrProtocol
+	}
+	// Refuse an unexpected effective policy before sending the prompt.
+	if thread.Cwd != "/work" || thread.ApprovalPolicy != "on-request" || thread.Sandbox.Type != policy["type"] || thread.Sandbox.NetworkAccess == nil || *thread.Sandbox.NetworkAccess {
+		return domain.ErrDenied
+	}
+	for _, path := range thread.Sandbox.WritableRoots {
+		if r.Scope.Role != "implement" || path != "/work" {
+			return domain.ErrDenied
+		}
 	}
 	w.result.Session.Thread = thread.Thread.ID
 	if r.Checkpoint != nil {

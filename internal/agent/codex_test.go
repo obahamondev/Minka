@@ -29,7 +29,8 @@ func (p peer) Open(ctx context.Context, _ Scope) (io.ReadWriteCloser, error) {
 			case "initialize":
 				fmt.Fprintln(server, `{"id":1,"result":{"userAgent":"stub"}}`)
 			case "thread/start", "thread/resume":
-				fmt.Fprintln(server, `{"id":2,"result":{"thread":{"id":"thread-1"}}}`)
+				network := p.scenario == "unsafe"
+				fmt.Fprintf(server, `{"id":2,"result":{"thread":{"id":"thread-1"},"model":"example","cwd":"/work","approvalPolicy":"on-request","sandbox":{"type":"readOnly","networkAccess":%t}}}`+"\n", network)
 			case "turn/start":
 				fmt.Fprint(server, `{"id":3,"result":{"turn":`)
 				fmt.Fprintln(server, `{"id":"turn-1"}}}`)
@@ -93,7 +94,7 @@ func request() Request {
 	}}
 }
 func TestProtocol(t *testing.T) {
-	for scenario, want := range map[string]error{"ok": nil, "idle": ErrIdle, "approval": ErrApproval, "quota": ErrQuota, "failed": ErrFailed, "wrong": ErrProtocol, "eof": domain.ErrUnknown, "malformed": domain.ErrUnknown} {
+	for scenario, want := range map[string]error{"ok": nil, "idle": ErrIdle, "approval": ErrApproval, "quota": ErrQuota, "unsafe": domain.ErrDenied, "failed": ErrFailed, "wrong": ErrProtocol, "eof": domain.ErrUnknown, "malformed": domain.ErrUnknown} {
 		t.Run(scenario, func(t *testing.T) {
 			r, e := (Codex{peer{scenario}}).Run(t.Context(), request())
 			if !errors.Is(e, want) {

@@ -113,7 +113,7 @@ func (s *testLink) Open(_ context.Context, scope agent.Scope) (io.ReadWriteClose
 				if p.Cwd != "/work" || p.Sandbox != sandbox || p.Model != scope.Model || p.ApprovalPolicy != "on-request" {
 					return
 				}
-				response = object{"thread": object{"id": thread}, "model": scope.Model}
+				response = object{"thread": object{"id": thread}, "model": scope.Model, "cwd": "/work", "approvalPolicy": "on-request", "sandbox": object{"type": kind, "networkAccess": false}}
 			case "turn/start":
 				policy := p.SandboxPolicy
 				if p.ThreadID != thread || p.ApprovalPolicy != "on-request" || policy.Type != kind || policy.NetworkAccess == nil || *policy.NetworkAccess || p.OutputSchema.AdditionalProperties == nil || *p.OutputSchema.AdditionalProperties || len(p.OutputSchema.Required) == 0 || len(p.Input) != 1 || !strings.Contains(p.Input[0].Text, expect) {
