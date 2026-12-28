@@ -54,7 +54,7 @@ func (r *Run) pinned() bool {
 	return r.Workflow.Validate() == nil && r.Profile.Valid() && r.Profile.Project == r.Item.Project && r.Pin == domain.Key(r.Workflow, r.Profile, r.Item) && r.ID == domain.Key(r.Item.Ref.Key(), r.Pin)
 }
 func (r *Run) Terminal() bool {
-	return slices.Contains([]string{"fixture_verified", "staging_verified", "prod_verified", "rolled_back", "incident", "rejected", "duplicate", "canceled", "superseded", "report_delivered", "failed", "revoked"}, r.State)
+	return slices.Contains([]string{"done", "fixture_verified", "staging_verified", "prod_verified", "rolled_back", "incident", "rejected", "duplicate", "canceled", "superseded", "report_delivered", "failed", "revoked"}, r.State)
 }
 func (r *Run) Nodes() []workflow.Node {
 	nodes := r.Workflow.Nodes
@@ -161,7 +161,7 @@ func (t *transaction) dependencies(r *Run) (bool, error) {
 		if project != r.Item.Project {
 			return false, domain.ErrDenied
 		}
-		if state != "prod_verified" && !(r.Workflow.Mode == "fixture" && state == "fixture_verified") && !(r.Workflow.Mode == "preview" && state == "staging_verified") {
+		if state != "done" && !(r.Workflow.Mode == "fixture" && state == "fixture_verified") && !(r.Workflow.Mode == "preview" && state == "staging_verified") {
 			return false, nil
 		}
 	}

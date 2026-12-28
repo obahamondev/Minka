@@ -1,0 +1,58 @@
+package main
+
+import (
+	"context"
+	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/store"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestCLIApprovalResumeAndRestore(t *testing.T) {
+	t.Chdir("../..")
+	ctx := context.Background()
+	dir := filepath.Join(t.TempDir(), "private")
+	if e := run(ctx, []string{"run", "-state", dir}); e != nil {
+		t.Fatal(e)
+	}
+	db, e := store.SQLite(ctx, filepath.Join(dir, "state.sqlite"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	ids, e := db.List(ctx)
+	if e != nil || len(ids) != 1 {
+		t.Fatal(e)
+	}
+	id := ids[0]
+	before, e := db.Load(ctx, id)
+	db.Close()
+	if e != nil || before.Wait == nil {
+		t.Fatal(e)
+	}
+	if e = run(ctx, []string{"approve", "-state", dir, "-id", id, "-subject", before.Wait.Subject}); e != nil {
+		t.Fatal(e)
+	}
+	if e = run(ctx, []string{"resume", "-state", dir, "-id", id, "-until", "implement"}); e != nil {
+		t.Fatal(e)
+	}
+	dest := filepath.Join(t.TempDir(), "restore")
+	if e = run(ctx, []string{"backup", "-state", dir, "-out", dest}); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = os.Stat(filepath.Join(dest, "COMPLETE")); e != nil {
+		t.Fatal(e)
+	}
+	restored, e := store.SQLite(ctx, filepath.Join(dest, "state.sqlite"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	after, e := restored.Load(ctx, id)
+	restored.Close()
+	if e != nil || after.Records["spec"] != before.Records["spec"] || !domain.Digest(after.Records["implement"].Output) {
+		t.Fatal(e)
+	}
+	if e = run(ctx, []string{"show", "-state", dest, "-id", id, "-node", "implement", "-file", "candidate.json"}); e != nil {
+		t.Fatal(e)
+	}
+}
