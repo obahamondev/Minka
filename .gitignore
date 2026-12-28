@@ -1,0 +1,9 @@
+/.minka/
+/minka
+/bin/
+*.sqlite*
+*.test
+*.prof
+.env
+.env.*
+coverage.out
