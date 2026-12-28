@@ -1,0 +1,31 @@
+# Experimental delivery integrations
+
+These modules are separate from the pilot. None runs on startup, in the demo or as a side effect of repository publication. No hosted resources or deployment credentials are required by local tests.
+
+## Trust boundary
+
+Only a trusted controller may construct a release broker, destination binding and authorization callback. Each binding names a pre-provisioned revision and pins the entire destination, including its probe URL. A staging write requires an active operation permit. Production additionally requires enablement and a non-expired grant for the exact release, environment, policy, configuration, stage evidence and actor. The driver transports are privileged implementation details. Never expose them directly as tools to an agent.
+
+Read the target again after a write. If readiness or the outcome is uncertain, park the operation and inspect it. A probe must report source, digest, readiness, health and business smoke status. A previous deployment is eligible for a single recovery only when policy permits, schema compatibility is recorded and prior verification is available. Recheck the restored target or escalate an incident. The adapter implements a point-in-time probe. Configure observation windows and authenticated application probes for a real project before promotion.
+
+## AWS
+
+- GitHub Actions uses [OIDC federation](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws). Restrict the role subject to the intended repository and protected environment and restrict audience to STS. The optional Go SDK module accepts an explicit web-identity token retriever. It does not discover personal credentials.
+- Secret references select a versioned Secrets Manager ARN by binding and purpose. The local artifact store and [conditional S3 writes](https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutObject.html) share a SHA-256 contract. CloudWatch metrics omit unknown token usage. Configure retention, encryption, allowed prefixes and a cost limit before use.
+- The ECR adapter checks repository tag immutability and matches the supplied OCI manifest to the accepted digest. A protected builder is responsible for layers, scan and SBOM. Registry tags only locate objects.
+- For [ECS](https://docs.aws.amazon.com/AmazonECS/latest/APIReference/API_UpdateService.html), pre-register a task definition and review all containers and roles in CDK. The adapter checks the application container digest and stable service revision. For [Lambda](https://docs.aws.amazon.com/lambda/latest/api/API_UpdateAlias.html), publish a numbered version first. The adapter checks its ZIP checksum or image digest and uses the current alias revision for a conditional switch.
+- The optional Go CDK app models retained, encrypted ECR and S3 resources with termination protection. Compilation does not synthesize or deploy it. Any future bootstrap, synthesis, diff, account selection, cost approval and deployment are separate operator actions. Retention means cleanup requires a reviewed data lifecycle.
+
+## Other project profiles
+
+The Vercel adapter inspects a ready, project-scoped prebuilt deployment and matching source and digest metadata. It does not rebuild a staging artifact during [promotion](https://vercel.com/docs/rest-api/projects/point-production-traffic-to-a-given-deployment) or [rollback](https://vercel.com/docs/rest-api/projects/point-production-traffic-to-a-previous-production-deployment-by-id). Validate provenance and effective environment configuration separately. Supabase projects require an independent PostgreSQL migration plan with backward compatibility, verification and a forward fix. Application rollback never implies database rollback.
+
+## Offline checks
+
+```sh
+go test ./internal/release
+(cd integrations/aws && go test ./...)
+(cd infra/cdk && go build -o /dev/null .)
+```
+
+The tests use local transports. They cannot establish cloud IAM access, hosted runtime availability, a passing real smoke test, provider billing or working production recovery.
