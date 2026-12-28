@@ -75,7 +75,7 @@ func open(ctx context.Context, driver, dsn string) (*DB, error) {
 	if e == nil {
 		var v int
 		e = tx.QueryRowContext(ctx, "SELECT MAX(version) FROM schema_version").Scan(&v)
-		if v != 1 {
+		if v != 2 {
 			e = domain.ErrInvalid
 		}
 	}

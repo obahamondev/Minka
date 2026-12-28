@@ -46,3 +46,8 @@ CREATE TABLE IF NOT EXISTS operations (
   intent TEXT NOT NULL, state TEXT NOT NULL, receipt TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS revocations (policy_hash TEXT PRIMARY KEY, revoked BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS cost_holds (
+  op_key TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id),
+  reserved BIGINT NOT NULL, settled BIGINT, receipt TEXT NOT NULL DEFAULT ''
+);
+INSERT INTO schema_version(version) VALUES(2) ON CONFLICT DO NOTHING;

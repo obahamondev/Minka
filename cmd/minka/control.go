@@ -9,18 +9,21 @@ import (
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/engine"
 	"github.com/obahamondev/Minka/internal/store"
+	"github.com/obahamondev/Minka/internal/telemetry"
 	"github.com/obahamondev/Minka/internal/workflow"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
-const help = `minka doctor
+const help = `minka list [-state DIR]
+minka backup -out NEW_DIR [-state DIR]
+minka doctor
 minka poll|serve -binding FILE -base SHA [-state DIR]
 minka demo [-ticket FILE] [-out NEW_DIR]
 minka validate [-workflow FILE]
 minka run [-ticket FILE] [-state DIR] [-scenario green] [-auto] [-until NODE]
-minka status|events|resume|cancel|inspect -id RUN [-state DIR]
+minka status|events|trace|resume|cancel|inspect -id RUN [-state DIR]
 minka approve|reject -id RUN -subject WAIT_DIGEST [-state DIR]
 minka wake -id RUN -subject WAIT_DIGEST -source fixture-ci [-state DIR]
 minka show -id RUN -node NODE -file FILE [-state DIR]
@@ -33,6 +36,7 @@ func printJSON(v any) error {
 }
 func control(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	dest := f.String("out", "", "new backup directory")
 	dir := f.String("state", ".minka", "private state directory")
 	manifest := f.String("workflow", "workflows/mvp.yaml", "trusted workflow")
 	ticket := f.String("ticket", "testdata/health.json", "ticket file")
@@ -50,7 +54,7 @@ func control(ctx context.Context, args []string) error {
 	if f.NArg() != 0 {
 		return domain.ErrInvalid
 	}
-	if args[0] != "run" && !domain.Digest(*id) {
+	if args[0] != "run" && args[0] != "list" && args[0] != "backup" && !domain.Digest(*id) {
 		return fmt.Errorf("supply -id with the full run digest")
 	}
 	if e := os.MkdirAll(*dir, 0700); e != nil {
@@ -73,6 +77,17 @@ func control(ctx context.Context, args []string) error {
 	fixture := &engine.Fixture{State: db, Objects: objects, WorkDir: *dir}
 	c := engine.Controller{State: db, Objects: objects, Worker: fixture, Observe: func(step, status string) { fmt.Fprintln(os.Stderr, step, status) }}
 	switch args[0] {
+	case "list":
+		ids, e := db.List(ctx)
+		if e != nil {
+			return e
+		}
+		return printJSON(ids)
+	case "backup":
+		if *dest == "" {
+			return domain.ErrInvalid
+		}
+		return db.BackupLocal(ctx, *dir, *dest)
 	case "run":
 		b, e := os.ReadFile(*manifest)
 		if e != nil {
@@ -109,6 +124,16 @@ func control(ctx context.Context, args []string) error {
 			return e
 		}
 		return summary(r)
+	case "trace":
+		r, e := db.Load(ctx, *id)
+		if e != nil {
+			return e
+		}
+		events, e := db.Events(ctx, *id)
+		if e != nil {
+			return e
+		}
+		return telemetry.Write(os.Stdout, r, events)
 	case "events":
 		events, e := db.Events(ctx, *id)
 		if e != nil {

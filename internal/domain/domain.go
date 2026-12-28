@@ -138,15 +138,15 @@ type Budget struct {
 }
 
 func (b Budget) Valid() bool {
-	return b.Turns > 0 && b.Turns <= 100 && b.Attempts > 0 && b.Attempts <= 5 && b.Rework >= 0 && b.Rework <= 5 && b.Seconds > 0 && b.Seconds <= 86400 && b.Spend >= 0 && (b.Tokens == nil || *b.Tokens > 0)
+	return b.Turns > 0 && b.Turns <= 100 && b.Attempts > 0 && b.Attempts <= 5 && b.Rework >= 0 && b.Rework <= 5 && b.Seconds > 0 && b.Seconds <= 86400 && b.Spend >= 0 && b.Spend <= 1000000000 && (b.Tokens == nil || *b.Tokens > 0)
 }
 
 type Usage struct {
-	Turns, Attempts, Rework int
-	Tokens                  *int64
-	Unknown                 bool
-	QuotaStopped            bool
-	SpentMicros             int64
+	Turns, Attempts, Rework     int
+	Tokens                      *int64
+	Unknown                     bool
+	QuotaStopped                bool
+	SpentMicros, ReservedMicros int64
 }
 
 func (u Usage) Admit(b Budget) error {
@@ -157,6 +157,10 @@ func (u Usage) Admit(b Budget) error {
 }
 func (u *Usage) Settle(tokens *int64) {
 	if tokens == nil || *tokens < 0 {
+		u.Unknown = true
+		return
+	}
+	if u.Tokens != nil && *tokens > int64(1<<63-1)-*u.Tokens {
 		u.Unknown = true
 		return
 	}
