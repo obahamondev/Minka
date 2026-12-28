@@ -5,10 +5,12 @@
 package workspace
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"github.com/obahamondev/Minka/internal/agent"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/phase"
@@ -36,8 +38,18 @@ func Probe(ctx context.Context) error {
 	args := append(flags(), "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--tmpfs", "/tmp", "--proc", "/proc", "--dev", "/dev", "--", "/usr/bin/true")
 	c := exec.CommandContext(ctx, bwrap, args...)
 	c.Env = []string{}
-	if e := c.Run(); e != nil {
-		return ErrIsolation
+	if output, e := c.CombinedOutput(); e != nil {
+		// Only fixed reason codes reach operator logs.
+		switch {
+		case errors.Is(e, os.ErrNotExist):
+			return fmt.Errorf("%w: bubblewrap missing", ErrIsolation)
+		case ctx.Err() != nil:
+			return fmt.Errorf("%w: probe deadline", ErrIsolation)
+		case bytes.Contains(output, []byte("NETLINK_ROUTE")) && bytes.Contains(output, []byte("Operation not permitted")):
+			return fmt.Errorf("%w: network namespace, NETLINK_ROUTE denied", ErrIsolation)
+		default:
+			return fmt.Errorf("%w: namespace probe failed", ErrIsolation)
+		}
 	}
 	return nil
 }
