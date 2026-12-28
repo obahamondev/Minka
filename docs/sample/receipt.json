@@ -1,0 +1,33 @@
+{
+  "Mode": "local-template",
+  "Ticket": "sha256:e87387f62920e3e5158ade24b8c64d8b596dbf4035cc34fd67571fee3179236e",
+  "Spec": "sha256:87aba5af3bfe109d6055ec2e1c85e53c379bb1440eee640d9c5a12537b0e1ac1",
+  "Candidate": {
+    "Base": "18aa8b079a5f5f251788b77a7f87091be63d31f0",
+    "Head": "431dff1773ff8d991c3494966511c099733a6c0e",
+    "Diff": "sha256:8780b264aa2ad6ff830411f2fe33eeccdc8bdc061cab9e6553d6e680a9d712a5",
+    "Files": {
+      "main.go": "sha256:5e074c1454875ddbedc53300a40544a532521db317bc3597ddec6a3c6246641a"
+    }
+  },
+  "Build": {
+    "SHA": "431dff1773ff8d991c3494966511c099733a6c0e",
+    "CommandHash": "sha256:cf57fcbc1b7d13e511b179336ed058bc247eb20c05de3fab5de5dcaa7348a104",
+    "LogDigest": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "Toolchain": "go1.26.12",
+    "Exit": 0,
+    "Passed": 0,
+    "DurationMS": 7389
+  },
+  "QA": {
+    "SHA": "431dff1773ff8d991c3494966511c099733a6c0e",
+    "CommandHash": "sha256:609d6c0cdc03122b9b05e8c8dfb3aba026e90683b819fb57d3f71db41b2bcbfe",
+    "LogDigest": "sha256:6f19acc03ae968911464814a37fcd778698992946cb1c446317d829091a08cf2",
+    "Toolchain": "go1.26.12",
+    "Exit": 0,
+    "Passed": 3,
+    "DurationMS": 3622
+  },
+  "Binary": "sha256:d4aeb6a10302969cd7c6b65bbe9ec96df4e16f2c2b825194fdf00627a5fed143",
+  "Result": "fixture_verified"
+}

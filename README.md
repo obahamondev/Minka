@@ -1,2 +1,35 @@
 # Minka
-Codex-first, durable agentic software delivery orchestration in Go
+
+Minka is a Go controller for ticket-driven software delivery. Start with one local ticket. No cloud credentials, containers, model calls or remote repositories are needed to run the example.
+
+## Run the four-step pilot
+
+Use Linux, Go 1.26, Git at `/usr/bin/git` and a C compiler for SQLite. Run from the checkout root. On first use, Go downloads the pinned controller dependencies.
+
+```sh
+go mod download
+go mod verify
+go run ./cmd/minka validate
+go run ./cmd/minka demo -ticket testdata/health.json -out demo-output
+cat demo-output/spec.md
+cat demo-output/candidate.patch
+cat demo-output/receipt.json
+sha256sum demo-output/service
+```
+
+Choose a new output directory for each demo. The controller refuses to replace an existing one.
+
+1. **Specify.** SAMPLE-17 produces a Markdown specification, architecture, acceptance criteria and a delivery plan.
+2. **Develop.** A deterministic template generates a standalone Go service. Its local Git branch starts from an empty module. The candidate records the real base and head commits, file and patch hashes.
+3. **Build.** Go compiles the candidate to `service` with dependency downloads disabled. The receipt includes the binary digest and process result.
+4. **Test.** Go runs independent HTTP assertions against the generated handler. GET /healthz must return 200 with JSON status ok, POST must return 405 and an unknown path must return 404. Each required test must report a pass. Inspect `test.log` for the JSON events.
+
+The example accepts a bounded requirement of the form `GET /ready returns 200 with a JSON status of healthy`. Edit the sample description and increment its revision to try another route. Arbitrary prose, repository code and shell commands are outside the generator's input language. The result is **fixture_verified**. Compilation and tests run locally. The template stands in for an agent. No release, cloud, model or live tracker is involved.
+
+[Example specification](docs/sample/spec.md) · [Generated source](docs/sample/main.go.txt) · [Local receipt](docs/sample/receipt.json) · [Verification map](docs/acceptance.md)
+
+## Architecture
+
+Codex is the initial agent target. GitHub Issues, GitHub pull requests and Actions are the default collaboration path. For AWS projects, prefer Docker and ECR, with infrastructure reviewed in CDK. Vercel and Supabase are alternatives when selected in the project architecture. The core uses typed interfaces. It keeps local state in SQLite with a PostgreSQL storage contract.
+
+For hosted installations, prefer GitHub OIDC and AWS Secrets Manager, immutable S3 artifacts, and OpenTelemetry signals for CloudWatch. These are design choices. They do not enable paid services or create infrastructure. See [architecture decisions](docs/specs/decisions.md) for scope and trust boundaries.
