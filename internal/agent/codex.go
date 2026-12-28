@@ -188,6 +188,11 @@ func (w *wire) start(ctx context.Context) error {
 		return ErrProtocol
 	}
 	w.result.Session.Thread = thread.Thread.ID
+	if r.Checkpoint != nil {
+		if e := r.Checkpoint(w.result.Session); e != nil {
+			return e
+		}
+	}
 	w.notify("thread")
 	var turn struct{ Turn struct{ ID, Status string } }
 	if e := w.rpc(ctx, 3, "turn/start", fields{"threadId": thread.Thread.ID, "input": []fields{{"type": "text", "text": r.Prompt}}, "effort": r.Scope.Effort, "sandboxPolicy": policy, "approvalPolicy": "on-request", "outputSchema": r.Schema}, &turn); e != nil {
@@ -197,6 +202,11 @@ func (w *wire) start(ctx context.Context) error {
 		return ErrProtocol
 	}
 	w.result.Session.Turn = turn.Turn.ID
+	if r.Checkpoint != nil {
+		if e := r.Checkpoint(w.result.Session); e != nil {
+			return e
+		}
+	}
 	w.notify("started")
 	return nil
 }
@@ -246,6 +256,9 @@ func (w *wire) stream(ctx context.Context) error {
 			session.Total = total
 			w.result.Tokens = &delta
 			w.notify("usage")
+			if w.request.MaxTokens != nil && delta > *w.request.MaxTokens {
+				return domain.ErrBudget
+			}
 		case "item/completed":
 			if n.ThreadID != session.Thread || n.TurnID != session.Turn {
 				return ErrProtocol

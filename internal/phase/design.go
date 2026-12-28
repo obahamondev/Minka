@@ -94,3 +94,13 @@ func (d Design) Assess(p Policy) (Assessment, error) {
 	manual := !p.LowRiskAuto || d.Risk != "low" || p.Target != d.Target || d.Destructive || d.NewScope || d.NewRegion || d.ProductionChange || d.Migration == "manual" || d.CostMicros == nil || *d.CostMicros > 0
 	return Assessment{Digest: domain.Key(p, d), Review: manual}, nil
 }
+
+func (d Design) Markdown() string {
+	var b strings.Builder
+	b.WriteString("# " + d.Project + " / " + d.Revision + "\n\n" + d.Requirement + "\n\n## Outcome\n" + d.Outcome + "\n\n## Non-goals\n" + strings.Join(d.NonGoals, "\n") + "\n\n## Acceptance\n")
+	for _, c := range d.Criteria {
+		b.WriteString("- " + c.ID + " [" + c.Environment + "] " + c.Input + " → " + c.Expected + " (" + c.Check + ")\n")
+	}
+	b.WriteString("\n## Decision\n" + d.Decision + "\n\n## Risk\n" + d.Risk + "\n\n## Rollout\n" + d.Rollout + "\n\n## Rollback\n" + d.Rollback + "\n")
+	return b.String()
+}

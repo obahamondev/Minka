@@ -51,3 +51,9 @@ CREATE TABLE IF NOT EXISTS cost_holds (
   reserved BIGINT NOT NULL, settled BIGINT, receipt TEXT NOT NULL DEFAULT ''
 );
 INSERT INTO schema_version(version) VALUES(2) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS sessions (
+ run_id TEXT NOT NULL, epoch BIGINT NOT NULL, provider TEXT NOT NULL, thread_id TEXT NOT NULL,
+ data TEXT NOT NULL, PRIMARY KEY(run_id,epoch), UNIQUE(provider,thread_id),
+ FOREIGN KEY(run_id,epoch) REFERENCES attempts(run_id,epoch)
+);
+INSERT INTO schema_version(version) VALUES(3) ON CONFLICT DO NOTHING;

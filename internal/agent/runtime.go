@@ -39,14 +39,16 @@ type Event struct {
 	Tokens             *int64
 }
 type Request struct {
-	Scope    Scope
-	Resume   *Session
-	Deadline time.Time
-	Idle     time.Duration
-	Prompt   string
-	Schema   json.RawMessage
-	Validate func([]byte) error
-	Observe  func(Event)
+	Checkpoint func(Session) error
+	MaxTokens  *int64
+	Scope      Scope
+	Resume     *Session
+	Deadline   time.Time
+	Idle       time.Duration
+	Prompt     string
+	Schema     json.RawMessage
+	Validate   func([]byte) error
+	Observe    func(Event)
 }
 type Result struct {
 	Session Session

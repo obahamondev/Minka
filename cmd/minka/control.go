@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-const help = `minka list [-state DIR]
+const help = `minka list|tick [-state DIR]
 minka backup -out NEW_DIR [-state DIR]
 minka doctor
 minka poll|serve -binding FILE -base SHA [-state DIR]
@@ -54,7 +54,7 @@ func control(ctx context.Context, args []string) error {
 	if f.NArg() != 0 {
 		return domain.ErrInvalid
 	}
-	if args[0] != "run" && args[0] != "list" && args[0] != "backup" && !domain.Digest(*id) {
+	if args[0] != "run" && args[0] != "tick" && args[0] != "list" && args[0] != "backup" && !domain.Digest(*id) {
 		return fmt.Errorf("supply -id with the full run digest")
 	}
 	if e := os.MkdirAll(*dir, 0700); e != nil {
@@ -77,6 +77,12 @@ func control(ctx context.Context, args []string) error {
 	fixture := &engine.Fixture{State: db, Objects: objects, WorkDir: *dir}
 	c := engine.Controller{State: db, Objects: objects, Worker: fixture, Observe: func(step, status string) { fmt.Fprintln(os.Stderr, step, status) }}
 	switch args[0] {
+	case "tick":
+		r, e := c.Tick(ctx)
+		if e != nil || r == nil {
+			return e
+		}
+		return summary(r)
 	case "list":
 		ids, e := db.List(ctx)
 		if e != nil {

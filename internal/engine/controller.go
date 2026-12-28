@@ -62,6 +62,21 @@ func (c *Controller) Advance(ctx context.Context, id string, auto bool, until st
 		if e != nil {
 			return nil, e
 		}
+		if until != "" {
+			exists := false
+			for _, n := range r.Nodes() {
+				if n.ID == until {
+					exists = true
+					break
+				}
+			}
+			if !exists {
+				return r, domain.ErrInvalid
+			}
+			if r.Records[until].State == "succeeded" {
+				return r, nil
+			}
+		}
 		if auto && r.Workflow.Mode != "fixture" {
 			return r, domain.ErrDenied
 		}
@@ -72,7 +87,7 @@ func (c *Controller) Advance(ctx context.Context, id string, auto bool, until st
 		if r.State == "blocked" || r.State == "reconcile" {
 			return r, nil
 		}
-		if r.Wait != nil && auto && (r.Wait.Node == "spec_gate" || r.Wait.Node == "ci_merge_gate" || r.Wait.Node == "split_gate") {
+		if r.Wait != nil && r.Wait.Expires > time.Now().Unix() && auto && (r.Wait.Node == "spec_gate" || r.Wait.Node == "ci_merge_gate" || r.Wait.Node == "split_gate") {
 			if _, e = c.Read(ctx, r); e != nil {
 				return r, e
 			}
@@ -114,8 +129,12 @@ func (c *Controller) perform(ctx context.Context, l store.Lease) error {
 	deadline := time.Unix(l.Run.LeaseUntil, 0)
 	work, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
+	go c.watch(work, l, cancel)
 	in, e := c.Read(work, l.Run)
 	step := Step{Lease: l, Inputs: in, Output: artifacts.Bundle{}, Result: store.Outcome{Action: "ok"}}
+	if e == nil && c.Worker == nil {
+		e = domain.ErrDenied
+	}
 	if e == nil {
 		e = c.Worker.Execute(work, &step)
 	}
