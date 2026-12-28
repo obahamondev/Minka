@@ -14,7 +14,9 @@ The controller is a Go integration point. A trusted installation must implement 
 
 ## Protocol and isolation
 
-The [App Server wire guide](https://developers.openai.com/codex/app-server) defines the handshake and thread/turn messages. Minka correlates requests and terminal thread/turn identifiers, checks final JSON against the role contract and records session checkpoints. An unavailable usage count remains unknown. A role may resume only its own attempt with the same input, policy, model, workspace and account scope. An uncertain started turn is held for inspection. No cross-role history is copied.
+The [App Server wire guide](https://developers.openai.com/codex/app-server) defines the handshake and thread/turn messages. Minka correlates requests and terminal thread/turn identifiers, checks final JSON against the role contract and records session checkpoints. An unavailable usage count remains unknown. The final checkpoint records elapsed time, cumulative input, output, cache and reasoning counters when supplied, observed rate percentages and tool event counts. Raw command arguments and provider messages are excluded. Repeated usage snapshots count once. Unknown events and rate notifications do not reset the progress timer. The absolute deadline also applies during continuous output.
+
+A role may resume only its own attempt with the same input, policy, model, workspace and account scope. An uncertain started turn is held for inspection. No cross-role history is copied.
 
 The Linux launcher requires a dedicated immutable root filesystem, pinned Codex executable, private checkout, explicit authorization callback and a working user/network namespace probe. The bundled launcher is offline and has no host credential mounts. It cannot supply a live model connection. A separately reviewed model access boundary is required for live sessions. Do not mount a personal credential directory, use an unapproved connection or relax namespace policy to make a test pass.
 

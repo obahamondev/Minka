@@ -38,7 +38,7 @@ func Write(w io.Writer, r *store.Run, events []store.Event) error {
 	switch r.State {
 	case "failed", "blocked", "incident", "reconcile":
 		code = 2
-	case "fixture_verified", "staging_verified", "prod_verified":
+	case "fixture_verified", "pilot_verified", "staging_verified", "prod_verified", "done":
 		code = 1
 	}
 	span := obj{"traceId": traceID, "spanId": domain.Key(r.ID, "controller")[7:23], "name": "minka.ticket", "kind": 1, "startTimeUnixNano": nano(r.Created), "endTimeUnixNano": nano(events[len(events)-1].Time), "attributes": attrs, "events": entries, "status": obj{"code": code}}

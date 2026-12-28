@@ -34,6 +34,25 @@ func (p peer) Open(ctx context.Context, _ Scope) (io.ReadWriteCloser, error) {
 				fmt.Fprint(server, `{"id":3,"result":{"turn":`)
 				fmt.Fprintln(server, `{"id":"turn-1"}}}`)
 				switch p.scenario {
+				case "stream", "noise":
+					method := "item/agentMessage/delta"
+					if p.scenario == "noise" {
+						method = "unknown/heartbeat"
+					}
+					for range 50 {
+						if _, e := fmt.Fprintf(server, `{"method":"%s","params":{"threadId":"thread-1","turnId":"turn-1","delta":"ok"}}`+"\n", method); e != nil {
+							return
+						}
+						time.Sleep(6 * time.Millisecond)
+					}
+					continue
+				case "metrics":
+					fmt.Fprintln(server, `{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":35}}}}`)
+					fmt.Fprintln(server, `{"method":"item/started","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"commandExecution"}}}`)
+					fmt.Fprintln(server, `{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"commandExecution"}}}`)
+				case "reroute":
+					fmt.Fprintln(server, `{"method":"model/rerouted","params":{}}`)
+					continue
 				case "idle":
 					continue
 				case "wrong":
@@ -54,7 +73,7 @@ func (p peer) Open(ctx context.Context, _ Scope) (io.ReadWriteCloser, error) {
 					fmt.Fprintln(server, `{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"failed"}}}`)
 					continue
 				}
-				fmt.Fprintln(server, `{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-1","turnId":"turn-1","tokenUsage":{"total":{"totalTokens":17}}}}`)
+				fmt.Fprintln(server, `{"method":"thread/tokenUsage/updated","params":{"threadId":"thread-1","turnId":"turn-1","tokenUsage":{"total":{"totalTokens":17,"inputTokens":10,"cachedInputTokens":4,"outputTokens":7,"reasoningOutputTokens":2}}}}`)
 				fmt.Fprintln(server, `{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"agentMessage","text":"{\"ok\":true}"}}}`)
 				fmt.Fprintln(server, `{"method":"turn/completed","params":{"threadId":"thread-1","turn":{"id":"turn-1","status":"completed"}}}`)
 			case "turn/interrupt":
@@ -86,10 +105,44 @@ func TestProtocol(t *testing.T) {
 		})
 	}
 }
+func TestRuntimeBounds(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		want error
+	}{
+		{"metrics", nil}, {"capped", domain.ErrBudget}, {"reroute", domain.ErrDenied}, {"noise", ErrIdle}, {"stream", context.DeadlineExceeded},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			req := request()
+			switch test.name {
+			case "stream":
+				req.Deadline = time.Now().Add(100 * time.Millisecond)
+				req.Idle = time.Second
+			case "noise":
+				req.Idle = 100 * time.Millisecond
+			case "capped":
+				cap := int64(16)
+				req.MaxTokens = &cap
+			}
+			res, e := (Codex{peer{test.name}}).Run(t.Context(), req)
+			if !errors.Is(e, test.want) {
+				t.Fatal(e)
+			}
+			m := res.Session.Metrics
+			if test.name == "metrics" && (m == nil || m.PrimaryPercent == nil || *m.PrimaryPercent != 35 || m.Cumulative == nil || m.Cumulative.CachedInputTokens == nil || *m.Cumulative.CachedInputTokens != 4 || m.ToolRequests != 1 || m.ToolResults != 1) {
+				t.Fatal(m)
+			}
+			if test.name == "noise" && (m == nil || m.UnknownEvents == 0) {
+				t.Fatal(m)
+			}
+		})
+	}
+}
+
 func TestResumeBinding(t *testing.T) {
 	r := request()
 	count := int64(10)
-	r.Resume = &Session{r.Scope, "codex", "thread-1", "old", &count}
+	r.Resume = &Session{Scope: r.Scope, Provider: "codex", Thread: "thread-1", Turn: "old", Total: &count}
 	c := Codex{peer{"ok"}}
 	out, e := c.Run(t.Context(), r)
 	if e != nil || out.Tokens == nil || *out.Tokens != 7 {

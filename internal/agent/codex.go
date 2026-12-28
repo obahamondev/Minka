@@ -30,21 +30,23 @@ type notification struct {
 		Error      json.RawMessage
 	}
 	Item       struct{ Type, Text, Phase string }
-	TokenUsage struct{ Total struct{ TotalTokens *int64 } }
+	TokenUsage struct{ Total UsageSnapshot }
 	RateLimits struct {
-		Primary, Secondary *struct{ UsedPercent float64 }
+		Primary, Secondary *struct{ UsedPercent *float64 }
 	}
 }
 
 const frameLimit = 2 << 20
 
 type wire struct {
-	conn    io.ReadWriteCloser
-	frames  chan frame
-	done    chan struct{}
-	idle    time.Duration
-	result  Result
-	request Request
+	conn     io.ReadWriteCloser
+	frames   chan frame
+	done     chan struct{}
+	idle     time.Duration
+	progress time.Time
+	meter    Metrics
+	result   Result
+	request  Request
 }
 
 func (w *wire) read() {
@@ -83,16 +85,34 @@ func (w *wire) send(ctx context.Context, v any) error {
 	}
 }
 func (w *wire) notify(kind string) {
+	switch kind {
+	case "unknown":
+		w.meter.UnknownEvents++
+	case "tool_request":
+		w.meter.ToolRequests++
+	case "tool_result":
+		w.meter.ToolResults++
+	}
+	if kind != "unknown" && kind != "rate" && kind != "usage" {
+		w.progress = time.Now()
+	}
 	s := w.result.Session
 	if w.request.Observe != nil {
 		w.request.Observe(Event{kind, s.Thread, s.Turn, w.result.Tokens})
 	}
 }
 func (w *wire) receive(ctx context.Context) (frame, error) {
+	if e := ctx.Err(); e != nil {
+		return frame{}, e
+	}
+	remaining := w.idle - time.Since(w.progress)
+	if remaining <= 0 {
+		return frame{}, ErrIdle
+	}
 	select {
 	case <-ctx.Done():
 		return frame{}, ctx.Err()
-	case <-time.After(w.idle):
+	case <-time.After(remaining):
 		return frame{}, ErrIdle
 	case m, ok := <-w.frames:
 		if !ok {
@@ -106,16 +126,33 @@ func (w *wire) receive(ctx context.Context) (frame, error) {
 			}
 			return frame{}, domain.ErrDenied
 		}
+		if m.Method == "model/rerouted" {
+			return frame{}, domain.ErrDenied
+		}
 		if m.Method == "account/rateLimits/updated" {
 			var n notification
 			if json.Unmarshal(m.Params, &n) != nil {
 				return frame{}, ErrProtocol
 			}
 			a, b := n.RateLimits.Primary, n.RateLimits.Secondary
-			if a != nil && a.UsedPercent >= 100 || b != nil && b.UsedPercent >= 100 {
-				return frame{}, ErrQuota
+			if a != nil {
+				w.meter.PrimaryPercent = a.UsedPercent
+			}
+			if b != nil {
+				w.meter.SecondaryPercent = b.UsedPercent
 			}
 			w.notify("rate")
+			for _, value := range []*float64{w.meter.PrimaryPercent, w.meter.SecondaryPercent} {
+				if value == nil {
+					continue
+				}
+				if *value < 0 {
+					return frame{}, ErrProtocol
+				}
+				if *value >= 100 {
+					return frame{}, ErrQuota
+				}
+			}
 		}
 		if m.Method == "error" || len(m.Error) > 0 && string(m.Error) != "null" {
 			if strings.Contains(string(m.Error)+string(m.Params), "usageLimitExceeded") {
@@ -153,6 +190,7 @@ func (w *wire) rpc(ctx context.Context, id int, method string, params fields, ou
 		if json.Unmarshal(m.ID, &got) != nil || got != id || len(m.Result) == 0 || string(m.Result) == "null" || json.Unmarshal(m.Result, out) != nil {
 			return ErrProtocol
 		}
+		w.progress = time.Now()
 		return nil
 	}
 }
@@ -237,10 +275,15 @@ func (w *wire) stream(ctx context.Context) error {
 			if n.ThreadID != session.Thread || n.TurnID != session.Turn {
 				return ErrProtocol
 			}
-			total := n.TokenUsage.Total.TotalTokens
-			if total == nil || *total < 0 || session.Total != nil && *total < *session.Total {
+			snapshot := n.TokenUsage.Total
+			total := snapshot.TotalTokens
+			if !snapshot.valid() || session.Total != nil && *total < *session.Total {
 				return ErrProtocol
 			}
+			if session.Total == nil || *total > *session.Total {
+				w.progress = time.Now()
+			}
+			w.meter.Cumulative = &snapshot
 			base := int64(0)
 			if w.request.Resume != nil {
 				if w.request.Resume.Total == nil {
@@ -259,6 +302,15 @@ func (w *wire) stream(ctx context.Context) error {
 			if w.request.MaxTokens != nil && delta > *w.request.MaxTokens {
 				return domain.ErrBudget
 			}
+		case "item/started":
+			if n.ThreadID != session.Thread || n.TurnID != session.Turn {
+				return ErrProtocol
+			}
+			if n.Item.Type == "commandExecution" || n.Item.Type == "fileChange" || n.Item.Type == "mcpToolCall" {
+				w.notify("tool_request")
+			} else {
+				w.notify("item")
+			}
 		case "item/completed":
 			if n.ThreadID != session.Thread || n.TurnID != session.Turn {
 				return ErrProtocol
@@ -266,9 +318,18 @@ func (w *wire) stream(ctx context.Context) error {
 			if n.Item.Type == "agentMessage" && (n.Item.Phase == "" || n.Item.Phase == "final_answer") {
 				final = n.Item.Text
 			}
-			w.notify("item")
+			if n.Item.Type == "commandExecution" || n.Item.Type == "fileChange" || n.Item.Type == "mcpToolCall" {
+				w.notify("tool_result")
+			} else {
+				w.notify("item")
+			}
 		case "item/agentMessage/delta":
+			if n.ThreadID != session.Thread || n.TurnID != session.Turn {
+				return ErrProtocol
+			}
 			w.notify("delta")
+		case "account/rateLimits/updated":
+			continue
 		case "turn/completed":
 			if n.ThreadID != session.Thread || n.Turn.ID != session.Turn {
 				return ErrProtocol
@@ -283,8 +344,6 @@ func (w *wire) stream(ctx context.Context) error {
 			w.result.Output = b
 			w.notify("completed")
 			return nil
-		case "model/rerouted":
-			return domain.ErrDenied
 		default:
 			w.notify("unknown")
 		}
@@ -299,11 +358,12 @@ func (c Codex) Run(ctx context.Context, r Request) (Result, error) {
 	}
 	ctx, cancel := context.WithDeadline(ctx, r.Deadline)
 	defer cancel()
+	start := time.Now()
 	conn, e := c.Launcher.Open(ctx, r.Scope)
 	if e != nil {
 		return Result{}, e
 	}
-	w := &wire{conn: conn, frames: make(chan frame, 8), done: make(chan struct{}), idle: r.Idle, request: r}
+	w := &wire{progress: time.Now(), conn: conn, frames: make(chan frame, 8), done: make(chan struct{}), idle: r.Idle, request: r}
 	w.result.Session = Session{Scope: r.Scope, Provider: c.Name()}
 	defer conn.Close()
 	defer close(w.done)
@@ -316,5 +376,7 @@ func (c Codex) Run(ctx context.Context, r Request) (Result, error) {
 		defer stop()
 		_ = w.send(interrupt, fields{"id": 4, "method": "turn/interrupt", "params": fields{"threadId": w.result.Session.Thread, "turnId": w.result.Session.Turn}})
 	}
+	w.meter.WallMS = time.Since(start).Milliseconds()
+	w.result.Session.Metrics = &w.meter
 	return w.result, e
 }

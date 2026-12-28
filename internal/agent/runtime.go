@@ -29,10 +29,35 @@ func (s Scope) Valid() bool {
 	return domain.Digest(s.Run) && domain.Digest(s.Input) && domain.Digest(s.Policy) && s.Epoch > 0 && domain.ID(s.Account) && domain.ID(s.Workspace) && domain.ID(s.Model) && slices.Contains([]string{"low", "medium", "high"}, s.Effort) && slices.Contains([]string{"triage", "investigate", "spec", "implement", "qa_plan", "review"}, s.Role)
 }
 
+// UsageSnapshot is cumulative for a provider thread. Raw messages,
+// commands, tool arguments and credentials are never retained.
+type UsageSnapshot struct {
+	TotalTokens, InputTokens, CachedInputTokens, OutputTokens, ReasoningOutputTokens *int64
+}
+
+func (u UsageSnapshot) valid() bool {
+	if u.TotalTokens == nil {
+		return false
+	}
+	for _, v := range []*int64{u.TotalTokens, u.InputTokens, u.CachedInputTokens, u.OutputTokens, u.ReasoningOutputTokens} {
+		if v != nil && *v < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+type Metrics struct {
+	WallMS                                   int64
+	Cumulative                               *UsageSnapshot
+	PrimaryPercent, SecondaryPercent         *float64
+	UnknownEvents, ToolRequests, ToolResults int
+}
 type Session struct {
 	Scope                  Scope
 	Provider, Thread, Turn string
 	Total                  *int64
+	Metrics                *Metrics `json:",omitempty"`
 }
 type Event struct {
 	Kind, Thread, Turn string

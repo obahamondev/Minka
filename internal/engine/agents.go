@@ -100,8 +100,20 @@ func (a *AgentExecutor) Execute(ctx context.Context, s *Step) error {
 	req.Validate = func(raw []byte) error { return a.validate(s, raw) }
 	result, e := a.Runtime.Run(ctx, req)
 	s.Result.Tokens = result.Tokens
+	// A failed turn may still consume quota. Persist only scoped IDs and
+	// counters if the lease is still valid, never model content on failure.
+	if e != nil && result.Session.Metrics != nil && result.Session.Scope == scope && result.Session.Provider == a.Runtime.Name() && result.Session.Turn != "" && ctx.Err() == nil {
+		if saveErr := a.DB.SaveSession(ctx, s.Lease, result.Session); saveErr != nil {
+			return saveErr
+		}
+	}
 	if errors.Is(e, agent.ErrQuota) {
 		s.Result.Quota = true
+	}
+	if errors.Is(e, agent.ErrIdle) {
+		s.Result.Action = "blocked"
+		s.Result.Reason = "agent_idle"
+		return nil
 	}
 	if errors.Is(e, agent.ErrApproval) {
 		s.Result.Action = "blocked"

@@ -226,7 +226,9 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 		action = "blocked"
 		r.Reason = "quota"
 	}
-	if n.Kind == "agent" && r.Workflow.Defaults.Budget.Tokens != nil && (r.Usage.Unknown || r.Usage.Tokens != nil && *r.Usage.Tokens > *r.Workflow.Defaults.Budget.Tokens) {
+	// Unknown metering cannot authorize progress. Preserve the original
+	// stop cause, especially quota, approval and uncertain-turn reconciliation.
+	if n.Kind == "agent" && !slices.Contains([]string{"blocked", "failed", "reconcile", "incident"}, action) && r.Workflow.Defaults.Budget.Tokens != nil && (r.Usage.Unknown || r.Usage.Tokens != nil && *r.Usage.Tokens > *r.Workflow.Defaults.Budget.Tokens) {
 		action = "blocked"
 		r.Reason = "token_budget"
 	}
