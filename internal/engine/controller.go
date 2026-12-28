@@ -22,7 +22,7 @@ type Executor interface {
 	Execute(context.Context, *Step) error
 }
 type Controller struct {
-	State   *store.DB
+	State   store.State
 	Objects artifacts.Store
 	Worker  Executor
 	Refresh func(context.Context, *store.Run) error

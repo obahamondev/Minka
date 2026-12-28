@@ -26,7 +26,7 @@ type AgentPolicy struct {
 	Project                phase.Policy
 }
 type AgentExecutor struct {
-	DB            *store.DB
+	DB            store.Sessions
 	Runtime       agent.Runtime
 	Policy        AgentPolicy
 	Deterministic Executor
@@ -66,6 +66,9 @@ func (a *AgentExecutor) Execute(ctx context.Context, s *Step) error {
 			return domain.ErrCorrupt
 		}
 		input[path] = string(raw)
+	}
+	if s.Node.ID == "review" {
+		input["qa_evidence_digest"] = s.Run.Records["qa_execute"].Output
 	}
 	if s.Node.ID == "implement" && s.Run.Findings != "" {
 		input["prior_findings_digest"] = s.Run.Findings

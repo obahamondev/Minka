@@ -203,7 +203,14 @@ func (s *DB) Queue(ctx context.Context, now int64, limit int) ([]string, error) 
 	if limit < 1 || limit > 100 {
 		return nil, domain.ErrInvalid
 	}
-	rows, e := s.db.QueryContext(ctx, s.bind("SELECT id FROM runs WHERE state IN ('queued','running','waiting') ORDER BY priority - ((? - created)/300), created,id LIMIT ?"), now, limit)
+	// Extract eligibility before applying the page limit. A backlog of
+	// approval waits must not starve a newly admitted item.
+	eligible := "json_extract(snapshot,'$.RetryAt') <= ? AND (json_extract(snapshot,'$.Wait.Expires') IS NULL OR json_extract(snapshot,'$.Wait.Expires') <= ?)"
+	if s.pg {
+		eligible = "(snapshot::jsonb->>'RetryAt')::bigint <= ? AND COALESCE((snapshot::jsonb->'Wait'->>'Expires')::bigint,0) <= ?"
+	}
+	q := "SELECT id FROM runs WHERE state IN ('queued','running','waiting') AND " + eligible + " ORDER BY CASE WHEN state='waiting' THEN 1 ELSE 0 END,priority - ((? - created)/300),created,id LIMIT ?"
+	rows, e := s.db.QueryContext(ctx, s.bind(q), now, now, now, limit)
 	if e != nil {
 		return nil, e
 	}

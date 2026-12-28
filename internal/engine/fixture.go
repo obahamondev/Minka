@@ -27,7 +27,7 @@ func FixtureProfile(project, scenario string) store.Profile {
 }
 
 type Fixture struct {
-	State   *store.DB
+	State   store.State
 	Objects artifacts.Store
 	WorkDir string
 }

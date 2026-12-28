@@ -283,7 +283,7 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 		}
 	case "retry":
 		rec.State = "retry"
-		if rec.Tries >= 3 {
+		if rec.Tries >= 3 || (n.ID == "ci" || n.ID == "post_merge_ci") && rec.Tries >= 2 {
 			r.State = "blocked"
 			r.Reason = "retry_limit"
 		} else {
