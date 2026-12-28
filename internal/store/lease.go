@@ -230,12 +230,19 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 		action = "blocked"
 		r.Reason = "token_budget"
 	}
+	if r.Workflow.Mode == "pilot" && !slices.Contains([]string{"ok", "blocked", "failed", "reconcile"}, action) {
+		return domain.ErrDenied
+	}
 	switch action {
 	case "ok":
 		switch n.ID {
 		case "split":
 			if e := t.createChildren(r, result.Children); e != nil {
 				return e
+			}
+		case "qa_execute":
+			if r.Workflow.Mode == "pilot" {
+				r.State = "pilot_verified"
 			}
 		case "verify_staging":
 			if r.Workflow.Mode == "fixture" {

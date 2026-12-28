@@ -7,7 +7,7 @@ import (
 
 func TrackerTarget(binding string) string { return domain.Key("tracker", binding) }
 func outboxTarget(r *Run) string {
-	if r.Workflow.Mode == "fixture" || r.Profile.Target == "inbox" {
+	if r.Workflow.Mode == "fixture" || r.Workflow.Mode == "pilot" || r.Profile.Target == "inbox" {
 		return "audit"
 	}
 	switch r.State {

@@ -54,10 +54,13 @@ func (r *Run) pinned() bool {
 	return r.Workflow.Validate() == nil && r.Profile.Valid() && r.Profile.Project == r.Item.Project && r.Pin == domain.Key(r.Workflow, r.Profile, r.Item) && r.ID == domain.Key(r.Item.Ref.Key(), r.Pin)
 }
 func (r *Run) Terminal() bool {
-	return slices.Contains([]string{"done", "fixture_verified", "staging_verified", "prod_verified", "rolled_back", "incident", "rejected", "duplicate", "canceled", "superseded", "report_delivered", "failed", "revoked"}, r.State)
+	return slices.Contains([]string{"done", "pilot_verified", "fixture_verified", "staging_verified", "prod_verified", "rolled_back", "incident", "rejected", "duplicate", "canceled", "superseded", "report_delivered", "failed", "revoked"}, r.State)
 }
 func (r *Run) Nodes() []workflow.Node {
 	nodes := r.Workflow.Nodes
+	if r.Workflow.Mode == "pilot" {
+		return nodes
+	}
 	switch r.Route {
 	case "investigate":
 		return []workflow.Node{{ID: "investigate", Kind: "agent", Needs: []string{"triage"}, Emits: "investigation.v1", Context: "fresh", Provider: "codex"}}

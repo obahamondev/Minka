@@ -84,7 +84,14 @@ func Order(nodes []Node) ([]Node, error) {
 	return sorted, nil
 }
 
-var required = []struct{ id, kind string }{
+// The short provider pilot stops at independent local checks. It cannot
+// inherit a broker, CI, release or deployment node from the full workflow.
+var pilotNodes = []struct{ id, kind string }{
+	{"intake", "script"}, {"triage", "script"}, {"spec", "agent"}, {"spec_gate", "wait"},
+	{"implement", "agent"}, {"local_build", "check"}, {"qa_plan", "script"}, {"qa_execute", "check"},
+}
+
+var deliveryNodes = []struct{ id, kind string }{
 	{"intake", "script"}, {"triage", "agent"}, {"spec", "agent"}, {"spec_gate", "wait"}, {"implement", "agent"}, {"qa_plan", "agent"}, {"qa_execute", "check"}, {"review", "agent"}, {"ci", "check"}, {"ci_merge_gate", "wait"}, {"merge", "broker"}, {"post_merge_ci", "check"}, {"build", "release-build"}, {"staging", "deploy"}, {"verify_staging", "check"}, {"promotion_gate", "wait"}, {"production", "deploy"}, {"verify_production", "check"},
 }
 
@@ -110,7 +117,14 @@ func Parse(data []byte) (Workflow, error) {
 // validity alone cannot prove a deployment follows a successful check.
 func (w Workflow) Validate() error {
 	d := w.Defaults
-	if w.Version != 1 || !domain.ID(w.ID) || w.Provider != "codex" || !slices.Contains([]string{"fixture", "preview", "production"}, w.Mode) || !d.Budget.Valid() || len(w.Nodes) != len(required) {
+	required := deliveryNodes
+	if w.Mode == "pilot" {
+		required = pilotNodes
+		if d.Budget.Turns != 2 || d.Budget.Attempts != 1 || d.Budget.Rework != 0 || d.Budget.Spend != 0 || d.Budget.Tokens == nil {
+			return domain.ErrDenied
+		}
+	}
+	if w.Version != 1 || !domain.ID(w.ID) || w.Provider != "codex" || !slices.Contains([]string{"fixture", "preview", "production", "pilot"}, w.Mode) || !d.Budget.Valid() || len(w.Nodes) != len(required) {
 		return domain.ErrInvalid
 	}
 	if d.Concurrency.Tickets != 1 || d.Concurrency.Agents != 1 || d.Concurrency.Writers != 1 || d.Gates.Spec != "manual" || d.Gates.Merge != "manual" || d.Gates.Production != "manual" || d.Production.Enabled != (w.Mode == "production") {
@@ -131,6 +145,9 @@ func (w Workflow) Validate() error {
 		}
 		if n.ID != required[i].id || n.Kind != required[i].kind || i > 0 && !slices.Contains(n.Needs, required[i-1].id) {
 			return fmt.Errorf("unsafe workflow edge at %d: %w", i, domain.ErrInvalid)
+		}
+		if w.Mode == "pilot" && (n.Environment != "" || n.Kind == "wait" && n.Bind != "spec-bundle.digest" || n.Kind != "agent" && (n.Provider != "" || n.Context != "")) {
+			return domain.ErrDenied
 		}
 		if n.Active() != (i < 16 || d.Production.Enabled) || n.Kind == "agent" && (n.Context != "fresh" || n.Provider != w.Provider) || n.Kind == "wait" && n.Bind == "" || n.Kind == "deploy" && n.Environment != n.ID {
 			return domain.ErrDenied

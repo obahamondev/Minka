@@ -1,0 +1,25 @@
+version: 1
+id: local-codex-v1
+mode: pilot
+provider: codex
+defaults:
+  production:
+    enabled: false
+  concurrency: {tickets: 1, agents: 1, writers_per_checkout: 1}
+  gates: {spec: manual, merge: manual, production: manual}
+  budget:
+    max_rework_rounds: 0
+    max_provider_attempts_per_node: 1
+    max_wall_seconds_per_ticket: 1800
+    max_provider_turns_per_ticket: 2
+    max_cloud_spend_usd: 0
+    max_tokens: 30000
+nodes:
+  - {id: intake, kind: script, emits: work-item.v1}
+  - {id: triage, kind: script, needs: [intake], emits: triage.v1}
+  - {id: spec, kind: agent, provider: codex, context: fresh, needs: [triage], emits: spec-bundle.v1}
+  - {id: spec_gate, kind: wait, needs: [spec], bind_to: spec-bundle.digest}
+  - {id: implement, kind: agent, provider: codex, context: fresh, needs: [spec_gate], emits: candidate.v1}
+  - {id: local_build, kind: check, needs: [implement], emits: local-build.v1}
+  - {id: qa_plan, kind: script, needs: [local_build], emits: qa-plan.v1}
+  - {id: qa_execute, kind: check, needs: [qa_plan], emits: qa-evidence.v1}

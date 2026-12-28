@@ -17,7 +17,7 @@ func (s Intake) SyncOne(ctx context.Context, binding string) error {
 	if e != nil {
 		return e
 	}
-	if r.Item.Binding != binding || r.Item.Project != s.Profile.Project || r.Workflow.Mode == "fixture" || r.Profile.Target == "inbox" {
+	if r.Item.Binding != binding || r.Item.Project != s.Profile.Project || r.Workflow.Mode == "fixture" || r.Workflow.Mode == "pilot" || r.Profile.Target == "inbox" {
 		return Denied
 	}
 	if r.State != n.Event.State || r.Version != n.Event.Version {
