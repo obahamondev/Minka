@@ -22,6 +22,7 @@ type Role struct {
 }
 type AgentPolicy struct {
 	Model, Effort, Account string
+	Worker                 string `json:",omitempty"`
 	Roles                  map[string]Role
 	Project                phase.Policy
 }
