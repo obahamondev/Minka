@@ -34,23 +34,37 @@ type Plan struct {
 
 var endpoint = regexp.MustCompile("^GET (/[a-z][a-z0-9_-]{0,40}) returns 200 with a JSON status of ([a-z][a-z0-9_-]{0,23})$")
 
-func Specify(i domain.Item, b domain.Budget) (Plan, error) {
+// Contract derives independent assertions from the bounded input language.
+// A model has no authority to remove or modify an expected response.
+func Contract(i domain.Item) ([]Criterion, error) {
 	if e := i.Validate(); e != nil {
-		return Plan{}, e
+		return nil, e
 	}
-	if i.Disposition() != "ready" || len(i.BlockedBy) > 0 || !b.Valid() {
-		return Plan{}, domain.ErrWait
+	if i.Disposition() != "ready" || len(i.BlockedBy) > 0 {
+		return nil, domain.ErrWait
 	}
 	m := endpoint.FindStringSubmatch(i.Body)
 	if m == nil {
-		return Plan{}, fmt.Errorf("unsupported requirement, needs input: %w", domain.ErrWait)
+		return nil, fmt.Errorf("unsupported requirement, needs input: %w", domain.ErrWait)
 	}
 	path, value := m[1], m[2]
+	return []Criterion{{"AC-01", "GET " + path, 200, value, "TestReadiness"}, {"AC-02", "POST " + path, 405, "", "TestMethod"}, {"AC-03", "GET " + path + "/missing", 404, "", "TestUnknown"}}, nil
+}
+
+func Specify(i domain.Item, b domain.Budget) (Plan, error) {
+	checks, e := Contract(i)
+	if e != nil {
+		return Plan{}, e
+	}
+	if !b.Valid() {
+		return Plan{}, domain.ErrWait
+	}
+	path, value := strings.TrimPrefix(checks[0].Request, "GET "), checks[0].Status
 	return Plan{
 		Ticket: i.Ref.Key(), Revision: i.Revision,
 		Markdown:     fmt.Sprintf("# %s\n\n## Outcome\nExpose a readiness signal on the local HTTP service.\n\n## Requirements and acceptance\n- AC-01: GET %s returns 200, application/json and status %q.\n- AC-02: POST %s returns 405.\n- AC-03: GET %s/missing returns 404.\n\n## Boundaries\nNo database, remote checks, credentials or public listener. This does not certify downstream dependencies.\n\n## Risk and rollout\nLow risk. Build for local verification only. Discard the standalone binary to roll back.\n", i.External, path, value, path, path),
 		Architecture: Architecture{"go", "binary", "local", "none", "none", "loopback only", "low", "discard local binary", "Standard library HTTP routing covers the three observable checks.", []string{"A separate proxy would require another process."}},
-		Acceptance:   []Criterion{{"AC-01", "GET " + path, 200, value, "TestReadiness"}, {"AC-02", "POST " + path, 405, "", "TestMethod"}, {"AC-03", "GET " + path + "/missing", 404, "", "TestUnknown"}},
+		Acceptance:   checks,
 		Tasks:        []string{"generate-handler", "compile", "verify-http-contract"}, Budget: b}, nil
 }
 func (p Plan) Validate() error {
@@ -102,11 +116,22 @@ func Tests(p Plan) ([]byte, error) {
 	if e := p.Validate(); e != nil {
 		return nil, e
 	}
+	return testSource(p.Acceptance)
+}
+
+func ContractTests(i domain.Item) ([]byte, error) {
+	checks, e := Contract(i)
+	if e != nil {
+		return nil, e
+	}
+	return testSource(checks)
+}
+func testSource(checks []Criterion) ([]byte, error) {
 	var s strings.Builder
 	s.WriteString(`package main
 import("testing";"net/http/httptest";"encoding/json")
 `)
-	for _, c := range p.Acceptance {
+	for _, c := range checks {
 		method, path, _ := strings.Cut(c.Request, " ")
 		fmt.Fprintf(&s, `func %s(t *testing.T){
  w:=httptest.NewRecorder()

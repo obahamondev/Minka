@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/phase"
 	"io"
 	"os"
 	"os/exec"
@@ -119,6 +120,34 @@ func (r Runner) Generate(ctx context.Context, p Plan) (Candidate, error) {
 	if e != nil {
 		return c, e
 	}
+	return r.commit(ctx, p.Ticket, src)
+}
+
+// Record copies inert, inspected bytes into a new controller-owned Git
+// repository. The caller never gets a Runner for this checkout. No worker
+// .git directory, filters, hooks, commands or test files cross the boundary.
+func Record(ctx context.Context, dir, ticket string, changes map[string][]byte) (Candidate, []byte, error) {
+	if !domain.Digest(ticket) || phase.ValidateDiff(changes, []string{"main.go"}) != nil || len(changes["main.go"]) == 0 {
+		return Candidate{}, nil, domain.ErrDenied
+	}
+	r, e := New(dir)
+	if e != nil {
+		return Candidate{}, nil, e
+	}
+	c, e := r.commit(ctx, ticket, changes["main.go"])
+	if e != nil {
+		return Candidate{}, nil, e
+	}
+	patch, e := os.ReadFile(filepath.Join(r.Dir, "candidate.patch"))
+	if e != nil || domain.Hash(patch) != c.Diff {
+		return Candidate{}, nil, domain.ErrCorrupt
+	}
+	return c, patch, nil
+}
+
+func (r Runner) commit(ctx context.Context, ticket string, src []byte) (Candidate, error) {
+	var c Candidate
+	var e error
 	if e = os.WriteFile(filepath.Join(r.Dir, "go.mod"), []byte(Module), 0600); e != nil {
 		return c, e
 	}
@@ -130,7 +159,7 @@ func (r Runner) Generate(ctx context.Context, p Plan) (Candidate, error) {
 	if c.Base, e = r.head(ctx); e != nil {
 		return c, e
 	}
-	if _, e = r.command(ctx, "git", "switch", "-qc", "candidate/"+p.Ticket[7:23]); e != nil {
+	if _, e = r.command(ctx, "git", "switch", "-qc", "candidate/"+ticket[7:23]); e != nil {
 		return c, e
 	}
 	if e = os.WriteFile(filepath.Join(r.Dir, "main.go"), src, 0600); e != nil {
@@ -236,6 +265,13 @@ func (r Runner) TestAgainst(ctx context.Context, generated, p Plan, c Candidate)
 }
 func VerifyResults(output []byte, criteria []Criterion) (int, error) {
 	passed := map[string]bool{}
+	for _, c := range criteria {
+		if _, dup := passed[c.Check]; dup || c.Check == "" {
+			return 0, domain.ErrInvalid
+		}
+		passed[c.Check] = false
+	}
+	packagePassed := false
 	d := json.NewDecoder(bytes.NewReader(output))
 	for {
 		var event struct{ Action, Test string }
@@ -246,14 +282,27 @@ func VerifyResults(output []byte, criteria []Criterion) (int, error) {
 		if e != nil || event.Action == "fail" || event.Action == "skip" {
 			return 0, domain.ErrInvalid
 		}
-		if event.Action == "pass" && event.Test != "" {
+		if packagePassed {
+			return 0, domain.ErrInvalid
+		}
+		if event.Action == "pass" {
+			if event.Test == "" {
+				packagePassed = true
+				continue
+			}
+			if done, known := passed[event.Test]; !known || done {
+				return 0, domain.ErrInvalid
+			}
 			passed[event.Test] = true
 		}
 	}
 	for _, c := range criteria {
-		if !passed[c.Check] {
+		if !packagePassed || !passed[c.Check] {
 			return 0, domain.ErrInvalid
 		}
+	}
+	if len(passed) == 0 {
+		return 0, domain.ErrInvalid
 	}
 	return len(passed), nil
 }
