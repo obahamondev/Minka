@@ -135,15 +135,35 @@ jobs:
           echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
           echo "name=$image" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          jq -n --arg sha "$GITHUB_SHA" --arg image "$image@$digest" --arg profile "sha256:$PROFILE" --arg run "$GITHUB_RUN_ID" --arg sbom "sha256:$(sha256sum sbom.spdx.json | cut -d' ' -f1)" '{type:"oci",source_sha:$sha,registry_ref:$image,build_profile_hash:$profile,build_run_id:$run,sbom_ref:$sbom,security_scan:"passed"}' > release.json
-      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+      - id: provenance
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
         with:
           subject-name: ${{ steps.registry.outputs.name }}
           subject-digest: ${{ steps.registry.outputs.digest }}
+      - name: Bind attestation and checks to the immutable descriptor
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          IMAGE: ${{ steps.registry.outputs.image }}
+          DIGEST: ${{ steps.registry.outputs.digest }}
+          VERIFIED: ${{ needs.final-checks.outputs.verified_sha }}
+        run: |
+          set -euo pipefail
+          test "$VERIFIED" = "$GITHUB_SHA"
+          test -s "$BUNDLE"
+          cp "$BUNDLE" provenance.json
+          jq -n --arg sha "$GITHUB_SHA" --arg image "$IMAGE" --arg digest "$DIGEST" \
+            --arg profile "sha256:$PROFILE" --arg run "$GITHUB_RUN_ID" \
+            --arg sbom "sha256:$(sha256sum sbom.spdx.json | cut -d' ' -f1)" \
+            --arg proof "sha256:$(sha256sum provenance.json | cut -d' ' -f1)" \
+            '{type:"oci",source_sha:$sha,registry_ref:$image,digest:$digest,
+              build_profile_hash:$profile,build_run_id:$run,sbom_ref:$sbom,
+              security_scan:"passed",provenance_ref:$proof,
+              required_checks:[{id:"final-checks",sha:$sha,status:"passed"}]}' > release.json
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: receipt-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             release.json
+            provenance.json
             sbom.spdx.json
           if-no-files-found: error
