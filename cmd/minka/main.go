@@ -21,8 +21,12 @@ func main() {
 	}
 }
 func run(ctx context.Context, args []string) error {
-	if len(args) == 0 {
-		return fmt.Errorf("use demo or validate")
+	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
+		fmt.Println(help)
+		return nil
+	}
+	if args[0] != "demo" && args[0] != "validate" {
+		return control(ctx, args)
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	manifest := f.String("workflow", "workflows/mvp.yaml", "trusted workflow")

@@ -1,0 +1,163 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"github.com/obahamondev/Minka/internal/artifacts"
+	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/engine"
+	"github.com/obahamondev/Minka/internal/store"
+	"github.com/obahamondev/Minka/internal/workflow"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const help = `minka demo [-ticket FILE] [-out NEW_DIR]
+minka validate [-workflow FILE]
+minka run [-ticket FILE] [-state DIR] [-scenario green] [-auto] [-until NODE]
+minka status|events|resume|cancel|inspect -id RUN [-state DIR]
+minka approve|reject -id RUN -subject WAIT_DIGEST [-state DIR]
+minka wake -id RUN -subject WAIT_DIGEST -source fixture-ci [-state DIR]
+minka show -id RUN -node NODE -file FILE [-state DIR]
+-auto grants only fixture gates. The default state directory is .minka.`
+
+func printJSON(v any) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
+}
+func control(ctx context.Context, args []string) error {
+	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	dir := f.String("state", ".minka", "private state directory")
+	manifest := f.String("workflow", "workflows/mvp.yaml", "trusted workflow")
+	ticket := f.String("ticket", "testdata/health.json", "ticket file")
+	scenario := f.String("scenario", "green", strings.Join(engine.Scenarios, ", "))
+	id := f.String("id", "", "run digest")
+	auto := f.Bool("auto", false, "approve fixture gates automatically")
+	until := f.String("until", "", "stop after a node")
+	subject := f.String("subject", "", "exact wait subject")
+	source := f.String("source", "", "wake event source")
+	node := f.String("node", "", "completed stage name")
+	file := f.String("file", "", "text artifact name")
+	if e := f.Parse(args[1:]); e != nil {
+		return e
+	}
+	if f.NArg() != 0 {
+		return domain.ErrInvalid
+	}
+	if args[0] != "run" && !domain.Digest(*id) {
+		return fmt.Errorf("supply -id with the full run digest")
+	}
+	if e := os.MkdirAll(*dir, 0700); e != nil {
+		return e
+	}
+	info, e := os.Lstat(*dir)
+	if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
+		return domain.ErrDenied
+	}
+	db, e := store.SQLite(ctx, filepath.Join(*dir, "state.sqlite"))
+	if e != nil {
+		return e
+	}
+	defer db.Close()
+	objects, e := artifacts.Open(filepath.Join(*dir, "objects"))
+	if e != nil {
+		return e
+	}
+	defer objects.Close()
+	fixture := &engine.Fixture{State: db, Objects: objects, WorkDir: *dir}
+	c := engine.Controller{State: db, Objects: objects, Worker: fixture, Observe: func(step, status string) { fmt.Fprintln(os.Stderr, step, status) }}
+	switch args[0] {
+	case "run":
+		b, e := os.ReadFile(*manifest)
+		if e != nil {
+			return e
+		}
+		w, e := workflow.Parse(b)
+		if e != nil {
+			return e
+		}
+		if w.Mode != "fixture" {
+			return domain.ErrDenied
+		}
+		b, e = os.ReadFile(*ticket)
+		if e != nil {
+			return e
+		}
+		var item domain.Item
+		if e = domain.Strict(b, &item); e != nil {
+			return e
+		}
+		if !strings.HasPrefix(item.Binding, "local:") {
+			return domain.ErrDenied
+		}
+		a, e := db.Admit(ctx, item, domain.Key(item), w, engine.FixtureProfile(item.Project, *scenario))
+		if e != nil {
+			return e
+		}
+		*id = a.ID
+		fmt.Fprintln(os.Stderr, "run", a.ID)
+	case "resume":
+	case "status":
+		r, e := db.Load(ctx, *id)
+		if e != nil {
+			return e
+		}
+		return summary(r)
+	case "events":
+		events, e := db.Events(ctx, *id)
+		if e != nil {
+			return e
+		}
+		return printJSON(events)
+	case "cancel":
+		return db.Cancel(ctx, *id)
+	case "inspect":
+		return fixture.Inspect(ctx, *id)
+	case "show":
+		r, e := db.Load(ctx, *id)
+		if e != nil {
+			return e
+		}
+		blobs, e := c.Read(ctx, r)
+		if e != nil {
+			return e
+		}
+		raw, ok := blobs[*node][*file]
+		if !ok || *file == "service" || *file == "release.bin" {
+			return domain.ErrInvalid
+		}
+		fmt.Println(string(raw))
+		return nil
+	case "approve", "reject":
+		r, e := db.Load(ctx, *id)
+		if e != nil {
+			return e
+		}
+		if r.Workflow.Mode != "fixture" {
+			return domain.ErrDenied
+		}
+		if _, e = c.Read(ctx, r); e != nil {
+			return e
+		}
+		return db.Decide(ctx, store.Decision{Run: *id, Subject: *subject, Actor: "local-operator", Delivery: domain.Key(*id, *subject, args[0]), Allow: args[0] == "approve"})
+	case "wake":
+		if *source != "fixture-ci" {
+			return domain.ErrDenied
+		}
+		return db.Wake(ctx, *id, *subject, *source, domain.Key(*subject, *source))
+	default:
+		return fmt.Errorf("%s", help)
+	}
+	r, e := c.Advance(ctx, *id, *auto, *until)
+	if e != nil {
+		return e
+	}
+	return summary(r)
+}
+func summary(r *store.Run) error {
+	return printJSON(map[string]any{"run_id": r.ID, "mode": r.Workflow.Mode, "scenario": r.Profile.Scenario, "state": r.State, "reason": r.Reason, "wait": r.Wait, "usage": r.Usage, "revision": r.Item.Revision, "version": r.Version, "records": r.Records})
+}

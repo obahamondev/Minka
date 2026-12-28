@@ -22,6 +22,7 @@ type Architecture struct {
 	Alternatives                                                                    []string
 }
 type Plan struct {
+	NoStore      bool `json:",omitempty"`
 	Ticket       string
 	Revision     string
 	Markdown     string
@@ -77,13 +78,17 @@ func Source(p Plan) ([]byte, error) {
 		return nil, e
 	}
 	c := p.Acceptance[0]
+	extra := ""
+	if p.NoStore {
+		extra = "w.Header().Set(\"Cache-Control\",\"no-store\")\n"
+	}
 	return format.Source([]byte(fmt.Sprintf(`package main
 import("encoding/json";"log";"net/http";"time")
 func routes()http.Handler{
  mux:=http.NewServeMux()
  mux.HandleFunc(%q,func(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Content-Type","application/json")
- if err:=json.NewEncoder(w).Encode(map[string]string{"status":%q});err!=nil{log.Print("write failed")}
+ %sif err:=json.NewEncoder(w).Encode(map[string]string{"status":%q});err!=nil{log.Print("write failed")}
  })
  return mux
 }
@@ -91,7 +96,7 @@ func main(){
  server:=&http.Server{Addr:"127.0.0.1:8080",Handler:routes(),ReadHeaderTimeout:5*time.Second}
  log.Fatal(server.ListenAndServe())
 }
-`, c.Request, c.Status)))
+`, c.Request, extra, c.Status)))
 }
 func Tests(p Plan) ([]byte, error) {
 	if e := p.Validate(); e != nil {

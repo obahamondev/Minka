@@ -33,3 +33,36 @@ The example accepts a bounded requirement of the form `GET /ready returns 200 wi
 Codex is the initial agent target. GitHub Issues, GitHub pull requests and Actions are the default collaboration path. For AWS projects, prefer Docker and ECR, with infrastructure reviewed in CDK. Vercel and Supabase are alternatives when selected in the project architecture. The core uses typed interfaces. It keeps local state in SQLite with a PostgreSQL storage contract.
 
 For hosted installations, prefer GitHub OIDC and AWS Secrets Manager, immutable S3 artifacts, and OpenTelemetry signals for CloudWatch. These are design choices. They do not enable paid services or create infrastructure. See [architecture decisions](docs/specs/decisions.md) for scope and trust boundaries.
+
+## Resume the seven-phase fixture
+
+```sh
+go build -o minka ./cmd/minka
+./minka run -auto
+./minka run -auto                  # verify the existing result
+./minka run -state .minka/manual  # stops at the specification gate
+```
+
+The durable path creates SQLite state and a private content store. Read the `run_id` and `wait.Subject` from the JSON summary. To approve the exact fixture specification, substitute those two values below. A later merge gate has its own subject.
+
+```sh
+./minka show -state .minka/manual -id "$RUN" -node spec -file spec.md
+./minka approve -state .minka/manual -id "$RUN" -subject "$SUBJECT"
+./minka resume -state .minka/manual -id "$RUN"
+./minka events -state .minka/manual -id "$RUN"
+```
+
+Each fixture role uses a distinct local session ID. Usage turns are logical reservations in these runs, with zero provider calls. The fixture creates isolated copies of the trusted sample template for QA and build, hashes the real executable, then uses deterministic CI, merge and staging doubles. The final verification checks receipt identity and simulated smoke evidence. It does not contact a hosted target.
+
+Use a separate state directory per scenario. The first accepted revision pins the workflow, policy and scenario. New invocations never silently reconfigure that revision.
+
+| Scenario | Demonstration |
+| --- | --- |
+| `-scenario qa-red-once -auto` | A wrong response fails actual Go tests. A new candidate is checked against the original specification. |
+| `-scenario ci-red -auto` | Failed CI prevents the merge and release build. |
+| `-scenario ci-wait -auto` | A persisted wait releases capacity. Use `wake -source fixture-ci -id "$RUN" -subject "$SUBJECT"`, then `resume -auto -id "$RUN"` with the same state directory. |
+| `-scenario unknown-deploy -auto` | The fixture stores an external receipt but simulates a lost acknowledgement. Use `inspect -id "$RUN"` before `resume -auto -id "$RUN"`. |
+| `-scenario smoke-fail -auto` | Failed simulated health blocks completion. |
+| `-scenario investigate`, `split`, `needs_input`, `reject`, `duplicate`, `quota` | Alternate routing without a feature release. |
+
+Run `go test ./...` for the local suite. PostgreSQL integration is opt-in and requires an isolated, empty test database with TLS verification. Never point test configuration at a production store.

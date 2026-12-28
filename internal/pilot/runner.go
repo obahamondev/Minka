@@ -214,7 +214,10 @@ func (r Runner) Build(ctx context.Context, p Plan, c Candidate) (Receipt, string
 	return receipt, domain.Hash(b), nil
 }
 func (r Runner) Test(ctx context.Context, p Plan, c Candidate) (Receipt, error) {
-	if e := r.checkSource(ctx, p, c); e != nil {
+	return r.TestAgainst(ctx, p, p, c)
+}
+func (r Runner) TestAgainst(ctx context.Context, generated, p Plan, c Candidate) (Receipt, error) {
+	if e := r.checkSource(ctx, generated, c); e != nil {
 		return Receipt{}, e
 	}
 	tests, e := Tests(p)
