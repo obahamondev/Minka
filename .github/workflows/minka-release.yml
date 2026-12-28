@@ -1,0 +1,149 @@
+name: Minka protected ECR release
+on:
+  workflow_call:
+    outputs:
+      image:
+        value: ${{ jobs.publish.outputs.image }}
+permissions: {}
+concurrency:
+  group: minka-release-${{ github.repository }}-${{ github.sha }}
+  cancel-in-progress: false
+jobs:
+  final-checks:
+    if: github.ref == 'refs/heads/main' && github.ref_protected && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/minka-ci.yml
+    permissions:
+      contents: read
+    with:
+      sha: ${{ github.sha }}
+  package:
+    needs: final-checks
+    if: needs.final-checks.outputs.verified_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      archive: ${{ steps.package.outputs.archive }}
+      profile: ${{ steps.package.outputs.profile }}
+      config: ${{ steps.package.outputs.config }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Build only the protected release source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -f Dockerfile
+          docker build -t minka-candidate:release .
+      - name: Require a clean vulnerability scan
+        uses: aquasecurity/trivy-action@475ab18123c21804f6ef7a5d0f5c80d7f136cc78
+        with:
+          image-ref: minka-candidate:release
+          exit-code: '1'
+          severity: HIGH,CRITICAL
+          scanners: vuln,secret
+      - name: Create the software inventory
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610
+        with:
+          image: minka-candidate:release
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - id: package
+        run: |
+          set -euo pipefail
+          test -s sbom.spdx.json
+          docker save minka-candidate:release -o image.tar
+          echo "archive=$(sha256sum image.tar | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "config=$(docker image inspect minka-candidate:release --format '{{.Id}}')" >> "$GITHUB_OUTPUT"
+          echo "profile=$(sha256sum Dockerfile go.mod go.sum | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            image.tar
+            sbom.spdx.json
+          if-no-files-found: error
+          retention-days: 2
+  publish:
+    needs: [final-checks, package]
+    if: needs.final-checks.outputs.verified_sha == github.sha && github.ref_protected && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: release
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    outputs:
+      image: ${{ steps.registry.outputs.image }}
+    env:
+      ACCOUNT: ${{ vars.MINKA_AWS_ACCOUNT }}
+      REGION: ${{ vars.MINKA_REGION }}
+      REPO: ${{ vars.MINKA_ECR_REPOSITORY }}
+      ARCHIVE: ${{ needs.package.outputs.archive }}
+      PROFILE: ${{ needs.package.outputs.profile }}
+      CONFIG: ${{ needs.package.outputs.config }}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: release-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Check package before requesting a role
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ACCOUNT" =~ ^[0-9]{12}$ && "$REGION" =~ ^[a-z]{2}-[a-z]+-[0-9]+$ ]]
+          [[ "$REPO" =~ ^[a-z0-9][a-z0-9._/-]+$ && "$PROFILE" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$ARCHIVE" =~ ^[0-9a-f]{64}$ && "$CONFIG" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "$ARCHIVE  image.tar" | sha256sum -c
+          docker load -i image.tar
+          test "$(docker image inspect minka-candidate:release --format '{{.Id}}')" = "$CONFIG"
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          role-to-assume: ${{ vars.MINKA_PUBLISH_ROLE }}
+          aws-region: ${{ vars.MINKA_REGION }}
+          allowed-account-ids: ${{ vars.MINKA_AWS_ACCOUNT }}
+          role-duration-seconds: 900
+      - id: registry
+        name: Inspect before publishing and verify immutable identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
+          image="$host/$REPO"
+          tag="$GITHUB_SHA-$PROFILE"
+          test "$(aws ecr describe-repositories --repository-names "$REPO" --query 'repositories[0].imageTagMutability' --output text)" = IMMUTABLE
+          lookup() {
+            aws ecr batch-get-image --repository-name "$REPO" --image-ids "imageTag=$tag" --output json > result.json
+          }
+          lookup
+          if jq -e '.images == [] and (.failures | length) == 1 and .failures[0].failureCode == "ImageNotFound"' result.json >/dev/null; then
+            aws ecr get-login-password | docker login --username AWS --password-stdin "$host"
+            trap 'docker logout "$host" >/dev/null' EXIT
+            docker tag minka-candidate:release "$image:$tag"
+            # A transport failure is ambiguous. Inspect exactly once, never repush here.
+            docker push "$image:$tag" || echo "Checking uncertain result"
+            lookup
+          fi
+          digest=$(jq -er '.images[0].imageId.imageDigest' result.json)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          test "$(jq -er '.images[0].imageManifest | fromjson | .config.digest' result.json)" = "$CONFIG"
+          echo "image=$image@$digest" >> "$GITHUB_OUTPUT"
+          echo "name=$image" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          jq -n --arg sha "$GITHUB_SHA" --arg image "$image@$digest" --arg profile "sha256:$PROFILE" --arg run "$GITHUB_RUN_ID" --arg sbom "sha256:$(sha256sum sbom.spdx.json | cut -d' ' -f1)" '{type:"oci",source_sha:$sha,registry_ref:$image,build_profile_hash:$profile,build_run_id:$run,sbom_ref:$sbom,security_scan:"passed"}' > release.json
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-name: ${{ steps.registry.outputs.name }}
+          subject-digest: ${{ steps.registry.outputs.digest }}
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            release.json
+            sbom.spdx.json
+          if-no-files-found: error
