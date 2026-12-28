@@ -116,7 +116,19 @@ func (w Workflow) Validate() error {
 	if d.Concurrency.Tickets != 1 || d.Concurrency.Agents != 1 || d.Concurrency.Writers != 1 || d.Gates.Spec != "manual" || d.Gates.Merge != "manual" || d.Gates.Production != "manual" || d.Production.Enabled != (w.Mode == "production") {
 		return domain.ErrDenied
 	}
+	known := map[string]bool{}
 	for i, n := range w.Nodes {
+		inputs := map[string]bool{}
+		for _, id := range n.Needs {
+			if !known[id] || inputs[id] {
+				return domain.ErrInvalid
+			}
+			inputs[id] = true
+		}
+		known[n.ID] = true
+		if n.Emits != "" && !domain.ID(n.Emits) {
+			return domain.ErrInvalid
+		}
 		if n.ID != required[i].id || n.Kind != required[i].kind || i > 0 && !slices.Contains(n.Needs, required[i-1].id) {
 			return fmt.Errorf("unsafe workflow edge at %d: %w", i, domain.ErrInvalid)
 		}

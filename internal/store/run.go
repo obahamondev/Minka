@@ -43,6 +43,14 @@ type Run struct {
 }
 
 func (r *Run) pinned() bool {
+	if r.Records == nil || r.Item.Validate() != nil {
+		return false
+	}
+	for _, n := range r.Workflow.Nodes {
+		if rec := r.Records[n.ID]; rec.State == "succeeded" && (rec.Input != r.Input(n) || !domain.Digest(rec.Output)) {
+			return false
+		}
+	}
 	return r.Workflow.Validate() == nil && r.Profile.Valid() && r.Profile.Project == r.Item.Project && r.Pin == domain.Key(r.Workflow, r.Profile, r.Item) && r.ID == domain.Key(r.Item.Ref.Key(), r.Pin)
 }
 func (r *Run) Terminal() bool {
@@ -205,6 +213,11 @@ func (s *DB) Admit(ctx context.Context, item domain.Item, delivery string, w wor
 			a.State = current.State
 			a.Duplicate = dup || a.Duplicate
 			return nil
+		}
+		if len(item.BlockedBy) > 0 && item.Disposition() == "ready" {
+			if e = t.validateLinks(item); e != nil {
+				return e
+			}
 		}
 		if exists {
 			prev, e := t.load(previous)

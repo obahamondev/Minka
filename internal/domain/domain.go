@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 var (
@@ -47,8 +48,49 @@ func Key(v ...any) string {
 	}
 	return Hash(b)
 }
+
+// Reject duplicate keys before decoding. encoding/json otherwise accepts
+// the last value, including mixed-case aliases for struct field names.
+func unique(d *json.Decoder, depth int) error {
+	if depth > 48 {
+		return ErrInvalid
+	}
+	tok, e := d.Token()
+	if e != nil {
+		return ErrInvalid
+	}
+	switch tok {
+	case json.Delim('{'):
+		seen := map[string]bool{}
+		for d.More() {
+			k, e := d.Token()
+			name, ok := k.(string)
+			name = strings.ToLower(name)
+			if e != nil || !ok || seen[name] {
+				return ErrInvalid
+			}
+			seen[name] = true
+			if e = unique(d, depth+1); e != nil {
+				return e
+			}
+		}
+		_, e = d.Token()
+	case json.Delim('['):
+		for d.More() {
+			if e = unique(d, depth+1); e != nil {
+				return e
+			}
+		}
+		_, e = d.Token()
+	case nil:
+		if depth == 0 {
+			return ErrInvalid
+		}
+	}
+	return e
+}
 func Strict(b []byte, v any) error {
-	if len(b) == 0 || len(b) > 2<<20 {
+	if len(b) == 0 || len(b) > 2<<20 || !utf8.Valid(b) || unique(json.NewDecoder(bytes.NewReader(b)), 0) != nil {
 		return ErrInvalid
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
@@ -87,7 +129,7 @@ type Item struct {
 }
 
 func (i Item) Validate() error {
-	if !i.Ref.Valid() || !ID(i.Project) || !ID(i.Revision) || i.Updated.IsZero() || len(i.Body) > 65536 || len(i.Title) > 512 || len(i.BlockedBy) > 128 {
+	if i.External != "" && !ID(i.External) || i.Updated.Year() < 1970 || i.Updated.Year() > 2261 || len(i.Labels) > 256 || !i.Ref.Valid() || !ID(i.Project) || !ID(i.Revision) || i.Updated.IsZero() || len(i.Body) > 65536 || len(i.Title) > 512 || len(i.BlockedBy) > 128 {
 		return ErrInvalid
 	}
 	if i.Priority != nil && (*i.Priority < 0 || *i.Priority > 3) {
@@ -105,7 +147,7 @@ func (i Item) Validate() error {
 		}
 	}
 	raw, e := json.Marshal(i)
-	if e != nil || Sensitive(raw) {
+	if e != nil || len(raw) > 256<<10 || Sensitive(raw) {
 		return fmt.Errorf("item: %w", ErrDenied)
 	}
 	return nil

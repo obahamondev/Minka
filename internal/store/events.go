@@ -110,6 +110,15 @@ func (s *DB) BeginOperation(ctx context.Context, l Lease, intent string) (string
 		} else if !ok {
 			return domain.ErrStale
 		}
+		if r.Workflow.Mode != "fixture" {
+			var count int
+			if e = t.row("SELECT COUNT(*) FROM cost_holds WHERE op_key=? AND run_id=?", l.Key(), r.ID).Scan(&count); e != nil {
+				return e
+			}
+			if count != 1 {
+				return domain.ErrBudget
+			}
+		}
 		var prev, state string
 		e = t.row("SELECT intent,state,receipt FROM operations WHERE op_key=?", l.Key()).Scan(&prev, &state, &receipt)
 		if e == nil {
