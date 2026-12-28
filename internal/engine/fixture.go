@@ -180,32 +180,10 @@ func (f *Fixture) split(ctx context.Context, s *Step) error {
 	if e := s.Inputs["triage"].Decode("triage.json", &t); e != nil || t.Validate() != nil || t.Route != "split" {
 		return domain.ErrInvalid
 	}
-	children := map[string]string{}
-	for _, c := range t.Children {
-		children[c.ID] = domain.Key(s.Run.ID, c.ID)
+	for _, child := range t.Children {
+		s.Result.Children = append(s.Result.Children, store.Child(child))
 	}
-	raw, e := json.Marshal(children)
-	if e != nil {
-		return e
-	}
-	digest, e := f.State.BeginOperation(ctx, s.Lease, domain.Hash(raw))
-	if e != nil {
-		return e
-	}
-	if digest == "" {
-		digest, e = f.Objects.Put(ctx, raw)
-		if e != nil {
-			return e
-		}
-		if e = f.State.Confirm(ctx, s.Lease, digest); e != nil {
-			return e
-		}
-	}
-	if domain.Hash(raw) != digest {
-		return domain.ErrCorrupt
-	}
-	s.Output["children.json"] = raw
-	return nil
+	return s.Output.JSON("children.json", t.Children)
 }
 func (f *Fixture) local(ctx context.Context, s *Step, p pilot.Plan) error {
 	r := s.Run

@@ -194,6 +194,7 @@ func (s *DB) Renew(ctx context.Context, l Lease, d time.Duration) error {
 }
 
 type Outcome struct {
+	Children                 []Child
 	Manifest, Action, Reason string
 	Tokens                   *int64
 	Quota                    bool
@@ -232,6 +233,10 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 	switch action {
 	case "ok":
 		switch n.ID {
+		case "split":
+			if e := t.createChildren(r, result.Children); e != nil {
+				return e
+			}
 		case "verify_staging":
 			if r.Workflow.Mode == "fixture" {
 				r.State = "fixture_verified"

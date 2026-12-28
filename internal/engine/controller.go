@@ -97,6 +97,26 @@ func (c *Controller) Advance(ctx context.Context, id string, auto bool, until st
 			}
 			continue
 		}
+		if r.Wait != nil && r.Wait.Node == "children" && r.Wait.Expires > time.Now().Unix() {
+			verified := map[string]string{}
+			for _, childID := range r.Children {
+				child, e := c.State.Load(ctx, childID)
+				if e != nil {
+					return r, e
+				}
+				if child.State != "fixture_verified" {
+					return r, nil
+				}
+				if _, e = c.Read(ctx, child); e != nil {
+					return r, e
+				}
+				verified[childID] = child.Records["verify_staging"].Output
+			}
+			if e = c.State.Aggregate(ctx, id, r.Wait.Subject, verified); e != nil {
+				return r, e
+			}
+			continue
+		}
 		if r.Workflow.Mode != "fixture" && c.Refresh == nil {
 			return r, domain.ErrDenied
 		}

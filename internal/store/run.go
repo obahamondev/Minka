@@ -27,6 +27,7 @@ type Wait struct {
 	Cursor, Expires     int64
 }
 type Run struct {
+	Children                          map[string]string
 	ID, State, Reason, Pin            string
 	Created, Deadline, Version, Epoch int64
 	Item                              domain.Item

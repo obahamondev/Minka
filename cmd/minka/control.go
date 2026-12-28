@@ -192,5 +192,5 @@ func control(ctx context.Context, args []string) error {
 	return summary(r)
 }
 func summary(r *store.Run) error {
-	return printJSON(map[string]any{"run_id": r.ID, "mode": r.Workflow.Mode, "scenario": r.Profile.Scenario, "state": r.State, "reason": r.Reason, "wait": r.Wait, "usage": r.Usage, "revision": r.Item.Revision, "version": r.Version, "records": r.Records})
+	return printJSON(map[string]any{"run_id": r.ID, "mode": r.Workflow.Mode, "scenario": r.Profile.Scenario, "state": r.State, "reason": r.Reason, "wait": r.Wait, "usage": r.Usage, "revision": r.Item.Revision, "version": r.Version, "children": r.Children, "records": r.Records})
 }
