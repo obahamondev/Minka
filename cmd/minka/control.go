@@ -15,7 +15,9 @@ import (
 	"strings"
 )
 
-const help = `minka demo [-ticket FILE] [-out NEW_DIR]
+const help = `minka doctor
+minka poll|serve -binding FILE -base SHA [-state DIR]
+minka demo [-ticket FILE] [-out NEW_DIR]
 minka validate [-workflow FILE]
 minka run [-ticket FILE] [-state DIR] [-scenario green] [-auto] [-until NODE]
 minka status|events|resume|cancel|inspect -id RUN [-state DIR]

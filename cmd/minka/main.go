@@ -26,6 +26,9 @@ func run(ctx context.Context, args []string) error {
 		fmt.Println(help)
 		return nil
 	}
+	if args[0] == "poll" || args[0] == "serve" {
+		return intake(ctx, args)
+	}
 	if args[0] == "doctor" {
 		if e := workspace.Probe(ctx); e != nil {
 			return e
@@ -56,13 +59,6 @@ func run(ctx context.Context, args []string) error {
 	}
 	if args[0] == "validate" {
 		fmt.Println(w.ID, w.Hash())
-		return nil
-	}
-	if args[0] == "doctor" {
-		if e := workspace.Probe(ctx); e != nil {
-			return e
-		}
-		fmt.Println("namespace probe passed; live authorization still required")
 		return nil
 	}
 	if args[0] != "demo" || w.Mode != "fixture" {
