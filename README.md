@@ -2,6 +2,8 @@
 
 Minka is a Go controller for ticket-driven software delivery. Start with one local ticket. No cloud credentials, containers, model calls or remote repositories are needed to run the example.
 
+[Guía en español](docs/demo.es.md) · [Acceptance and evidence for all 17 inputs](docs/acceptance.md)
+
 ## Run the four-step pilot
 
 Use Linux, Go 1.26, Git at `/usr/bin/git` and a C compiler for SQLite. Run from the checkout root. On first use, Go downloads the pinned controller dependencies.
@@ -24,15 +26,27 @@ Choose a new output directory for each demo. The controller refuses to replace a
 3. **Build.** Go compiles the candidate to `service` with dependency downloads disabled. The receipt includes the binary digest and process result.
 4. **Test.** Go runs independent HTTP assertions against the generated handler. GET /healthz must return 200 with JSON status ok, POST must return 405 and an unknown path must return 404. Each required test must report a pass. Inspect `test.log` for the JSON events.
 
-The example accepts a bounded requirement of the form `GET /ready returns 200 with a JSON status of healthy`. Edit the sample description and increment its revision to try another route. Arbitrary prose, repository code and shell commands are outside the generator's input language. The result is **fixture_verified**. Compilation and tests run locally. The template stands in for an agent. No release, cloud, model or live tracker is involved.
+The example accepts a bounded requirement of the form `GET /ready returns 200 with a JSON status of healthy`. Edit the sample description and advance both `revision` and `updated_at` to try another route. Arbitrary prose, repository code and shell commands are outside the generator's input language. The result is **fixture_verified**. Compilation and tests run locally. The template stands in for an agent. No release, cloud, model or live tracker is involved.
 
 [Example specification](docs/sample/spec.md) · [Generated source](docs/sample/main.go.txt) · [Local receipt](docs/sample/receipt.json) · [Verification map](docs/acceptance.md)
+
+## Codex readiness
+
+```sh
+go run ./cmd/minka validate -workflow workflows/codex-pilot.yaml
+go run ./cmd/minka doctor
+go test -v ./internal/codexpilot -run TestTwoRoleProtocol
+```
+
+The first command checks the two-turn graph. The second probes Linux namespace support and exits with an error if isolation is unavailable. The third uses a scripted peer to check scope, approval, SQLite recovery and candidate identity without a model. The [Codex integration](docs/specs/runtime.md) requires an authorized isolated worker for both role sessions and an independent Go checker. A host login does not confer worker access. The CLI does not launch live agents.
 
 ## Architecture
 
 Codex is the initial agent target. GitHub Issues, GitHub pull requests and Actions are the default collaboration path. For AWS projects, prefer Docker and ECR, with infrastructure reviewed in CDK. Vercel and Supabase are alternatives when selected in the project architecture. The core uses typed interfaces. It keeps local state in SQLite with a PostgreSQL storage contract.
 
 For hosted installations, prefer GitHub OIDC and AWS Secrets Manager, immutable S3 artifacts, and OpenTelemetry signals for CloudWatch. These are design choices. They do not enable paid services or create infrastructure. See [architecture decisions](docs/specs/decisions.md) for scope and trust boundaries.
+
+See [tracker bindings](docs/specs/trackers.md), [reusable GitHub Actions jobs](docs/specs/ci.md) and [experimental destinations](docs/specs/destinations.md) for setup and verification limits.
 
 ## Resume the seven-phase fixture
 
@@ -52,7 +66,7 @@ The durable path creates SQLite state and a private content store. Read the `run
 ./minka events -state .minka/manual -id "$RUN"
 ```
 
-Each fixture role uses a distinct local session ID. Usage turns are logical reservations in these runs, with zero provider calls. The fixture creates isolated copies of the trusted sample template for QA and build, hashes the real executable, then uses deterministic CI, merge and staging doubles. The final verification checks receipt identity and simulated smoke evidence. It does not contact a hosted target.
+Each fixture role uses a distinct local session ID. Usage turns are logical reservations in these runs, with zero provider calls. The fixture creates separate working copies of the trusted sample template for QA and build, hashes the real executable, then uses deterministic CI, merge and staging doubles. The final verification checks receipt identity and simulated smoke evidence. It does not contact a hosted target.
 
 Use a separate state directory per scenario. The first accepted revision pins the workflow, policy and scenario. New invocations never silently reconfigure that revision.
 
@@ -64,5 +78,7 @@ Use a separate state directory per scenario. The first accepted revision pins th
 | `-scenario unknown-deploy -auto` | The fixture stores an external receipt but simulates a lost acknowledgement. Use `inspect -id "$RUN"` before `resume -auto -id "$RUN"`. |
 | `-scenario smoke-fail -auto` | Failed simulated health blocks completion. |
 | `-scenario investigate`, `split`, `needs_input`, `reject`, `duplicate`, `quota` | Alternate routing without a feature release. |
+
+Use `list` to find run IDs, `tick` to advance at most one eligible fixture node and `trace -id "$RUN"` to export sanitized OpenTelemetry JSON. `backup -out NEW_DIR` copies local state and artifacts. Supply the same `-state DIR` to each command. For the split example, resume the `handler` child, then the dependent `verify` child, and finally the parent with `-auto`. The parent requires both verified outputs.
 
 Run `go test ./...` for the local suite. PostgreSQL integration is opt-in and requires an isolated, empty test database with TLS verification. Never point test configuration at a production store.
