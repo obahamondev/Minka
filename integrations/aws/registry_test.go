@@ -51,7 +51,7 @@ func TestECSRevision(t *testing.T) {
 	sha := "431dff1773ff8d991c3494966511c099733a6c0e"
 	digest := domain.Key("image")
 	a := release.Artifact{Type: "oci", Source: sha, BuildRun: "demo", Digest: digest, RegistryRef: "sample@" + digest, BuildProfile: digest, Provenance: digest, SBOM: digest, Scan: "passed", Checks: []release.Check{{ID: "check", Source: sha, Status: "passed", At: 1, Proof: digest}}}
-	p := release.Profile{Project: "sample", Version: "v1", Environment: "staging", Target: "ecs-fargate", Policy: digest, BuildProfile: digest, Required: []string{"check"}, Registry: "sample", DestinationHash: domain.Key(dest)}
+	p := release.Profile{CostMicros: new(int64), CapMicros: new(int64), ObservationSeconds: 60, EvidenceAgeSeconds: 120, Project: "sample", Version: "v1", Environment: "staging", Target: "ecs-fargate", Policy: digest, BuildProfile: digest, Required: []string{"check"}, Registry: "sample", DestinationHash: domain.Key(dest)}
 	plan, e := release.NewPlan(a, p, sha)
 	if e != nil {
 		t.Fatal(e)

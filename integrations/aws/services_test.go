@@ -78,7 +78,7 @@ func TestLambdaVersion(t *testing.T) {
 	d := release.Destination{Account: "000000000000", Region: "us-east-1", Resource: "arn:aws:lambda:us-east-1:000000000000:function:sample", Slot: "staging", ProbeURL: "https://sample.invalid/health"}
 	sha := "431dff1773ff8d991c3494966511c099733a6c0e"
 	hash := domain.Hash(bytes)
-	p := release.Profile{Project: "sample", Version: "v1", Environment: "staging", Target: "lambda", Policy: hash, BuildProfile: hash, Required: []string{"ci"}, Registry: "local", DestinationHash: domain.Key(d)}
+	p := release.Profile{CostMicros: new(int64), CapMicros: new(int64), ObservationSeconds: 60, EvidenceAgeSeconds: 120, Project: "sample", Version: "v1", Environment: "staging", Target: "lambda", Policy: hash, BuildProfile: hash, Required: []string{"ci"}, Registry: "local", DestinationHash: domain.Key(d)}
 	a := release.Artifact{Type: "lambda_zip", Digest: hash, BuildProfile: hash, BuildRun: "fixture", Provenance: hash, Source: sha, RegistryRef: "local@" + hash, Scan: "not_applicable", Checks: []release.Check{{ID: "ci", Source: sha, Proof: hash, Status: "passed", At: 1}}}
 	plan, e := release.NewPlan(a, p, sha)
 	if e != nil {

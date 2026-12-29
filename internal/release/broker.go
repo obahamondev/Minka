@@ -2,7 +2,6 @@ package release
 
 import (
 	"context"
-	"encoding/json"
 	"github.com/obahamondev/Minka/internal/domain"
 	"io"
 	"net/http"
@@ -40,17 +39,34 @@ type Broker struct {
 	// The default is deny. A rollback requires a separate grant.
 	Permit     func(context.Context, string, Binding, string) error
 	Production bool
+	Monitor    func(context.Context, Binding, Receipt) (Observation, error)
+	clock      func() time.Time
+}
+
+func (b *Broker) now() time.Time {
+	if b.clock != nil {
+		return b.clock()
+	}
+	return time.Now()
 }
 
 var _ Deployer = (*Broker)(nil)
 
 func (b *Broker) find(p Plan) (Binding, error) {
-	for _, v := range b.Targets {
+	var candidate Binding
+	found := false
+	for key, v := range b.Targets {
 		if v.Valid() && domain.Key(p) == domain.Key(v.Plan) {
-			return v, nil
+			if found || key != v.Key() {
+				return Binding{}, domain.ErrDenied
+			}
+			candidate, found = v, true
 		}
 	}
-	return Binding{}, domain.ErrDenied
+	if !found {
+		return Binding{}, domain.ErrDenied
+	}
+	return candidate, nil
 }
 func (b *Broker) switchTo(ctx context.Context, p Plan, key, action string) (Receipt, error) {
 	if !domain.Digest(key) || b.Driver == nil || b.Permit == nil {
@@ -65,6 +81,16 @@ func (b *Broker) switchTo(ctx context.Context, p Plan, key, action string) (Rece
 	}
 	if e = b.Driver.Check(ctx, v); e != nil {
 		return Receipt{}, e
+	}
+	if b.Monitor == nil {
+		return Receipt{}, domain.ErrDenied
+	}
+	current, e := b.Driver.Current(ctx, v)
+	if e != nil {
+		return Receipt{}, e
+	}
+	if current == v.Revision {
+		return b.Inspect(ctx, v.Key())
 	}
 	if e = b.Permit(ctx, action, v, key); e != nil {
 		return Receipt{}, e
@@ -100,7 +126,7 @@ func (b *Broker) Inspect(ctx context.Context, key string) (Receipt, error) {
 		return Receipt{}, e
 	}
 	p := v.Plan
-	return Receipt{key, p.Release, p.Profile.Environment, p.Artifact.Source, p.Artifact.Digest, p.Profile.Hash(), revision, time.Now().Unix()}, nil
+	return Receipt{key, p.Release, p.Profile.Environment, p.Artifact.Source, p.Artifact.Digest, p.Profile.Hash(), revision, b.now().Unix()}, nil
 }
 
 // Verify requires both the provider-reported revision and a fresh application
@@ -117,6 +143,7 @@ func (b *Broker) Verify(ctx context.Context, r Receipt) (Evidence, error) {
 	if e != nil {
 		return Evidence{}, domain.ErrInvalid
 	}
+	req.Header.Set("Cache-Control", "no-store, no-cache")
 	client := http.Client{Transport: b.Transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, e := client.Do(req)
 	if e != nil {
@@ -129,18 +156,43 @@ func (b *Broker) Verify(ctx context.Context, r Receipt) (Evidence, error) {
 	}
 	var status struct {
 		Source, Digest        string
-		Ready, Healthy, Smoke bool
+		Ready, Healthy, Smoke *bool
 	}
-	if json.Unmarshal(body, &status) != nil {
+	if domain.Strict(body, &status) != nil || status.Ready == nil || status.Healthy == nil || status.Smoke == nil || status.Source != r.Source || status.Digest != r.Digest || response.StatusCode >= 300 && response.StatusCode < 400 {
 		return Evidence{}, domain.ErrUnknown
 	}
-	return Evidence{r, status.Source, status.Digest, status.Ready, status.Healthy && response.StatusCode == 200, status.Smoke, time.Now().Unix()}, nil
+	result := Evidence{Receipt: r, LiveSource: status.Source, LiveDigest: status.Digest, Ready: *status.Ready, Healthy: *status.Healthy && response.StatusCode == 200, Smoke: *status.Smoke, Observed: b.now().Unix()}
+	if result.Ready && result.Healthy && result.Smoke {
+		if b.Monitor == nil {
+			return Evidence{}, domain.ErrDenied
+		}
+		observation, err := b.Monitor(ctx, v, r)
+		if err != nil {
+			return Evidence{}, err
+		}
+		result.Observed = b.now().Unix()
+		if !observation.covers(r, v.Plan.Profile, result.Observed) {
+			return Evidence{}, domain.ErrWait
+		}
+		result.Monitor = &observation
+	}
+	if _, e = b.Inspect(ctx, r.ID); e != nil {
+		return Evidence{}, e
+	}
+	return result, nil
 }
 func (b *Broker) Promote(ctx context.Context, stage, prod Plan, v Evidence, g Grant, key string) (Receipt, error) {
 	if e := Authorize(stage, prod, v, g, time.Now()); e != nil {
 		return Receipt{}, e
 	}
-	if _, e := b.Inspect(ctx, v.Receipt.ID); e != nil {
+	fresh, e := b.Verify(ctx, v.Receipt)
+	if e != nil {
+		return Receipt{}, e
+	}
+	if !fresh.Valid(stage) {
+		return Receipt{}, domain.ErrDenied
+	}
+	if e = Authorize(stage, prod, v, g, time.Now()); e != nil {
 		return Receipt{}, e
 	}
 	return b.switchTo(ctx, prod, key, "promote")
@@ -148,7 +200,7 @@ func (b *Broker) Promote(ctx context.Context, stage, prod Plan, v Evidence, g Gr
 func (b *Broker) Rollback(ctx context.Context, current, previous Receipt, key string) (Receipt, error) {
 	from, ok := b.Targets[current.ID]
 	to, known := b.Targets[previous.ID]
-	if !ok || !known || !current.Match(from.Plan) || !previous.Match(to.Plan) || current.Profile != previous.Profile || current.Environment != "production" || !from.Plan.Profile.PermitRollback || !from.Plan.Profile.SchemaCompatible || current.Release == previous.Release {
+	if !ok || !known || !current.Match(from.Plan) || !previous.Match(to.Plan) || current.Revision != from.Revision || previous.Revision != to.Revision || current.Profile != previous.Profile || current.Environment != "production" || !from.Plan.Profile.PermitRollback || !from.Plan.Profile.SchemaCompatible || current.Release == previous.Release {
 		return Receipt{}, ErrIncident
 	}
 	if _, e := b.Inspect(ctx, current.ID); e != nil {

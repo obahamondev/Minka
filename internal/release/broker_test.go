@@ -48,7 +48,8 @@ func TestRollback(t *testing.T) {
 		t.Fatal(e)
 	}
 	d := &fakeDriver{rev: "v1"}
-	b := &Broker{Targets: map[string]Binding{cur.Key(): cur, old.Key(): old}, Driver: d, Transport: round(func(r *http.Request) (*http.Response, error) {
+	now := time.Now().Add(-10 * time.Second)
+	b := &Broker{clock: func() time.Time { now = now.Add(time.Second); return now }, Monitor: monitor, Targets: map[string]Binding{cur.Key(): cur, old.Key(): old}, Driver: d, Transport: round(func(r *http.Request) (*http.Response, error) {
 		data := fmt.Sprintf(`{"source":%q,"digest":%q,"ready":true,"healthy":true,"smoke":true}`, a.Source, a.Digest)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(data))}, nil
 	})}
@@ -59,6 +60,7 @@ func TestRollback(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	first.At -= 2
 	good, e := b.Verify(ctx, first)
 	if e != nil || !good.Valid(old.Plan) {
 		t.Fatal(e)
@@ -68,7 +70,7 @@ func TestRollback(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	bad := Evidence{Receipt: live, Observed: time.Now().Unix()}
+	bad := Evidence{Receipt: live, LiveSource: live.Source, LiveDigest: live.Digest, Observed: time.Now().Unix()}
 	if _, e = Recover(ctx, b, p, old.Plan, bad, good); e == nil || d.writes != 0 {
 		t.Fatal("default allow")
 	}

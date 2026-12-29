@@ -57,7 +57,8 @@ type Profile struct {
 	DestinationHash                                                       string
 	Project, Version, Target, Environment, Policy, BuildProfile, Registry string
 	Production, PermitRollback, SchemaCompatible                          bool
-	CostMicros, CapMicros                                                 int64
+	CostMicros, CapMicros                                                 *int64
+	ObservationSeconds, EvidenceAgeSeconds                                int64
 	Required                                                              []string
 }
 
@@ -70,7 +71,17 @@ type Plan struct {
 }
 
 func NewPlan(a Artifact, p Profile, final string) (Plan, error) {
-	if !domain.ID(p.Project) || !domain.ID(p.Version) || !domain.Digest(p.Policy) || p.CostMicros < 0 || p.CapMicros < 0 || p.CostMicros > p.CapMicros || !slices.Contains([]string{"staging", "production"}, p.Environment) || p.Environment == "production" && !p.Production {
+	if !domain.ID(p.Project) || !domain.ID(p.Version) || !domain.Digest(p.Policy) || !slices.Contains([]string{"staging", "production"}, p.Environment) || p.Environment == "production" && !p.Production {
+		return Plan{}, domain.ErrDenied
+	}
+	if p.Target != "fixture" {
+		if p.CostMicros == nil || p.CapMicros == nil || *p.CostMicros < 0 || *p.CapMicros < 0 || *p.CostMicros > *p.CapMicros {
+			return Plan{}, domain.ErrBudget
+		}
+		if !domain.Digest(p.DestinationHash) || p.ObservationSeconds <= 0 || p.ObservationSeconds > 3600 || p.EvidenceAgeSeconds <= 0 || p.EvidenceAgeSeconds > 3600 {
+			return Plan{}, domain.ErrDenied
+		}
+	} else if p.Environment != "staging" || p.Production || p.CostMicros != nil && *p.CostMicros != 0 || p.CapMicros != nil && *p.CapMicros != 0 {
 		return Plan{}, domain.ErrDenied
 	}
 	family := map[string][]string{"fixture": {"binary"}, "ecs-fargate": {"oci"}, "lambda": {"lambda_zip", "oci"}, "vercel": {"vercel_prebuilt"}}
@@ -92,15 +103,36 @@ func (r Receipt) Match(p Plan) bool {
 	return domain.ID(r.ID) && domain.ID(r.Revision) && r.Release == p.Release && r.Environment == p.Profile.Environment && r.Source == p.Artifact.Source && r.Digest == p.Artifact.Digest && r.Profile == p.Profile.Hash() && r.At > 0
 }
 
+// Observation comes from the trusted monitor for a specific deployment.
+// Application code cannot certify its own monitoring window.
+type Observation struct {
+	Subject, Proof string
+	Start, End     int64
+	Healthy        bool
+}
+
+func (o Observation) covers(r Receipt, p Profile, now int64) bool {
+	return o.Subject == domain.Key(r) && domain.Digest(o.Proof) && o.Start >= r.At && o.End >= o.Start && o.End-o.Start >= p.ObservationSeconds && o.End <= now && now-o.End <= p.EvidenceAgeSeconds
+}
+
 type Evidence struct {
 	Receipt                Receipt
 	LiveSource, LiveDigest string
 	Ready, Healthy, Smoke  bool
 	Observed               int64
+	Monitor                *Observation
 }
 
 func (v Evidence) Valid(p Plan) bool {
-	return v.Receipt.Match(p) && v.LiveSource == p.Artifact.Source && v.LiveDigest == p.Artifact.Digest && v.Ready && v.Healthy && v.Smoke && v.Observed >= v.Receipt.At
+	if !v.Receipt.Match(p) || v.LiveSource != p.Artifact.Source || v.LiveDigest != p.Artifact.Digest || !v.Ready || !v.Healthy || !v.Smoke || v.Observed < v.Receipt.At {
+		return false
+	}
+	for _, c := range p.Artifact.Checks {
+		if c.At > v.Receipt.At {
+			return false
+		}
+	}
+	return p.Profile.Target == "fixture" || v.Monitor != nil && v.Monitor.Healthy && v.Monitor.covers(v.Receipt, p.Profile, v.Observed)
 }
 
 type Grant struct {
@@ -114,10 +146,10 @@ func Authorize(stage, prod Plan, v Evidence, g Grant, now time.Time) error {
 		return domain.ErrDenied
 	}
 	validStage, e := NewPlan(stage.Artifact, stage.Profile, stage.Artifact.Source)
-	if e != nil || validStage.Release != stage.Release || stage.Profile.Environment != "staging" || prod.Profile.Environment != "production" || !prod.Profile.Production || !v.Valid(stage) || stage.Profile.Target != prod.Profile.Target || stage.Release != prod.Release || stage.Profile.Policy != prod.Profile.Policy || domain.Key(stage.Artifact) != domain.Key(prod.Artifact) {
+	if e != nil || validStage.Release != stage.Release || stage.Profile.Environment != "staging" || prod.Profile.Environment != "production" || !prod.Profile.Production || !v.Valid(stage) || stage.Profile.Target != prod.Profile.Target || stage.Profile.DestinationHash == prod.Profile.DestinationHash || stage.Release != prod.Release || stage.Profile.Policy != prod.Profile.Policy || domain.Key(stage.Artifact) != domain.Key(prod.Artifact) {
 		return domain.ErrDenied
 	}
-	if !domain.ID(g.Actor) || g.Expires <= now.Unix() || g.Release != prod.Release || g.Digest != prod.Artifact.Digest || g.Profile != prod.Profile.Hash() || g.Environment != "production" || g.Policy != prod.Profile.Policy || g.Evidence != domain.Key(v) || v.Observed > now.Unix() {
+	if !domain.ID(g.Actor) || g.Expires <= now.Unix() || g.Release != prod.Release || g.Digest != prod.Artifact.Digest || g.Profile != prod.Profile.Hash() || g.Environment != "production" || g.Policy != prod.Profile.Policy || g.Evidence != domain.Key(v) || v.Observed > now.Unix() || now.Unix()-v.Observed > stage.Profile.EvidenceAgeSeconds || g.Expires-now.Unix() > 900 {
 		return domain.ErrStale
 	}
 	return nil
@@ -141,6 +173,19 @@ var ErrIncident = errors.New("incident: manual intervention required")
 // another write. A known-good version must be verified again after restore.
 func Recover(ctx context.Context, d Deployer, current, prior Plan, failed, good Evidence) (Receipt, error) {
 	p := current.Profile
+	if currentPlan, err := NewPlan(current.Artifact, p, current.Artifact.Source); err != nil || currentPlan.Release != current.Release {
+		return Receipt{}, ErrIncident
+	}
+	if priorPlan, err := NewPlan(prior.Artifact, prior.Profile, prior.Artifact.Source); err != nil || priorPlan.Release != prior.Release {
+		return Receipt{}, ErrIncident
+	}
+	now := time.Now().Unix()
+	if failed.Observed < failed.Receipt.At || failed.Observed > now || now-failed.Observed > p.EvidenceAgeSeconds || failed.LiveSource != current.Artifact.Source || failed.LiveDigest != current.Artifact.Digest {
+		return Receipt{}, ErrIncident
+	}
+	if failed.Ready && failed.Healthy && failed.Smoke && (failed.Monitor == nil || failed.Monitor.Healthy || !failed.Monitor.covers(failed.Receipt, p, failed.Observed)) {
+		return Receipt{}, ErrIncident
+	}
 	if p.Environment != "production" || !p.Production || !p.PermitRollback || !p.SchemaCompatible || !failed.Receipt.Match(current) || failed.Valid(current) || !good.Valid(prior) || prior.Profile.Hash() != p.Hash() || prior.Release == current.Release || good.Observed > failed.Receipt.At {
 		return Receipt{}, ErrIncident
 	}
