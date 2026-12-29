@@ -112,16 +112,50 @@ func inbox(q *request) (any, error) {
 	}
 	return object{"requests": out}, rows.Err()
 }
-func decide(q *request) (any, error) {
-	var v struct {
-		Revision int64  `json:"revision"`
-		Subject  string `json:"subject"`
-		Decision string `json:"decision"`
-		Reason   string `json:"reason"`
-		Answer   string `json:"answer"`
-		Manifest string `json:"manifest_digest,omitempty"`
+
+type reviewDecision struct {
+	Revision int64  `json:"revision"`
+	Subject  string `json:"subject"`
+	Decision string `json:"decision"`
+	Reason   string `json:"reason"`
+	Answer   string `json:"answer"`
+	Manifest string `json:"manifest_digest,omitempty"`
+}
+
+func decisionState(action string) string {
+	switch action {
+	case "approve":
+		return "approved"
+	case "reject":
+		return "rejected"
+	case "answer":
+		return "answered"
+	default:
+		return ""
 	}
-	if q.decode(&v) != nil || !domain.Digest(v.Subject) || !design.Text(v.Reason, 1024) || !slices.Contains([]string{"approve", "reject", "answer"}, v.Decision) {
+}
+
+func responseDraft(t Ticket, x ReviewRequest, ask proposal, v reviewDecision) object {
+	// Preserve the original intent and criteria. The creator may edit
+	// this draft and must explicitly preview any resulting change.
+	follow := object{"revision": x.Revision, "revision_digest": t.Digest, "message": ask.Message}
+	if ask.RequestedCriteria != nil {
+		follow["after"] = ask.RequestedCriteria
+	}
+	if ask.RequestedNode != "" {
+		follow["restart_node"] = ask.RequestedNode
+	}
+	if ask.Impact.Questions[0].ID == "justification" {
+		follow["justification"] = v.Answer
+	} else if ask.Justification != "" {
+		follow["justification"] = ask.Justification
+	}
+	return follow
+}
+
+func decide(q *request) (any, error) {
+	var v reviewDecision
+	if q.decode(&v) != nil || !domain.Digest(v.Subject) || !design.Text(v.Reason, 1024) || decisionState(v.Decision) == "" {
 		return nil, domain.ErrInvalid
 	}
 	x, e := readRequest(q.tx.QueryRow("SELECT "+inboxFields+" FROM inbox WHERE workspace=? AND project=? AND id=?", q.w, q.p, q.r.PathValue("id")))
@@ -168,7 +202,7 @@ func decide(q *request) (any, error) {
 		return nil, domain.ErrDenied
 	}
 	next := object{"id": x.ID, "subject": x.Subject, "ticket": x.Ticket, "revision": x.Revision, "execution_authorized": false}
-	state := map[string]string{"approve": "approved", "reject": "rejected", "answer": "answered"}[v.Decision]
+	state := decisionState(v.Decision)
 	next["status"] = state
 	raw, _ := json.Marshal(v)
 	var applied string
@@ -189,21 +223,7 @@ func decide(q *request) (any, error) {
 		next["revision_digest"] = t.Digest
 		next["answer_digest"] = domain.Key("console.input.v1", x.Subject, raw)
 		next["continued"] = false
-		// Preserve the original intent and criteria. The creator may edit
-		// this draft and must explicitly preview any resulting change.
-		follow := object{"revision": x.Revision, "revision_digest": t.Digest, "message": ask.Message}
-		if ask.RequestedCriteria != nil {
-			follow["after"] = ask.RequestedCriteria
-		}
-		if ask.RequestedNode != "" {
-			follow["restart_node"] = ask.RequestedNode
-		}
-		if ask.Impact.Questions[0].ID == "justification" {
-			follow["justification"] = v.Answer
-		} else if ask.Justification != "" {
-			follow["justification"] = ask.Justification
-		}
-		next["draft_guidance"] = follow
+		next["draft_guidance"] = responseDraft(t, x, ask, v)
 	case "design":
 		if state == "approved" {
 			if blocked, err := q.needsSourceReview(t, p); err != nil {

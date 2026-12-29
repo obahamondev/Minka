@@ -97,6 +97,32 @@ func TestGovernancePreviewAndReview(t *testing.T) {
 		t.Fatal("revision isolation or unsafe execution")
 	}
 	cursor := reviewer.call(200, base+"/snapshot", nil)["cursor"].(string)
+	thread1 := reviewer.call(200, path+"/thread?revision=1&at="+cursor, nil)
+	timeline := thread1["entries"].([]any)
+	var requestsSeen, replies int
+	for _, entry := range timeline {
+		row := entry.(object)
+		switch row["action"] {
+		case "review_requested":
+			requestsSeen++
+			if row["source"] != "creator" || row["yours"] == true || row["message"] == nil || row["proposal"] != nil || row["actor"] != nil {
+				t.Fatal("invalid message projection")
+			}
+		case "review_decided":
+			replies++
+			if row["source"] != "reviewer" || row["yours"] != true || row["reason"] != body["reason"] || row["subject"] != body["subject"] || row["state"] != "approved" {
+				t.Fatal("lost independent decision")
+			}
+		}
+	}
+	if requestsSeen != 2 || replies != 1 || thread1["execution_authorized"] != false {
+		t.Fatal("lost ticket conversation")
+	}
+	for _, v := range builder.call(200, path+"/thread?revision=2&at="+cursor, nil)["entries"].([]any) {
+		if v.(object)["message"] != nil || v.(object)["reason"] != nil {
+			t.Fatal("another revision leaked into thread")
+		}
+	}
 	meters := reviewer.call(200, base+"/metrics?at="+cursor, nil)["tickets"].([]any)
 	if len(meters) != 1 || meters[0].(object)["revision"] != float64(2) || meters[0].(object)["usage"].(object)["recorded_revisions"] != float64(2) {
 		t.Fatal("rollup dropped or duplicated revision accounting")

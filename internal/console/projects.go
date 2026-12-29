@@ -38,6 +38,7 @@ func (c *Server) routes() {
 	c.mux.HandleFunc("GET "+project+"/events", c.events)
 	c.route("GET "+ticket, "viewer", inspect)
 	c.route("GET "+ticket+"/activity", "viewer", activity)
+	c.route("GET "+ticket+"/thread", "viewer", thread)
 	c.route("POST "+ticket+"/sync", "editor", issueAction(false))
 	c.route("POST "+ticket+"/publish", "editor", issueAction(true))
 	c.route("GET "+ticket+"/revisions", "viewer", revisions)

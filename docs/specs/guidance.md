@@ -186,8 +186,9 @@ grants permission to execute.
   material confirmation. The review cannot grant worker access or cloud spend.
 - Local changes create a new immutable revision and admission intent. The
   projection describes affected work. Dispatch, reuse of execution results and
-  promotion still require independent runtime checks and evidence. External
-  tracker revisions and imported pilot evidence remain read-only here.
+  promotion still require independent runtime checks and evidence. An
+  [observed tracker edit](trackers.md#reviewing-an-inbound-edit) can start an
+  independently reviewed local revision. Imported pilot evidence remains read-only.
 
 Run the focused checks from the Go module root.
 
@@ -196,3 +197,11 @@ go test ./internal/console -run '^(TestGovernance.*|TestReviewBudgetLimits|TestS
 go test ./internal/guidance ./internal/store -run '^(TestGovernanceProjection|TestSafeChangePlan|TestScopedSummary|TestRevisionBudget|TestInterruptedUsageCarried|TestExpiredTurn|TestExpiredWaitAndEffect|TestHumanMergeWait)$'
 go test ./internal/engine -run '^TestCheckOutcomes$'
 ```
+
+### Public ticket conversation
+
+`GET T/thread?revision=R&at=CURSOR` returns the latest 32 visible records for exactly one project, ticket and revision. The caller must already have viewer access. `CURSOR` comes from the project snapshot. A nonzero `before` is the first sequence on the page. Pass it as `&before=N` to read earlier records in the same scope. Pages are chronological and nonoverlapping. Reload the snapshot on HTTP 410. The existing SSE stream tells the reader when to fetch fresh state.
+
+An entry refers to a project sequence, phase, state, occurrence time and subject digest. A creator message, reviewer response, deterministic clarification and imported observation have distinct sources. Only public typed fields may be rendered. The service checks the proposal against its original revision and subject, and the decision against its event and responder. It excludes raw prompts, tool arguments, account names, tokens for authentication, private reasoning and serialized proposal blobs. Import times describe recording of the observation. Use attempt evidence for actual turn times.
+
+An answered input can supply `draft_guidance` only to the creator who still has editor access on the current revision and policy. The draft grants no authority. Loading it does not send a message, create a request, start a worker or replay a past decision. A new impact preview and explicit confirmation are necessary for material changes. Older revisions stay readable within the current grant.
