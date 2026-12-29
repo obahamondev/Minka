@@ -294,6 +294,14 @@ func (c *Server) exportDesign(w http.ResponseWriter, r *http.Request) {
 		if e != nil {
 			return e
 		}
+		if name == design.Download {
+			raw, e = design.Archive(b, man.Scope, digest)
+			if e != nil {
+				return e
+			}
+			media = "application/zip"
+			return audit(q.tx, q.who.User.ID, "review_archive_export", domain.Key(t.Scope, digest), domain.Hash(raw), q.now)
+		}
 		media = man.Files[name].Media
 		raw = b[name]
 		if name == design.Index {
@@ -314,7 +322,10 @@ func (c *Server) exportDesign(w http.ResponseWriter, r *http.Request) {
 	if media != "text/html" {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	}
-	w.Header().Set("Content-Type", media+"; charset=utf-8")
+	if media != "application/zip" {
+		media += "; charset=utf-8"
+	}
+	w.Header().Set("Content-Type", media)
 	w.Header().Set("X-Minka-Manifest", digest)
 	w.Header().Set("X-Minka-Digest", domain.Hash(raw))
 	_, _ = w.Write(raw)

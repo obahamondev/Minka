@@ -33,6 +33,7 @@ minka codex run -worker PROFILE -ticket FILE [-request DIGEST] [-state DIR]
 minka codex approve|reject|request-changes [-feedback DIGEST] -worker PROFILE -ticket FILE -id RUN -subject DIGEST -actor ALIAS -decision ID [-state DIR]
 minka project -config FILE -workflow FILE
 minka plan -design FILE -policy FILE [-workspace ID -ticket FILE] [-out NEW_DIR]
+minka verify-design -manifest DIGEST < review.zip
 minka review -binding FILE -policy FILE -pr NUMBER -sha HEAD -base BASE -spec DIGEST [-public-read]
 minka ci -repo OWNER/REPO -run ID -sha COMMIT [-branch BRANCH] [-full | -protocol | -suite integration|browser|macos]
 minka poll -binding FILE -base SHA [-state DIR] [-public-read]

@@ -216,12 +216,21 @@ func main() {
 		b := request(strings.TrimSuffix(reviewURL, "review-manifest.json")+name, nil, "", 200)
 		check(digest(b) == f.(obj)["sha256"], "file digest mismatch")
 	}
+	archiveURL := strings.TrimSuffix(reviewURL, "review-manifest.json") + "review.zip"
+	zipData := request(archiveURL, nil, "", 200)
+	verify := cmd("verify-design", "-manifest", links["manifest"].(string))
+	verify.Stdin = bytes.NewReader(zipData)
+	report, e := verify.Output()
+	must(e)
+	checked := jsonObject(report)
+	check(checked["manifest"] == links["manifest"] && checked["verified_files"] == float64(len(files)) && checked["status"] == "planned" && checked["execution_authorized"] == false, "invalid design archive")
 	replay := request(scope+"/events?once=1&cursor="+cursor, nil, "", 200)
 	check(bytes.Contains(replay, []byte("manual_design_imported")) && !bytes.Contains(replay, []byte("revision_recorded")), "unexpected SSE replay")
 	csrf = post(api+"/auth/renew", obj{})["csrf"].(string)
 	post(api+"/auth/logout", obj{})
 	request(reviewURL, nil, "", 401)
+	request(archiveURL, nil, "", 401)
 	must(srv.Process.Signal(os.Interrupt))
 	must(srv.Wait())
-	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
+	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "archive_digest": digest(zipData), "archive_verified": true, "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
 }

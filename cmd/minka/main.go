@@ -42,6 +42,9 @@ func run(ctx context.Context, args []string) error {
 	if args[0] == "plan" {
 		return plan(args[1:])
 	}
+	if args[0] == "verify-design" {
+		return verifyDesign(args[1:])
+	}
 	if args[0] == "review" {
 		return review(ctx, args[1:])
 	}
