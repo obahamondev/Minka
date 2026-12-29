@@ -106,6 +106,9 @@ func activity(q *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	if q.t == portableTicket {
+		return q.portableActivity(t)
+	}
 	if t.Run == "" {
 		return nil, domain.ErrWait
 	}

@@ -100,6 +100,11 @@ func snapshot(q *request) (any, error) {
 		if run.Valid {
 			row["run_id"] = run.String
 		}
+		if id == portableTicket {
+			if e := q.portableRow(row); e != nil {
+				return nil, e
+			}
+		}
 		list = append(list, row)
 	}
 	out["tickets"] = list
@@ -149,6 +154,9 @@ func inspect(q *request) (any, error) {
 	t, p, e := q.current(rev)
 	if e != nil {
 		return nil, e
+	}
+	if q.t == portableTicket {
+		return q.portableInspect(t, p)
 	}
 	summary, e := q.summary(t)
 	if e != nil {

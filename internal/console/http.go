@@ -234,6 +234,10 @@ func (c *Server) route(pattern, requires string, h handler) {
 				return e
 			}
 			if r.Method == "POST" {
+				// Imported portable observations cannot be promoted to a local workflow.
+				if q.t == portableTicket {
+					return domain.ErrDenied
+				}
 				if !c.allow("command:"+q.who.User.ID, 120) {
 					return errLimit
 				}

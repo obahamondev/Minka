@@ -49,6 +49,9 @@ func (t Ticket) matches(d phase.Design, p Plan) bool {
 	return true
 }
 func (q *request) loadDesign(t Ticket, p Plan, digest string) (design.Manifest, artifacts.Bundle, error) {
+	if q.t == portableTicket {
+		return q.portableDesign(t, digest)
+	}
 	var raw []byte
 	e := q.tx.QueryRow("SELECT bundle FROM designs WHERE workspace=? AND project=? AND ticket=? AND revision=? AND digest=?", q.w, q.p, q.t, t.Scope.Revision, digest).Scan(&raw)
 	if e != nil {

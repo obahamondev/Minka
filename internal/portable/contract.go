@@ -74,10 +74,18 @@ var devSchema = schema("Source")
 const specTask = "Design a stateless Go readiness service. Return only the required JSON narrative. Use short factual English sentences without markup, URLs, estimates or verification claims. Actor is a short role (max 40 characters). Every other field is at most 130 characters. Describe one functional journey, technical decision, security, rollout and rollback. No tools. No database, external access, deployment or shell. Local loopback only, port 8080. Independent hosted build and tests. "
 const devTask = "Implement the approved readiness service. No tools, file access, commands, remote calls or tests. Return a single JSON Source string containing complete Go source. Only package main, functions routes() http.Handler and main(). Use an inline handler in routes and only net/http and optionally encoding/json, fmt or log. No comments, globals, aliases, init, goroutines, dependencies or additional functions. main must call http.ListenAndServe(\"127.0.0.1:8080\", routes()) directly, optionally wrapped in log.Fatal. Set the exact Content-Type application/json on success. Use only the approved endpoint. "
 
-func (c contract) scope(r Request) design.Scope {
-	return design.Scope{Workspace: "portable", Project: c.item.Project, Ticket: c.item.External, Revision: c.item.Revision, Input: TicketHash, Policy: r.Digest()}
+func (c contract) scope(pin string) design.Scope {
+	return design.Scope{Workspace: "portable", Project: c.item.Project, Ticket: c.item.External, Revision: c.item.Revision, Input: TicketHash, Policy: pin}
 }
 func (c contract) render(r Request, raw []byte) (artifacts.Bundle, error) {
+	return c.renderPinned(r.Base, r.Digest(), raw)
+}
+
+// Rebuild the same approved package without exporting the account binding.
+func (c contract) renderPinned(base, pin string, raw []byte) (artifacts.Bundle, error) {
+	if !domain.SHA(base) || !domain.Digest(pin) {
+		return nil, domain.ErrInvalid
+	}
 	var a Narrative
 	if domain.Strict(raw, &a) != nil || !design.Text(a.Actor, 54) {
 		return nil, domain.ErrInvalid
@@ -96,12 +104,12 @@ func (c contract) render(r Request, raw []byte) (artifacts.Bundle, error) {
 	allowed := []string{"main.go"}
 	b := budget()
 	d := phase.Design{
-		Review: review, Project: c.item.Project, Revision: c.item.Revision, Base: r.Base, Requirement: c.item.Body, Outcome: a.Output, Risk: "low", Rollout: a.Rollout, Rollback: a.Rollback,
+		Review: review, Project: c.item.Project, Revision: c.item.Revision, Base: base, Requirement: c.item.Body, Outcome: a.Output, Risk: "low", Rollout: a.Rollout, Rollback: a.Rollback,
 		Runtime: "go", Artifact: "binary", Build: "go-binary", Target: "local", Staging: "local", Data: "none", Migration: "none",
 		Security: a.Security, Availability: a.Availability, Decision: a.Decision, Alternatives: []string{a.Alternative}, NonGoals: []string{a.Exclusion}, Interfaces: []string{"GET /ready"},
 		Criteria: c.criteria, Tasks: []phase.Task{{ID: "implement", Needs: []string{}, Files: allowed, Criteria: ids}}, Budget: b,
 	}
-	p := phase.Policy{Project: d.Project, Base: r.Base, Target: "local", Budget: b, AllowedFiles: allowed}
+	p := phase.Policy{Project: d.Project, Base: base, Target: "local", Budget: b, AllowedFiles: allowed}
 	for _, ac := range c.criteria {
 		p.AllowedChecks = append(p.AllowedChecks, ac.Check)
 	}
@@ -110,10 +118,10 @@ func (c contract) render(r Request, raw []byte) (artifacts.Bundle, error) {
 		return nil, e
 	}
 	out := artifacts.Bundle{}
-	if _, e = plan.WriteReview(out, c.scope(r)); e != nil {
+	if _, e = plan.WriteReview(out, c.scope(pin)); e != nil {
 		return nil, e
 	}
-	if _, e = phase.VerifyReview(out, p, c.scope(r)); e != nil {
+	if _, e = phase.VerifyReview(out, p, c.scope(pin)); e != nil {
 		return nil, e
 	}
 	return out, nil

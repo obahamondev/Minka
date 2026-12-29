@@ -131,6 +131,29 @@ func (x Run) Receipt(ctx context.Context, pin, sha string, id int64, attempt int
 	if e != nil || cp.Status != "waiting_for_independent_ci" {
 		return empty, domain.ErrWait
 	}
+	proof, e := verifyActions(ctx, cp, s.req.Tests, sha, id, attempt)
+	if e != nil {
+		return empty, e
+	}
+	b, e := json.MarshalIndent(proof, "", "  ")
+	if e != nil || domain.Sensitive(b) {
+		return empty, domain.ErrCorrupt
+	}
+	name := fmt.Sprintf("portable-%d-%d.json", id, attempt)
+	if e = s.project(name, append(b, '\n')); e != nil {
+		return empty, e
+	}
+	return proof, nil
+}
+
+// Both the original controller and a receiving console must independently
+// resolve the exact public commit and both jobs. A file is never a CI receipt.
+func verifyActions(ctx context.Context, cp Checkpoint, tests, sha string, id int64, attempt int) (Evidence, error) {
+	var empty Evidence
+	var e error
+	if !domain.Digest(tests) || !domain.SHA(sha) || id <= 0 || attempt < 1 || cp.Status != "waiting_for_independent_ci" {
+		return empty, domain.ErrInvalid
+	}
 	ctx, stop := context.WithTimeout(ctx, 45*time.Second)
 	defer stop()
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -185,7 +208,7 @@ func (x Run) Receipt(ctx context.Context, pin, sha string, id int64, attempt int
 	if e != nil {
 		return empty, e
 	}
-	files := map[string]string{CandidatePath: cp.Candidate, "pilots/PILOT-42/main_test.go": s.req.Tests, "pilots/PILOT-42/go.mod": domain.Hash([]byte(pilot.Module))}
+	files := map[string]string{CandidatePath: cp.Candidate, "pilots/PILOT-42/main_test.go": tests, "pilots/PILOT-42/go.mod": domain.Hash([]byte(pilot.Module))}
 	for k, v := range trustedInputs {
 		files[k] = v
 	}
@@ -197,14 +220,6 @@ func (x Run) Receipt(ctx context.Context, pin, sha string, id int64, attempt int
 		if domain.Hash(b) != want {
 			return empty, domain.ErrCorrupt
 		}
-	}
-	b, e := json.MarshalIndent(proof, "", "  ")
-	if e != nil || domain.Sensitive(b) {
-		return empty, domain.ErrCorrupt
-	}
-	name := fmt.Sprintf("portable-%d-%d.json", id, attempt)
-	if e = s.project(name, append(b, '\n')); e != nil {
-		return empty, e
 	}
 	return proof, nil
 }
