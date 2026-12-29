@@ -1,6 +1,8 @@
 # Reusable delivery jobs
 
-Both workflows are callable only. Publishing the source branch does not invoke them. No release job is enabled by the local example.
+The development caller runs the reusable Go checks on pushes to `codex/core-fixture` in a public repository. It passes the push SHA and grants only read access to repository contents. It uses a standard GitHub-hosted Ubuntu runner, does not pass secrets, and has no OpenID Connect or deployment permission. Check the exact run's head SHA and conclusion before using it as evidence. Superseded runs may be canceled.
+
+The release workflow remains callable only. No development job invokes it.
 
 The CI job compares the checkout to the invoking SHA, verifies pinned module content and runs Go checks with a read-only token. Use the exact merge SHA for the final job. A different candidate or pull request head invalidates earlier review and check evidence.
 
