@@ -55,8 +55,8 @@ func (p peer) Open(ctx context.Context, _ Scope) (io.ReadWriteCloser, error) {
 					continue
 				case "metrics":
 					fmt.Fprintln(server, `{"method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":35}}}}`)
-					fmt.Fprintln(server, `{"method":"item/started","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"commandExecution"}}}`)
-					fmt.Fprintln(server, `{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"commandExecution"}}}`)
+					fmt.Fprintln(server, `{"method":"item/started","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"commandExecution","id":"cmd-1"}}}`)
+					fmt.Fprintln(server, `{"method":"item/completed","params":{"threadId":"thread-1","turnId":"turn-1","item":{"type":"commandExecution","id":"cmd-1"}}}`)
 				case "reroute":
 					fmt.Fprintln(server, `{"method":"model/rerouted","params":{}}`)
 					continue

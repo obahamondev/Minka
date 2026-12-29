@@ -29,7 +29,7 @@ type notification struct {
 		ID, Status string
 		Error      json.RawMessage
 	}
-	Item                 struct{ Type, Text, Phase string }
+	Item                 struct{ ID, Type, Text, Phase string }
 	TokenUsage           struct{ Total UsageSnapshot }
 	RateLimits           limits
 	OrdinaryUsageAllowed *bool
@@ -262,6 +262,7 @@ func (w *wire) start(ctx context.Context) error {
 func (w *wire) stream(ctx context.Context) error {
 	session := &w.result.Session
 	var final string
+	items := make(toolEvents)
 	for {
 		m, e := w.receive(ctx)
 		if e != nil {
@@ -291,6 +292,9 @@ func (w *wire) stream(ctx context.Context) error {
 			if !snapshot.valid() || session.Total != nil && *total < *session.Total {
 				return ErrProtocol
 			}
+			if w.meter.Cumulative != nil && domain.Key(snapshot) == domain.Key(*w.meter.Cumulative) {
+				continue
+			}
 			if session.Total == nil || *total > *session.Total {
 				w.progress = time.Now()
 			}
@@ -313,27 +317,21 @@ func (w *wire) stream(ctx context.Context) error {
 			if w.request.MaxTokens != nil && delta > *w.request.MaxTokens {
 				return domain.ErrBudget
 			}
-		case "item/started":
+		case "item/started", "item/completed":
 			if n.ThreadID != session.Thread || n.TurnID != session.Turn {
 				return ErrProtocol
 			}
-			if n.Item.Type == "commandExecution" || n.Item.Type == "fileChange" || n.Item.Type == "mcpToolCall" {
-				w.notify("tool_request")
-			} else {
-				w.notify("item")
+			kind, err := items.accept(m, n)
+			if err != nil {
+				return err
 			}
-		case "item/completed":
-			if n.ThreadID != session.Thread || n.TurnID != session.Turn {
-				return ErrProtocol
+			if kind == "" {
+				continue
 			}
-			if n.Item.Type == "agentMessage" && (n.Item.Phase == "" || n.Item.Phase == "final_answer") {
+			if m.Method == "item/completed" && n.Item.Type == "agentMessage" && (n.Item.Phase == "" || n.Item.Phase == "final_answer") {
 				final = n.Item.Text
 			}
-			if n.Item.Type == "commandExecution" || n.Item.Type == "fileChange" || n.Item.Type == "mcpToolCall" {
-				w.notify("tool_result")
-			} else {
-				w.notify("item")
-			}
+			w.notify(kind)
 		case "item/agentMessage/delta":
 			if n.ThreadID != session.Thread || n.TurnID != session.Turn {
 				return ErrProtocol
