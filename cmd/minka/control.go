@@ -28,7 +28,7 @@ minka restore -from DIR -out NEW_DIR -digest SHA256
 minka migrate-postgres -from DIR -out NEW_DIR -digest SHA256 -postgres PRIVATE_FILE
 minka doctor [-worker PRIVATE_PROFILE [-app]] [-json]
 minka codex run -worker PROFILE -ticket FILE [-state DIR]
-minka codex approve|reject -worker PROFILE -ticket FILE -id RUN -subject DIGEST -actor ALIAS -decision ID [-state DIR]
+minka codex approve|reject|request-changes [-feedback DIGEST] -worker PROFILE -ticket FILE -id RUN -subject DIGEST -actor ALIAS -decision ID [-state DIR]
 minka plan -design FILE -policy FILE [-out NEW_DIR]
 minka review -binding FILE -policy FILE -pr NUMBER -sha HEAD -base BASE -spec DIGEST [-public-read]
 minka ci -repo OWNER/REPO -run ID -sha COMMIT [-branch BRANCH]
@@ -39,7 +39,8 @@ minka demo [-ticket FILE] [-out NEW_DIR]
 minka validate [-workflow FILE]
 minka run [-ticket FILE] [-state DIR] [-scenario green] [-auto] [-until NODE]
 minka status|events|trace|resume|cancel|inspect -id RUN [-state DIR]
-minka approve|reject -id RUN -subject WAIT_DIGEST [-state DIR]
+minka approve|reject|request-changes -id RUN -subject WAIT_DIGEST [-feedback DIGEST] [-state DIR]
+minka revoke -policy-digest DIGEST [-state DIR]
 minka wake -id RUN -subject WAIT_DIGEST -source fixture-ci [-state DIR]
 minka show -id RUN -node NODE -file FILE [-epoch NUMBER] [-state DIR]
 For migrated state, pass -postgres PRIVATE_FILE with -state DIR.
@@ -51,7 +52,7 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 func control(ctx context.Context, args []string) error {
-	if !slices.Contains([]string{"run", "tick", "recover", "list", "backup", "verify-backup", "restore", "migrate-postgres", "audit", "report", "resume", "status", "trace", "events", "cancel", "inspect", "show", "approve", "reject", "wake"}, args[0]) {
+	if !slices.Contains([]string{"run", "tick", "recover", "list", "backup", "verify-backup", "restore", "migrate-postgres", "audit", "report", "resume", "status", "trace", "events", "cancel", "inspect", "show", "approve", "reject", "request-changes", "revoke", "wake"}, args[0]) {
 		return fmt.Errorf("unknown command, see minka help")
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -66,6 +67,8 @@ func control(ctx context.Context, args []string) error {
 	id := f.String("id", "", "run digest")
 	auto := f.Bool("auto", false, "approve fixture gates automatically")
 	until := f.String("until", "", "stop after a node")
+	feedback := f.String("feedback", "", "digest of requested changes")
+	policy := f.String("policy-digest", "", "exact policy to revoke")
 	subject := f.String("subject", "", "exact wait subject")
 	source := f.String("source", "", "wake event source")
 	epoch := f.Int64("epoch", 0, "read a historical attempt by epoch")
@@ -75,6 +78,9 @@ func control(ctx context.Context, args []string) error {
 		return e
 	}
 	if f.NArg() != 0 || *epoch < 0 || *epoch != 0 && args[0] != "show" {
+		return domain.ErrInvalid
+	}
+	if args[0] == "request-changes" && !domain.Digest(*feedback) || args[0] != "request-changes" && *feedback != "" || args[0] == "revoke" && (!domain.Digest(*policy) || *id != "") || args[0] != "revoke" && *policy != "" {
 		return domain.ErrInvalid
 	}
 	if args[0] == "migrate-postgres" {
@@ -103,7 +109,7 @@ func control(ctx context.Context, args []string) error {
 		}
 		return printJSON(b)
 	}
-	if args[0] != "run" && args[0] != "recover" && args[0] != "tick" && args[0] != "list" && args[0] != "backup" && !domain.Digest(*id) {
+	if args[0] != "revoke" && args[0] != "run" && args[0] != "recover" && args[0] != "tick" && args[0] != "list" && args[0] != "backup" && !domain.Digest(*id) {
 		return fmt.Errorf("supply -id with the full run digest")
 	}
 	if args[0] == "run" && !slices.Contains(engine.Scenarios, *scenario) {
@@ -122,6 +128,8 @@ func control(ctx context.Context, args []string) error {
 	fixture := &engine.Fixture{State: db, Objects: objects, WorkDir: *dir}
 	c := engine.Controller{State: db, Objects: objects, Worker: fixture, Observe: func(step, status string) { fmt.Fprintln(os.Stderr, step, status) }}
 	switch args[0] {
+	case "revoke":
+		return db.Revoke(ctx, *policy)
 	case "recover":
 		changes, e := db.Recover(ctx, 100)
 		if e != nil {
@@ -257,7 +265,7 @@ func control(ctx context.Context, args []string) error {
 			return domain.ErrInvalid
 		}
 		return displayArtifact(raw)
-	case "approve", "reject":
+	case "approve", "reject", "request-changes":
 		r, e := db.Load(ctx, *id)
 		if e != nil {
 			return e
@@ -268,7 +276,7 @@ func control(ctx context.Context, args []string) error {
 		if _, e = c.Read(ctx, r); e != nil {
 			return e
 		}
-		return db.Decide(ctx, store.Decision{Run: *id, Subject: *subject, Actor: "local-operator", Delivery: domain.Key(*id, *subject, args[0]), Allow: args[0] == "approve"})
+		return db.Decide(ctx, store.Decision{Run: *id, Subject: *subject, Actor: "local-operator", Delivery: domain.Key(*id, *subject, args[0]), Allow: args[0] == "approve", Changes: *feedback})
 	case "wake":
 		if *source != "fixture-ci" {
 			return domain.ErrDenied
@@ -284,5 +292,5 @@ func control(ctx context.Context, args []string) error {
 	return summary(r)
 }
 func summary(r *store.Run) error {
-	return printJSON(map[string]any{"run_id": r.ID, "next_action": nextAction(r), "deadline_unix": r.Deadline, "retry_at_unix": r.RetryAt, "lease_until_unix": r.LeaseUntil, "active_node": r.Active, "mode": r.Workflow.Mode, "scenario": r.Profile.Scenario, "state": r.State, "reason": r.Reason, "wait": r.Wait, "usage": r.Usage, "revision": r.Item.Revision, "version": r.Version, "children": r.Children, "records": r.Records})
+	return printJSON(map[string]any{"run_id": r.ID, "policy_digest": r.Profile.Policy, "change_request": r.ChangeRequest, "next_action": nextAction(r), "deadline_unix": r.Deadline, "retry_at_unix": r.RetryAt, "lease_until_unix": r.LeaseUntil, "active_node": r.Active, "mode": r.Workflow.Mode, "scenario": r.Profile.Scenario, "state": r.State, "reason": r.Reason, "wait": r.Wait, "usage": r.Usage, "revision": r.Item.Revision, "version": r.Version, "children": r.Children, "records": r.Records})
 }

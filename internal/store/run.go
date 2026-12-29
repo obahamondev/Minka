@@ -18,17 +18,20 @@ func (p Profile) Valid() bool {
 }
 
 type Record struct {
+	Approval             *Wait `json:",omitempty"`
 	Epoch                int64
 	Tries                int
 	Input, Output, State string
 }
 type Wait struct {
+	Evidence            string `json:",omitempty"`
 	InspectAt           int64  `json:",omitempty"`
 	Watch               *Watch `json:",omitempty"`
 	Node, Kind, Subject string
 	Cursor, Expires     int64
 }
 type Run struct {
+	ChangeRequest                     string `json:",omitempty"`
 	Children                          map[string]string
 	ID, State, Reason, Pin            string
 	Created, Deadline, Version, Epoch int64
@@ -45,10 +48,13 @@ type Run struct {
 }
 
 func (r *Run) pinned() bool {
-	if r.Records == nil || r.Item.Validate() != nil {
+	if r.Records == nil || r.Item.Validate() != nil || r.ChangeRequest != "" && !domain.Digest(r.ChangeRequest) {
 		return false
 	}
 	for _, n := range r.Workflow.Nodes {
+		if rec := r.Records[n.ID]; rec.Approval != nil && (!r.validGate(n, rec.Approval) || rec.State != "succeeded" || rec.Output != rec.Approval.Subject) {
+			return false
+		}
 		if rec := r.Records[n.ID]; rec.State == "succeeded" && (rec.Input != r.Input(n) || !domain.Digest(rec.Output)) {
 			return false
 		}

@@ -115,6 +115,8 @@ func nextAction(r *store.Run) string {
 		return "inspect_worker_session"
 	case r.State == "reconcile":
 		return "inspect_effect"
+	case r.State == "blocked" && r.ChangeRequest != "":
+		return "submit_new_revision"
 	case r.State == "blocked":
 		return "review_block"
 	case r.Profile.Target == "inbox":

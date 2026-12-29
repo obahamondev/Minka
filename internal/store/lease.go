@@ -39,6 +39,13 @@ func (t *transaction) wait(r *Run, n workflow.Node, kind string, watch *Watch) e
 		return domain.ErrInvalid
 	}
 	r.Wait = &Wait{Watch: watch, Node: n.ID, Kind: kind, Subject: subject, Cursor: r.Version, Expires: min(t.now+900, r.Deadline)}
+	if n.Kind == "wait" && n.ID != "children" {
+		r.Wait.Evidence = r.gateEvidence(n)
+		r.Wait.Subject = r.gateSubject(n, r.Wait)
+		if !domain.Digest(r.Wait.Evidence) || !r.validGate(n, r.Wait) {
+			return domain.ErrInvalid
+		}
+	}
 	if watch != nil {
 		r.Wait.InspectAt = t.now + 60
 	}

@@ -82,7 +82,7 @@ func TestExpiredWaitAndEffect(t *testing.T) {
 	if changes, e := s.Recover(ctx, 1); e != nil || len(changes) != 1 || changes[0].Reason != "wait_expired" {
 		t.Fatal(changes, e)
 	}
-	if e = s.Decide(ctx, Decision{id, r.Wait.Subject, "operator", "late", true}); !errors.Is(e, domain.ErrStale) {
+	if e = s.Decide(ctx, Decision{Run: id, Subject: r.Wait.Subject, Actor: "operator", Delivery: "late", Allow: true}); !errors.Is(e, domain.ErrStale) {
 		t.Fatal(e)
 	}
 	i, w, p := seed(t)

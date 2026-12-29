@@ -195,7 +195,7 @@ func (p Profile) Check(ctx context.Context, profile store.Profile, item domain.I
 	return nil
 }
 func (p Profile) Confirm(ctx context.Context, d store.Decision, profile store.Profile) error {
-	if profile.Project != p.Project || !domain.Digest(profile.Policy) || !domain.Digest(d.Subject) || !domain.Digest(d.Run) || !domain.ID(d.Actor) || !domain.ID(d.Delivery) {
+	if d.Changes != "" && (d.Allow || !domain.Digest(d.Changes)) || profile.Project != p.Project || !domain.Digest(profile.Policy) || !domain.Digest(d.Subject) || !domain.Digest(d.Run) || !domain.ID(d.Actor) || !domain.ID(d.Delivery) {
 		return domain.ErrDenied
 	}
 	_, _, e := p.exchange(ctx, Request{Action: "decide", Policy: profile.Policy, Decision: &d})

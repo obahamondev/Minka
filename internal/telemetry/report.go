@@ -11,16 +11,16 @@ type Timing struct {
 	Attempts, Failures, Retries, Expired int
 }
 type TicketReport struct {
-	Run, Mode, State                                                            string
-	LeadSeconds, ProcessingSeconds, WaitingSeconds, QueueSeconds, PausedSeconds int64
-	Stages                                                                      map[string]*Timing
-	Grants, Denials, Reworks, TurnReservations, ObservedTurns, Rollbacks        int
-	KnownTokens                                                                 *int64
-	SettledCostMicros                                                           *int64
-	HeldCostMicros                                                              int64
-	UnsettledOperations                                                         int64
-	ProviderQuotaStopped                                                        bool
-	History                                                                     []store.Attempt
+	Run, Mode, State                                                                       string
+	LeadSeconds, ProcessingSeconds, WaitingSeconds, QueueSeconds, PausedSeconds            int64
+	Stages                                                                                 map[string]*Timing
+	Grants, Denials, ChangesRequested, Reworks, TurnReservations, ObservedTurns, Rollbacks int
+	KnownTokens                                                                            *int64
+	SettledCostMicros                                                                      *int64
+	HeldCostMicros                                                                         int64
+	UnsettledOperations                                                                    int64
+	ProviderQuotaStopped                                                                   bool
+	History                                                                                []store.Attempt
 }
 
 // Report derives time from transitions, not from agent messages. Time after
@@ -94,6 +94,8 @@ func Report(r *store.Run, events []store.Event, history []store.Attempt, audit s
 		switch ev.Event {
 		case "approved":
 			result.Grants++
+		case "changes_requested":
+			result.ChangesRequested++
 		case "denied":
 			result.Denials++
 		}

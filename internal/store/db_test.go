@@ -175,7 +175,7 @@ func TestGrantAndUnknown(t *testing.T) {
 	if e != nil || r.Wait == nil || r.Active != "" || r.Usage.Turns != 2 {
 		t.Fatal(e)
 	}
-	d := Decision{id, domain.Key("other"), "fixture", "1", true}
+	d := Decision{Run: id, Subject: domain.Key("other"), Actor: "fixture", Delivery: "1", Allow: true}
 	if e = s.Decide(ctx, d); !errors.Is(e, domain.ErrStale) {
 		t.Fatal(e)
 	}

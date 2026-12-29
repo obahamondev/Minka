@@ -10,12 +10,13 @@ import (
 type Decision struct {
 	Run, Subject, Actor, Delivery string
 	Allow                         bool
+	Changes                       string `json:",omitempty"`
 }
 
 // Decide is called only by an authenticated operator boundary. The event
 // inbox prevents a replay from granting a different wait.
 func (s *DB) Decide(ctx context.Context, d Decision) error {
-	if !domain.ID(d.Actor) || !domain.ID(d.Delivery) || !domain.Digest(d.Subject) {
+	if !domain.Digest(d.Run) || !domain.ID(d.Actor) || !domain.ID(d.Delivery) || !domain.Digest(d.Subject) || d.Changes != "" && (d.Allow || !domain.Digest(d.Changes)) {
 		return domain.ErrInvalid
 	}
 	return s.write(ctx, func(t *transaction) error {
@@ -35,20 +36,30 @@ func (s *DB) Decide(ctx context.Context, d Decision) error {
 		if e != nil || n.Kind != "wait" || n.ID != w.Node {
 			return domain.ErrDenied
 		}
+		if !r.validGate(n, w) || r.State != "waiting" || r.Deadline <= t.now {
+			return domain.ErrStale
+		}
 		if d.Actor == "fixture" && r.Workflow.Mode != "fixture" {
 			return domain.ErrDenied
 		}
 		decision := "denied"
+		if d.Changes != "" {
+			decision = "changes_requested"
+		}
 		if d.Allow {
 			decision = "approved"
 		}
 		if e = t.exec("INSERT INTO grants VALUES(?,?,?,?,?,?,?)", w.Subject, r.ID, n.ID, d.Actor, decision, t.now, w.Expires); e != nil {
 			return e
 		}
+		if d.Changes != "" {
+			r.ChangeRequest = d.Changes
+			return t.stop(r, "blocked", decision)
+		}
 		if !d.Allow {
 			return t.stop(r, "rejected", "denied")
 		}
-		r.Records[n.ID] = Record{Input: r.Input(n), Output: w.Subject, State: "succeeded"}
+		r.Records[n.ID] = Record{Approval: w, Input: r.Input(n), Output: w.Subject, State: "succeeded"}
 		r.State = "queued"
 		r.Reason = ""
 		r.Wait = nil
@@ -60,9 +71,27 @@ func (t *transaction) granted(r *Run, node string) (bool, error) {
 	if gate == "" {
 		return true, nil
 	}
-	var count int
-	e := t.row("SELECT COUNT(*) FROM grants WHERE run_id=? AND node=? AND subject=? AND decision='approved' AND expires>?", r.ID, gate, r.Records[gate].Output, t.now).Scan(&count)
-	return count == 1, e
+	rec := r.Records[gate]
+	if rec.State != "succeeded" || rec.Epoch != 0 || rec.Approval == nil && r.Workflow.Mode != "fixture" {
+		return false, nil
+	}
+	var expires int64
+	e := t.row("SELECT expires FROM grants WHERE run_id=? AND node=? AND subject=? AND decision='approved' AND expires>?", r.ID, gate, rec.Output, t.now).Scan(&expires)
+	if errors.Is(e, sql.ErrNoRows) {
+		return false, nil
+	}
+	if e != nil {
+		return false, e
+	}
+	if rec.Approval != nil {
+		for _, n := range r.Nodes() {
+			if n.ID == gate {
+				return r.validGate(n, rec.Approval) && expires == rec.Approval.Expires && rec.Output == rec.Approval.Subject, nil
+			}
+		}
+		return false, nil
+	}
+	return true, nil
 }
 
 // Wake releases a parked check for fresh inspection, never authorizes a gate.

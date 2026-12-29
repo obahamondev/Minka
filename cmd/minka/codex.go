@@ -80,6 +80,7 @@ func codex(ctx context.Context, args []string) error {
 	graph := f.String("workflow", "", "approved two-turn graph")
 	id := f.String("id", "", "run digest")
 	subject := f.String("subject", "", "exact spec gate subject")
+	feedback := f.String("feedback", "", "digest of requested changes")
 	actor := f.String("actor", "", "operator alias verified by supervisor")
 	delivery := f.String("decision", "", "external decision ID")
 	if e := f.Parse(args[1:]); e != nil {
@@ -88,12 +89,15 @@ func codex(ctx context.Context, args []string) error {
 	if f.NArg() != 0 || *file == "" || *ticket == "" {
 		return domain.ErrInvalid
 	}
+	if action == "request-changes" && !domain.Digest(*feedback) || action != "request-changes" && *feedback != "" {
+		return domain.ErrInvalid
+	}
 	switch action {
 	case "run":
 		if *id != "" || *subject != "" || *actor != "" || *delivery != "" {
 			return domain.ErrDenied
 		}
-	case "approve", "reject":
+	case "approve", "reject", "request-changes":
 		if !domain.Digest(*id) || !domain.Digest(*subject) || !domain.ID(*actor) || !domain.ID(*delivery) {
 			return domain.ErrInvalid
 		}
@@ -131,7 +135,7 @@ func codex(ctx context.Context, args []string) error {
 		return e
 	}
 	if action != "run" {
-		return p.Decide(ctx, store.Decision{Run: *id, Subject: *subject, Actor: *actor, Delivery: *delivery, Allow: action == "approve"})
+		return p.Decide(ctx, store.Decision{Run: *id, Subject: *subject, Actor: *actor, Delivery: *delivery, Allow: action == "approve", Changes: *feedback})
 	}
 	r, e := p.Advance(ctx)
 	if e != nil {
