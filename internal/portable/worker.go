@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const DefaultCLI = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
+const DefaultCLI = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"
 const Basis = "minka.macos-structured-actions.v1"
 
 type Native struct{ CLI, Pin, Profile string }
@@ -31,12 +31,15 @@ type Channel struct {
 func (c *Channel) Close() error { return c.CloseFunc() }
 
 type Report struct {
-	Basis    string             `json:"basis"`
-	Stage    string             `json:"stage"`
-	CLI      string             `json:"cli_digest,omitempty"`
-	Version  string             `json:"cli_version,omitempty"`
-	Canaries bool               `json:"sandbox_canaries"`
-	App      agent.ScopedReport `json:"app"`
+	Basis           string             `json:"basis"`
+	Stage           string             `json:"stage"`
+	CLI             string             `json:"cli_digest,omitempty"`
+	Version         string             `json:"cli_version,omitempty"`
+	Signed          bool               `json:"verified_openai_signature"`
+	ProfileSource   string             `json:"profile_source,omitempty"`
+	AmbientExcluded bool               `json:"ambient_profile_ignored,omitempty"`
+	Canaries        bool               `json:"sandbox_canaries"`
+	App             agent.ScopedReport `json:"app"`
 }
 
 func call(ctx context.Context, w Worker, cli string, c agent.ScopedCall) (agent.Result, Report, error) {

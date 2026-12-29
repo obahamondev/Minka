@@ -31,7 +31,7 @@ func (n Native) Open(ctx context.Context, expected string, r *Report) (*Channel,
 	if e != nil {
 		return nil, domain.ErrDenied
 	}
-	if n.CLI == DefaultCLI && !strings.HasPrefix(exe, "/Applications/ChatGPT.app/Contents/") {
+	if n.CLI == DefaultCLI && exe != DefaultCLI {
 		return nil, domain.ErrDenied
 	}
 	f, e := os.Open(exe)
@@ -57,7 +57,11 @@ func (n Native) Open(ctx context.Context, expected string, r *Report) (*Channel,
 		return nil, domain.ErrDenied
 	}
 	env := []string{"HOME=" + home, "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "LANG=en_US.UTF-8"}
-	if n.Profile != "" {
+	r.ProfileSource = "default"
+	if n.Profile == "" {
+		_, r.AmbientExcluded = os.LookupEnv("CODEX_HOME")
+	} else {
+		r.ProfileSource = "explicit"
 		p, e := filepath.EvalSymlinks(n.Profile)
 		if e != nil || !filepath.IsAbs(n.Profile) || p != n.Profile {
 			return nil, domain.ErrDenied
@@ -95,14 +99,16 @@ func (n Native) Open(ctx context.Context, expected string, r *Report) (*Channel,
 	}
 	probe, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
-	if n.CLI == DefaultCLI {
-		r.Stage = "code-signature"
-		cs := exec.CommandContext(probe, "/usr/bin/codesign", "--verify", "--strict", exe)
-		cs.Env = env
-		if cs.Run() != nil {
-			return nil, domain.ErrDenied
-		}
+	r.Stage = "code-signature"
+	// Check the signing team as well as the executable's integrity. An
+	// alternative path still needs the operator's independent SHA-256 pin.
+	const requirement = `-R=anchor apple generic and certificate leaf[subject.OU] = "2DC432GLL2"`
+	cs := exec.CommandContext(probe, "/usr/bin/codesign", "--verify", "--strict", requirement, exe)
+	cs.Env = env
+	if cs.Run() != nil {
+		return nil, domain.ErrDenied
 	}
+	r.Signed = true
 	r.Stage = "cli-version"
 	version, e := command(probe, "--version").Output()
 	if e != nil || !bytes.HasPrefix(version, []byte("codex-cli ")) {
