@@ -53,6 +53,8 @@ jobs:
         env:
           MINKA_VERIFY_TOUR: '1'
         run: CHROMIUM_BIN="$(command -v google-chrome)" MINKA_BINARY=../bin/minka node scripts/smoke.mjs
+      - name: Measure the bundled console at 1000 tickets and 20000 events
+        run: go test -mod=readonly -count=1 -timeout=4m -run '^TestConsoleScale$' -v ./internal/console -args -minka-scale=browser
       - name: Preserve verified synthetic screenshots and self-contained tour
         if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

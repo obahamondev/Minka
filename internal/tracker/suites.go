@@ -37,8 +37,8 @@ var suites = map[string]suiteContract{
 	},
 	"browser": {
 		".github/workflows/minka-ui-check.yml",
-		[]string{"frontend/scripts/smoke.mjs", "frontend/scripts/guide/export.mjs", "ci/check-console.go"},
-		[]requiredJob{{"console", []string{"Verify locked frontend and typecheck", "Verify reviewed bundled Go control plane", "Verify the hosted browser and revision", "Verify actual browser-to-Go journey and offline evidence", "Preserve verified synthetic screenshots and self-contained tour"}}},
+		[]string{"frontend/scripts/smoke.mjs", "frontend/scripts/guide/export.mjs", "frontend/scripts/scale.mjs", "internal/console/scale_test.go", "ci/check-console.go"},
+		[]requiredJob{{"console", []string{"Verify locked frontend and typecheck", "Verify reviewed bundled Go control plane", "Verify the hosted browser and revision", "Verify actual browser-to-Go journey and offline evidence", "Measure the bundled console at 1000 tickets and 20000 events", "Preserve verified synthetic screenshots and self-contained tour"}}},
 	},
 	"macos": {
 		".github/workflows/minka-native-check.yml",

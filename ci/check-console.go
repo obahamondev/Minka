@@ -176,9 +176,37 @@ func main() {
 	check(activity["run_id"] == view["ticket"].(obj)["run_id"] && len(activity["events"].([]any)) == 1 && len(activity["attempts"].([]any)) == 0 && activity["usage"].(obj)["tokens"] == nil && activity["usage"].(obj)["settled_usd"] == nil, "unexpected activity or inferred cost")
 	snap := get(scope + "/snapshot")
 	check(len(snap["tickets"].([]any)) == 1, "duplicate projection")
+	cursor := snap["cursor"].(string)
+	// Open the stream before the mutation. Replaying it later cannot prove
+	// that a subscriber actually received the committed event.
+	streamReq, e := http.NewRequestWithContext(ctx, "GET", base+scope+"/events?cursor="+cursor, nil)
+	must(e)
+	live, e := client.Do(streamReq)
+	must(e)
+	defer live.Body.Close()
+	check(live.StatusCode == http.StatusOK && live.Header.Get("Content-Type") == "text/event-stream; charset=utf-8", "live stream unavailable")
+	scan := bufio.NewScanner(io.LimitReader(live.Body, 1<<16))
+	check(scan.Scan() && scan.Text() == ": keepalive", "unexpected live cursor")
 	d["Project"] = p
 	submitted := post(path+"/designs", obj{"origin": "manual", "revision": 1, "revision_digest": view["ticket"].(obj)["revision_digest"], "policy_digest": plan["digest"], "design": d})
 	links := submitted["proposal"].(obj)["links"].(obj)
+	received := false
+	for scan.Scan() {
+		line, ok := strings.CutPrefix(scan.Text(), "data: ")
+		if !ok {
+			continue
+		}
+		record := jsonObject([]byte(line))
+		check(record["workspace"] == w && record["project"] == p && record["ticket"] == id, "foreign event on stream")
+		if record["kind"] == "manual_design_imported" {
+			check(record["subject"] == links["manifest"] && record["phase"] == "spec", "different design on stream")
+			received = true
+			break
+		}
+	}
+	must(scan.Err())
+	check(received, "missing live design event")
+	must(live.Body.Close())
 	reviewURL := links["manifest_url"].(string)
 	raw := request(reviewURL, nil, "", 200)
 	check(digest(raw) == links["manifest"], "manifest mismatch")
@@ -188,7 +216,6 @@ func main() {
 		b := request(strings.TrimSuffix(reviewURL, "review-manifest.json")+name, nil, "", 200)
 		check(digest(b) == f.(obj)["sha256"], "file digest mismatch")
 	}
-	cursor := snap["cursor"].(string)
 	replay := request(scope+"/events?once=1&cursor="+cursor, nil, "", 200)
 	check(bytes.Contains(replay, []byte("manual_design_imported")) && !bytes.Contains(replay, []byte("revision_recorded")), "unexpected SSE replay")
 	csrf = post(api+"/auth/renew", obj{})["csrf"].(string)
@@ -196,5 +223,5 @@ func main() {
 	request(reviewURL, nil, "", 401)
 	must(srv.Process.Signal(os.Interrupt))
 	must(srv.Wait())
-	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "sse": "resumed", "logged_out_export": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
+	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
 }
