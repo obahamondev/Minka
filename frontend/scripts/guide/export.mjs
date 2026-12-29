@@ -191,11 +191,26 @@ export async function verifyTour(browser, out, result) {
   } finally {
     await ctx.close()
   }
+  // The pilot has its own receipt. Bind both distinct offline files and
+  // every published screenshot to this exact browser run in SHA256SUMS.
+  const pilotJSON = await readFile(join(out, 'pilot-browser.json'))
+  const pilot = JSON.parse(pilotJSON)
+  assert.equal(pilot.viewer_commit, report.revision)
+  assert.equal(pilot.run, env.GITHUB_RUN_ID)
+  assert.equal(pilot.viewer_sha256, sha(await readFile(join(out, 'PILOT-42.html'))))
+  for (const [file, hash] of Object.entries(pilot.screenshots)) {
+    assert.match(file, /^pilot-[a-z-]+\.png$/)
+    assert.equal(hash, sha(await readFile(join(out, file))))
+  }
+  report.accessibility = result.accessibility
   const json = JSON.stringify(report, null, 2) + '\n'
   await writeFile(join(out, 'evidence.json'), json, { flag: 'wx', mode: 0o600 })
   const sums = [
     report.html_sha256 + '  Minka.html',
     sha(json) + '  evidence.json',
+    pilot.viewer_sha256 + '  PILOT-42.html',
+    sha(pilotJSON) + '  pilot-browser.json',
+    ...Object.entries(pilot.screenshots).map(([file, hash]) => hash + '  ' + file),
     ...report.screens.map((s) => s.sha256 + '  ' + s.file),
   ]
   await writeFile(join(out, 'SHA256SUMS'), sums.join('\n') + '\n', { flag: 'wx', mode: 0o600 })

@@ -11,6 +11,7 @@ import { chromium, expect } from '@playwright/test'
 import { checkPilot, checkPilotDialog } from './verify-pilot.mjs'
 import { checkEntry, checkRejectedLogin } from './verify-entry.mjs'
 import { verifyTour } from './guide/export.mjs'
+import { auditPage, verifiedScans } from './accessibility.mjs'
 const bin = resolve(process.env.MINKA_BINARY || '../bin/minka')
 const root = await mkdtemp(join(tmpdir(), 'minka-ui-test-'))
 const out = resolve(process.env.MINKA_UI_EVIDENCE || 'test-results')
@@ -100,6 +101,7 @@ try {
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   const setup = page.getByTestId('setup-journey')
   await expect(setup).toHaveAttribute('data-step', 'create_or_select_workspace')
+  await auditPage(page, 'onboarding')
   await page.screenshot({ path: join(out, 'minka-onboarding.png'), animations: 'disabled' })
   await setup.getByRole('button', { name: 'Choose workspace' }).click()
   await expect(page.getByLabel('Workspace name')).toBeFocused()
@@ -261,11 +263,13 @@ try {
   await page.getByRole('button', { name: 'Stage list', exact: true }).click()
   await expect(lanes).toHaveClass(/stage-list/)
   await page.evaluate(() => window.scrollTo(0, 0))
+  await auditPage(page, 'inspector')
   await page.screenshot({ path: join(out, 'minka-inspector.png'), fullPage: true, animations: 'disabled' })
   await page.getByRole('button', { name: 'Columns', exact: true }).click()
   await page.getByRole('button', { name: 'Close inspector' }).click()
   await expect(lanes.locator('.kanban-col').last()).toBeInViewport()
   await page.evaluate(() => window.scrollTo(0, 0))
+  await auditPage(page, 'board')
   await page.screenshot({ path: join(out, 'minka-board.png'), fullPage: true, animations: 'disabled' })
   result.checks.push(
     'Seven board columns support keyboard panning and a full-width stage list without changing the ticket',
@@ -281,6 +285,7 @@ try {
   await change.getByRole('button', { name: 'Preview impact' }).click()
   await expect(change.getByText('Blocked by policy')).toBeVisible()
   await expect(change.getByRole('button', { name: 'Send to inbox' })).toHaveCount(0)
+  await auditPage(page, 'impact')
   await page.screenshot({ path: join(out, 'minka-impact.png') })
   await change.getByLabel('Requested stage').selectOption('intake')
   await change.getByLabel('Scope of change').fill('Clarify the intake evidence')
@@ -412,6 +417,7 @@ try {
   await expect(page.locator('.orbit')).not.toHaveClass(/magnified/)
   await page.evaluate(() => window.scrollTo(0, 0))
   await expect(page.locator('.topbar')).toBeInViewport()
+  await auditPage(page, 'overview')
   await page.screenshot({ path: join(out, 'minka-overview.png'), fullPage: true, animations: 'disabled' })
   result.renderer = await page.locator('.orbit').getAttribute('data-renderer')
   await page.getByRole('button', { name: '2D view' }).click()
@@ -512,6 +518,7 @@ try {
   await expect(page.locator('.inspector [data-blocker="repository_unverified"]')).toHaveText(
     'Repositorio sin verificar',
   )
+  await auditPage(page, 'mobile-es')
   await page.screenshot({ path: join(out, 'minka-mobile-es.png'), animations: 'disabled' })
   result.checks.push('Spanish, light mode and mobile ticket navigation')
   const panel = page.getByRole('dialog', { name: 'Verify health endpoint' })
@@ -1109,7 +1116,27 @@ try {
   result.checks.push('No CSP or uncaught runtime errors')
   result.actual = observed
   result.denied = denied
-  if (process.env.MINKA_VERIFY_TOUR === '1') await verifyTour(browser, out, result)
+  if (process.env.MINKA_VERIFY_TOUR === '1') {
+    result.accessibility = verifiedScans([
+      'pilot-ticket',
+      'pilot-design',
+      'pilot-qa',
+      'pilot-rejection',
+      'pilot-mobile-es',
+      'entry',
+      'entry-mobile-es',
+      'onboarding',
+      'inspector',
+      'board',
+      'impact',
+      'overview',
+      'mobile-es',
+    ])
+    result.checks.push(
+      'Automated WCAG checks across 13 rendered states, with incomplete rules kept for manual review',
+    )
+    await verifyTour(browser, out, result)
+  }
   console.log(JSON.stringify(result))
 } finally {
   await browser?.close()

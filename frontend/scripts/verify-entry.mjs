@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
+import { auditPage } from './accessibility.mjs'
 
 // Break one read, then reconnect to the real packaged API. No replacement
 // responses or successful authentication are injected into this journey.
@@ -39,6 +40,7 @@ export async function checkEntry(page, origin, out, checks) {
   await expect(page.locator('.entry-proof')).toContainText('3/3 checks passed')
   await expect(page.locator('.login-panel')).toContainText('Private console')
   await capture('entry')
+  await auditPage(page, 'entry')
   checks.push(
     'The failed capabilities read exposes no form. Keyboard retry restores the private sign-in screen.',
   )
@@ -50,6 +52,7 @@ export async function checkEntry(page, origin, out, checks) {
   await expect(page.getByRole('heading', { name: 'Bienvenido' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeInViewport()
   await capture('entry-mobile-es')
+  await auditPage(page, 'entry-mobile-es')
   await page.setViewportSize({ width: 1440, height: 950 })
   await page.getByRole('button', { name: 'Cambiar a inglés' }).press('Space')
   await page.getByRole('button', { name: 'Change theme' }).press('Space')

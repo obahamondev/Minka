@@ -9,6 +9,7 @@
     "build": "nuxt generate && node scripts/bundle.mjs && node scripts/pilot.mjs",
     "build:pilot": "node scripts/pilot.mjs",
     "typecheck": "nuxt typecheck",
+    "lint": "npm --prefix quality run lint",
     "test:e2e": "playwright test"
   },
   "dependencies": {

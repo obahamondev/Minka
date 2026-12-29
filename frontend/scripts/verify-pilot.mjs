@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { auditPage } from './accessibility.mjs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -85,6 +86,7 @@ export async function checkPilot(browser, bin, root, out) {
       )
     await expect(viewer.locator('button:not([aria-label]):empty')).toHaveCount(0)
     await capture('pilot-ticket')
+    await auditPage(page, 'pilot-ticket')
     await page.setViewportSize({ width: 1280, height: 720 })
     const first = page.locator('[data-step="ticket"]')
     await first.press('End')
@@ -103,6 +105,7 @@ export async function checkPilot(browser, bin, root, out) {
     await expect(page.getByRole('tabpanel')).toContainText('127.0.0.1:8080')
     await expect(page.getByRole('img', { name: /probe sends a GET/ })).toBeVisible()
     await capture('pilot-design')
+    await auditPage(page, 'pilot-design')
     await tabs.nth(1).press('ArrowRight')
     await expect(page.getByRole('tabpanel')).toContainText('Stateless')
     await tabs.nth(2).press('End')
@@ -116,6 +119,7 @@ export async function checkPilot(browser, bin, root, out) {
     for (const job of [h.BuildJob, h.QAJob])
       await expect(viewer.locator('a[href$="/job/' + job + '"]')).toHaveCount(1)
     await capture('pilot-qa')
+    await auditPage(page, 'pilot-qa')
     await page.locator('[data-offline-tests] summary').press('Space')
     const testBody = await page.locator('[data-offline-tests] pre code').textContent()
     assert.equal(testBody, await read('../pilots/PILOT-42/main_test.go'))
@@ -138,6 +142,7 @@ export async function checkPilot(browser, bin, root, out) {
     const [download] = await Promise.all([page.waitForEvent('download'), page.locator('a[download]').click()])
     assert.equal(await read(await download.path()), projection.stdout)
     await capture('pilot-rejection')
+    await auditPage(page, 'pilot-rejection')
     await page.locator('[data-pilot-language]').click()
     await page.locator('[data-pilot-theme]').click()
     await expect(viewer).toHaveAttribute('data-tone', 'light')
@@ -147,6 +152,7 @@ export async function checkPilot(browser, bin, root, out) {
     await page.locator('[data-step="qa"]').click()
     await expect(viewer).toContainText('Sin medir')
     await capture('pilot-mobile-es')
+    await auditPage(page, 'pilot-mobile-es')
     await page.setViewportSize({ width: 320, height: 740 })
     for (const name of ['ticket', 'design', 'approval', 'development', 'qa', 'evidence']) {
       await page.locator('[data-step="' + name + '"]').click()
