@@ -65,6 +65,12 @@ Review the functional, technical, component, connection and ER differences and t
 
 Use **Settings → Tracker sync** with a verified read binding to pull a page. Choose **Import issue** for an unlinked open item on the current page. Fill in the local scope, preview and confirm. Only the source reference and reviewed local draft enter the ticket. An existing linked issue opens its inspector. If its source changes, the creator can use **Guidance** to compare and propose a local replacement. **Inbox** shows the before and after versions for an independent reviewer. A changed observation or a stale snapshot requires another review. This path cannot write to the tracker or start a worker. See the [read and review contract](specs/trackers.md#reviewing-an-inbound-edit).
 
+## Reviewing project limits
+
+Owners and admins can open **Settings → Edit policy → Simulate policy** to inspect a change. Compare the proposed values with the current limits and affected tickets. Editing an input dismisses the preview. Changing policy leaves earlier tickets on their original version in read-only mode.
+
+For a sensitive change, give a reason and confirm the impact. A second administrator reviews the request under **Approvals**. The original author can withdraw it. The **Guardrails** history lists immutable versions and the number of tickets pinned to each. **Use as a draft** copies an old configuration for a new simulation. It never rewrites history. See [the policy API](console.md#changing-a-pinned-project-policy) for expiry, stale requests and limits.
+
 ## Native build boundary
 
 Build on the target Linux or macOS host with a C toolchain for SQLite. On macOS use the Xcode Command Line Tools. Compiling with CGO disabled can check symbol resolution but cannot establish a functioning database. Inspect `minka version`, `/readyz` and `/api/v1/capabilities` after starting the binary. Only a frontend build embedded before Go compilation can set `ui=true`. A private CLI smoke check on a clean checkout is available with `go run ci/check-console.go -require-ui -operator ./bin/minka`.

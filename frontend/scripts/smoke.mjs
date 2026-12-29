@@ -520,6 +520,95 @@ try {
   await expect(p2.locator('.inspector')).toHaveCount(0)
   if (dereferenced) throw Error('Link attempted a cross-project selection')
   result.checks.push('Pinned r1 reload survives r2 and an out-of-scope link performs no project request')
+  // Inspect a real change at v1 before authorizing an independent admin to pin v2.
+  await page.getByRole('button', { name: 'Edit policy', exact: true }).click()
+  await page.getByLabel('Max tokens', { exact: true }).fill('6500')
+  const simulate = page.getByRole('button', { name: 'Simulate policy' })
+  const [simulated] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/configure/preview') && r.request().method() === 'POST', {
+      timeout: 10000,
+    }),
+    simulate.click(),
+  ])
+  const proposed = await simulated.json()
+  if (
+    !simulated.ok() ||
+    proposed.impact?.affected_tickets !== 1 ||
+    !proposed.impact.independent_review ||
+    proposed.impact.blocked ||
+    proposed.applied !== false ||
+    proposed.model_turns !== 0 ||
+    proposed.provider_requests !== 0 ||
+    proposed.impact.after.config.max_tokens !== 6500 ||
+    proposed.impact.changed_fields.join() !== 'max_tokens'
+  )
+    throw Error('Policy simulation must describe one isolated change and leave the version untouched')
+  const confirmation = page.getByRole('region', { name: 'Review simulation' })
+  await expect(confirmation.getByText('Independent review', { exact: true })).toBeVisible()
+  const requestReview = confirmation.getByRole('button', { name: 'Request policy review' })
+  await confirmation.getByLabel('Policy change reason').fill('Reduce the maximum for future local tickets')
+  await expect(requestReview).toBeDisabled()
+  await confirmation.getByLabel('I accept the impact of this policy change.').check()
+  await requestReview.click()
+  await expect(page.locator('.policy-row')).toContainText('Pending')
+  await page.locator('.policy-row').click()
+  const policyOwner = page.getByRole('dialog', { name: 'Review policy change' })
+  await expect(policyOwner.getByRole('button', { name: 'Approve policy' })).toHaveCount(0)
+  await expect(policyOwner.getByRole('button', { name: 'Withdraw request' })).toBeVisible()
+  await policyOwner.getByRole('button', { name: 'Close policy review' }).click()
+  await page.getByRole('button', { name: 'Guardrails', exact: true }).click()
+  await expect(page.locator('details.version')).toHaveCount(1)
+  await p2.getByRole('button', { name: /^Approvals/ }).click()
+  await expect(p2.locator('.policy-row')).toContainText('Pending', { timeout: 15000 })
+  await p2.locator('.policy-row').click()
+  const policyReviewer = p2.getByRole('dialog', { name: 'Review policy change' })
+  const acceptPolicy = policyReviewer.getByRole('button', { name: 'Approve policy' })
+  await expect(acceptPolicy).toBeDisabled()
+  await policyReviewer
+    .getByLabel('Policy decision reason')
+    .fill('Reviewed the old ticket and stricter limits')
+  await policyReviewer.getByLabel('I reviewed this exact policy and its impact.').check()
+  await expect(acceptPolicy).toBeEnabled()
+  const [decided] = await Promise.all([
+    p2.waitForResponse(
+      (r) =>
+        r.url().includes('/guardrails/') && r.url().endsWith('/decision') && r.request().method() === 'POST',
+      { timeout: 10000 },
+    ),
+    acceptPolicy.click(),
+  ])
+  const acceptedPolicy = await decided.json()
+  if (
+    !decided.ok() ||
+    acceptedPolicy.applied !== true ||
+    acceptedPolicy.worker_authorized !== false ||
+    acceptedPolicy.execution_authorized !== false ||
+    acceptedPolicy.plan?.digest !== proposed.impact.after.digest
+  )
+    throw Error('Independent reviewer must pin only the previewed policy without enabling execution')
+  await expect(p2.locator('.policy-row')).toContainText('Approved')
+  await expect(page.locator('details.version')).toHaveCount(2, { timeout: 15000 })
+  await expect(page.locator('details.version').first()).toContainText('Active')
+  const frozen = await page.evaluate(async (p) => {
+    const s = await (await fetch(p + '/snapshot')).json()
+    const row = s.tickets[0]
+    const t = await (await fetch(p + '/tickets/' + row.ticket)).json()
+    return (
+      s.version === 2 &&
+      s.tickets.length === 1 &&
+      row.revision === 2 &&
+      row.policy_version === 1 &&
+      row.read_only === true &&
+      row.policy_superseded === true &&
+      t.read_only === true &&
+      t.policy_superseded === true
+    )
+  }, scoped)
+  if (!frozen) throw Error('Prior revision must retain its policy without becoming executable')
+  result.checks.push(
+    'Policy diff and owner consent precede a separate admin decision, live history and a read-only prior ticket',
+  )
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await membership.getByRole('button', { name: 'Edit access for observer' }).click()
   await access('remove')
   await expect(p2.getByText('Project access changed. Select an authorized workspace.')).toBeVisible({
