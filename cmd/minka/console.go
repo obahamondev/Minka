@@ -175,7 +175,7 @@ func serveConsole(ctx context.Context, args []string) error {
 		return e
 	}
 	// Redeliver committed local intents only. No agent, network, or deployment.
-	if _, e = service.Reconcile(ctx, 128); e != nil {
+	if _, e = service.RecoverAdmissions(ctx); e != nil {
 		return errors.New("unable to reconcile committed local tickets")
 	}
 	server := http.Server{Handler: service, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,

@@ -237,6 +237,53 @@ func (s *Store) ledger(ctx context.Context, p string) (*store.DB, error) {
 	return store.SQLite(ctx, filepath.Join(dir, "state.sqlite"))
 }
 
+// RecoverAdmissions drains the finite backlog visible at startup before
+// accepting requests. New provider actions, unconfirmed deliveries and
+// portable observations are outside the admission queue.
+func (c *Server) RecoverAdmissions(ctx context.Context) (int, error) {
+	var backlog int
+	if err := c.s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM admissions WHERE status='pending'").Scan(&backlog); err != nil {
+		return 0, err
+	}
+	done := 0
+	for done < backlog {
+		limit := min(128, backlog-done)
+		n, err := c.Reconcile(ctx, limit)
+		done += n
+		if err != nil || n < limit {
+			return done, err
+		}
+	}
+	return done, nil
+}
+
+// Only after a successful control transaction, deliver the durable local
+// intent even if the browser disconnects. Never detach an external action.
+// No dispatch, credential, model, tracker or deployment API is called here.
+func (c *Server) finishAdmissions(workspace, project string) (int, error) {
+	if workspace == "" || project == "" {
+		return 0, domain.ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	const batch = 16
+	n, err := c.reconcile(ctx, batch, workspace, project)
+	if n > 0 {
+		c.wakeProject(workspace, project)
+	}
+	if err != nil || n < batch {
+		return n, err
+	}
+	var pending bool
+	if err = c.s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM admissions WHERE workspace=? AND project=? AND status='pending')", workspace, project).Scan(&pending); err != nil {
+		return n, err
+	}
+	if pending {
+		return n, domain.ErrWait
+	}
+	return n, nil
+}
+
 // Reconcile delivers already committed admission intents to the real engine
 // inbox. The second commit may be lost. A replay uses the identical item,
 // delivery key and policy, so SQLite returns the existing run without a turn.
