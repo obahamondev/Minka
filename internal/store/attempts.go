@@ -18,10 +18,13 @@ type Attempt struct {
 }
 
 func (s *DB) Attempts(ctx context.Context, id string) ([]Attempt, error) {
+	return s.attempts(ctx, s.db, id)
+}
+func (s *DB) attempts(ctx context.Context, src snapshotReader, id string) ([]Attempt, error) {
 	if !domain.Digest(id) {
 		return nil, domain.ErrInvalid
 	}
-	rows, e := s.db.QueryContext(ctx, s.bind(`SELECT a.epoch,a.started,a.node,a.state,a.input_hash,a.manifest,COALESCE(s.data,'')
+	rows, e := src.QueryContext(ctx, s.bind(`SELECT a.epoch,a.started,a.node,a.state,a.input_hash,a.manifest,COALESCE(s.data,'')
  FROM attempts a LEFT JOIN sessions s ON s.run_id=a.run_id AND s.epoch=a.epoch WHERE a.run_id=? ORDER BY a.epoch`), id)
 	if e != nil {
 		return nil, e

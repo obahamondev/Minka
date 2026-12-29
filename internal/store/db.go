@@ -171,7 +171,10 @@ type Event struct {
 }
 
 func (s *DB) Events(ctx context.Context, id string) ([]Event, error) {
-	rows, e := s.db.QueryContext(ctx, s.bind("SELECT seq,version,epoch,occurred,node,event,state FROM state_events WHERE run_id=? ORDER BY seq"), id)
+	return s.events(ctx, s.db, id)
+}
+func (s *DB) events(ctx context.Context, src snapshotReader, id string) ([]Event, error) {
+	rows, e := src.QueryContext(ctx, s.bind("SELECT seq,version,epoch,occurred,node,event,state FROM state_events WHERE run_id=? ORDER BY seq"), id)
 	if e != nil {
 		return nil, e
 	}
