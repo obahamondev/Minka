@@ -97,3 +97,6 @@ The identity, onboarding and review paths are covered by `TestCredentialsAndCall
 
 ## Operational product release · 29 December 2026
 [Release acceptance SPEC-18 revision 03](specs/production-readiness.md) supersedes the earlier fixture-only milestone as the delivery objective. R1, R2, R3, R4 and R5 remain pending unless their specific live evidence is recorded. Maintain a release matrix with exact commit, real model/session usage, real tracker/identity checks, authenticated UI interaction, audit/recovery evidence, CI run and the isolated workload deployment URL/receipt. Never upgrade historical synthetic/fixture tests or static demos into live evidence.
+
+### Revision 04: real multi-component catalog
+R5 accepts a new catalog application delivery only when the approved candidate is actually deployed with Vercel frontend and Go API, separate Supabase PostgreSQL and private storage, authenticated synthetic CRUD and storage smoke, authorization denial and persistence verified. The bounded stateless PILOT-42 is R1 preflight evidence, not this release.
