@@ -229,6 +229,7 @@ func (s *DB) Renew(ctx context.Context, l Lease, d time.Duration) error {
 type Outcome struct {
 	Watch                    *Watch
 	Children                 []Child
+	Links                    map[string]string
 	Manifest, Action, Reason string
 	Tokens                   *int64
 	Quota                    bool
@@ -282,7 +283,11 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 	case "ok":
 		switch n.ID {
 		case "split":
-			if e := t.createChildren(r, result.Children); e != nil {
+			if r.Workflow.Mode != "fixture" {
+				if err := t.linkChildren(r, result.Children, result.Links); err != nil {
+					return err
+				}
+			} else if e := t.createChildren(r, result.Children); e != nil {
 				return e
 			}
 		case "qa_execute":

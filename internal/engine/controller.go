@@ -104,13 +104,26 @@ func (c *Controller) Advance(ctx context.Context, id string, auto bool, until st
 				if e != nil {
 					return r, e
 				}
-				if child.State != "fixture_verified" {
+				if r.ChildProof(child) == "" {
 					return r, nil
+				}
+				if r.Workflow.Mode != "fixture" {
+					if c.Refresh == nil {
+						return r, domain.ErrDenied
+					}
+					if e = c.Refresh(ctx, child); e != nil {
+						return r, e
+					}
 				}
 				if _, e = c.Read(ctx, child); e != nil {
 					return r, e
 				}
-				verified[childID] = child.Records["verify_staging"].Output
+				verified[childID] = r.ChildProof(child)
+			}
+			if r.Workflow.Mode != "fixture" {
+				if e = c.Refresh(ctx, r); e != nil {
+					return r, e
+				}
 			}
 			if e = c.State.Aggregate(ctx, id, r.Wait.Subject, verified); e != nil {
 				return r, e

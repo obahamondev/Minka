@@ -68,7 +68,7 @@ func (s *DB) Aggregate(ctx context.Context, id, subject string, verified map[str
 		if e != nil {
 			return e
 		}
-		if r.Workflow.Mode != "fixture" || r.Wait == nil || r.Wait.Node != "children" || subject != r.Wait.Subject || r.Wait.Expires <= t.now || len(r.Children) == 0 || len(r.Children) != len(verified) {
+		if r.Route != "split" || r.Wait == nil || r.Wait.Node != "children" || subject != r.Wait.Subject || r.Wait.Expires <= t.now || len(r.Children) == 0 || len(r.Children) != len(verified) {
 			return domain.ErrStale
 		}
 		for _, childID := range r.Children {
@@ -80,7 +80,7 @@ func (s *DB) Aggregate(ctx context.Context, id, subject string, verified map[str
 			if e = t.row("SELECT current_run FROM work_items WHERE item_id=?", child.Item.Ref.Key()).Scan(&current); e != nil {
 				return e
 			}
-			if childID != current || child.Item.Project != r.Item.Project || child.State != "fixture_verified" || verified[childID] == "" || verified[childID] != child.Records["verify_staging"].Output {
+			if childID != current || child.Item.Project != r.Item.Project || verified[childID] == "" || verified[childID] != r.ChildProof(child) {
 				return domain.ErrWait
 			}
 		}
