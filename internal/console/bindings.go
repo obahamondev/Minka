@@ -103,7 +103,9 @@ func (g trackerGrant) valid() bool {
 }
 
 // Check revocation without fetching credential bytes for a view request.
-func (b *TrackerBindings) available(name string) bool {
+func (b *TrackerBindings) available(name string) bool { return b.metadataAvailable(name, 8192) }
+
+func (b *TrackerBindings) metadataAvailable(name string, max int64) bool {
 	if !slug.MatchString(name) || !private(b.path, true) {
 		return false
 	}
@@ -112,12 +114,12 @@ func (b *TrackerBindings) available(name string) bool {
 		return false
 	}
 	st, err := os.Lstat(filepath.Join(b.path, name))
-	return err == nil && st.Mode().IsRegular() && st.Mode().Perm() == 0600 && st.Size() > 0 &&
+	return err == nil && st.Mode().IsRegular() && st.Mode() == 0600 && st.Size() > 0 && st.Size() <= max &&
 		st.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid()) && st.Sys().(*syscall.Stat_t).Nlink == 1
 }
 
 func (b *TrackerBindings) file(name string, max int64) ([]byte, error) {
-	if !b.available(name) {
+	if !b.metadataAvailable(name, max) {
 		return nil, domain.ErrDenied
 	}
 	dir, err := os.OpenRoot(b.path)
@@ -135,7 +137,7 @@ func (b *TrackerBindings) file(name string, max int64) ([]byte, error) {
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || !os.SameFile(st, info) || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || st.Sys().(*syscall.Stat_t).Nlink != 1 {
+	if err != nil || !os.SameFile(st, info) || !st.Mode().IsRegular() || st.Mode() != 0600 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || st.Sys().(*syscall.Stat_t).Nlink != 1 {
 		return nil, domain.ErrDenied
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, max+1))

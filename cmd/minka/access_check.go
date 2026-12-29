@@ -1,0 +1,81 @@
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"flag"
+	"io"
+
+	"github.com/obahamondev/Minka/internal/console"
+	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/loginprovider"
+)
+
+// Keep this operator-only command offline. A passing check is limited to
+// declared metadata. It never implies login, connectivity or consent.
+type setupReport struct {
+	Schema       string                     `json:"schema"`
+	Login        []loginprovider.LoginSetup `json:"login"`
+	Tracker      *console.TrackerSetup      `json:"tracker,omitempty"`
+	Missing      []string                   `json:"missing"`
+	Requests     int                        `json:"provider_requests"`
+	LiveVerified bool                       `json:"live_verified"`
+}
+
+func accessCheck(args []string, out io.Writer) error {
+	f := flag.NewFlagSet("access-check", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	origin := f.String("origin", "https://127.0.0.1:8443", "operator HTTPS origin")
+	providers := f.String("login-providers", "", "private login registrations")
+	login := f.String("require-login", "", "github, google or microsoft")
+	directory := f.String("tracker-bindings", "", "private operator grants")
+	workspace := f.String("workspace", "", "workspace ID")
+	project := f.String("project", "", "project ID")
+	actor := f.String("actor", "", "actor ID")
+	alias := f.String("alias", "", "one operator grant alias")
+	create := f.Bool("require-create", false, "also require a separate creation reference")
+	if e := f.Parse(args); e != nil || f.NArg() != 0 || domain.Sensitive([]byte(*origin)) {
+		return domain.ErrInvalid
+	}
+	if *login != "" && *login != "github" && *login != "google" && *login != "microsoft" {
+		return domain.ErrInvalid
+	}
+	if *directory == "" && (*workspace != "" || *project != "" || *actor != "" || *alias != "" || *create) {
+		return domain.ErrInvalid
+	}
+	report := setupReport{Schema: "minka.operator.access.v1", Missing: []string{}}
+	entries, e := loginprovider.Inspect(*providers, *origin)
+	if e != nil {
+		return errors.New("invalid HTTPS origin or private login registration")
+	}
+	report.Login = entries
+	for _, v := range entries {
+		if v.State == "reference_unavailable" || v.State == "registration_required" && *login == v.Provider {
+			report.Missing = append(report.Missing, v.Provider+"."+v.State)
+		}
+	}
+	if *directory != "" {
+		grants, e := console.OpenTrackerBindings(*directory)
+		if e != nil {
+			return errors.New("invalid private tracker registry")
+		}
+		item, e := grants.Inspect(*workspace, *project, *actor, *alias)
+		if e != nil {
+			return errors.New("specify one workspace, project, actor and grant alias")
+		}
+		report.Tracker = &item
+		if item.Read != "metadata_checked" {
+			report.Missing = append(report.Missing, "tracker.read."+item.Read)
+		}
+		if *create && item.Create != "metadata_checked" {
+			report.Missing = append(report.Missing, "tracker.create."+item.Create)
+		}
+	}
+	if e = json.NewEncoder(out).Encode(report); e != nil {
+		return e
+	}
+	if len(report.Missing) > 0 {
+		return errors.New("required provider metadata unavailable")
+	}
+	return nil
+}

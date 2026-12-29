@@ -47,6 +47,9 @@ func run(ctx context.Context, args []string) error {
 	if args[0] == "ci" {
 		return developmentCI(ctx, args[1:])
 	}
+	if args[0] == "access-check" {
+		return accessCheck(args[1:], os.Stdout)
+	}
 	if args[0] == "user" {
 		return userCommand(ctx, args[1:])
 	}

@@ -37,6 +37,8 @@ minka review -binding FILE -policy FILE -pr NUMBER -sha HEAD -base BASE -spec DI
 minka ci -repo OWNER/REPO -run ID -sha COMMIT [-branch BRANCH] [-full | -protocol]
 minka poll -binding FILE -base SHA [-state DIR] [-public-read]
 minka refresh -binding FILE -id RUN [-state DIR] [-public-read]
+minka access-check [-origin HTTPS_ORIGIN] [-login-providers FILE] [-require-login github|google|microsoft]
+  [-tracker-bindings DIR -workspace ID -project ID -actor ID -alias NAME [-require-create]]
 minka user init|add -name USER -password-stdin [-state PRIVATE_DIR]
 minka user link -name USER -issuer ISSUER -subject-stdin [-state PRIVATE_DIR]
 minka user revoke -name USER [-state PRIVATE_DIR]
