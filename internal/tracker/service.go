@@ -62,6 +62,12 @@ func (s Intake) Poll(ctx context.Context, cursor string) (string, int, error) {
 // PollOnce acquires a short-lived binding lease and reads one bounded page.
 // A crashed caller leaves the previous cursor in place for idempotent replay.
 func (s Intake) PollOnce(ctx context.Context, initial string) (string, int, error) {
+	return s.PollBound(ctx, initial, s.Profile.Policy)
+}
+
+// PollBound lets an operator pin the adapter separately when the profile
+// also covers a runtime, review rules, QA runner and delivery policies.
+func (s Intake) PollBound(ctx context.Context, initial, scope string) (string, int, error) {
 	source, ok := s.Adapter.(boundSource)
 	if !ok {
 		return "", 0, Unsupported
@@ -70,7 +76,7 @@ func (s Intake) PollOnce(ctx context.Context, initial string) (string, int, erro
 	if e != nil {
 		return "", 0, e
 	}
-	if b.Project != s.Profile.Project || s.Profile.Policy != domain.Key(b) || b.Provider == "slack" {
+	if b.Project != s.Profile.Project || scope != domain.Key(b) || s.Profile.Target == "inbox" && scope != s.Profile.Policy || b.Provider == "slack" {
 		return "", 0, Denied
 	}
 	lease, e := s.State.StartPoll(ctx, b.ID, s.Profile.Policy, initial)
