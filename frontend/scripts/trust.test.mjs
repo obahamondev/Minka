@@ -124,6 +124,60 @@ test('A CI link set is indivisible and stays on one authorized candidate run', (
     deployment: 'release_pending',
   }
   assert.equal(receiptLinks(catalog, 'CAT-18')?.QA, observation.qa_url)
+  const stage = {
+    basis: 'github_actions_stage',
+    source_sha: c,
+    spec_digest: 'sha256:' + '6'.repeat(64),
+    inventory_digest: catalog.inventory_digest,
+    target: 'production',
+    provider_state: 'READY',
+    traffic_promoted: false,
+    live_probe: false,
+    deployment_authorized: false,
+    http_checks: 25,
+    direct_checks: 10,
+    run: 20471,
+    attempt: 1,
+    deployment_id: 'dpl_example',
+    url: 'https://example-test.vercel.app',
+    verified_at: 400,
+    finished_at: 430,
+    receipt_digest: 'sha256:' + '7'.repeat(64),
+    approvals_digest: 'sha256:' + '8'.repeat(64),
+    stage_archive_digest: 'sha256:' + '9'.repeat(64),
+    smoke_archive_digest: 'sha256:' + 'a'.repeat(64),
+    artifact_digest: 'sha256:' + 'b'.repeat(64),
+    release_url: root + 'actions/runs/20471/attempts/1',
+  }
+  const staged = {
+    ...catalog,
+    completed_at: 330,
+    deployment: 'staged_smoke_verified',
+    manifest_digest: stage.spec_digest,
+    stage,
+  }
+  assert.equal(receiptLinks(staged, 'CAT-18')?.QA, catalog.qa_url)
+  assert.equal(receiptLinks({ ...catalog, stage }, 'CAT-18'), null)
+  assert.equal(receiptLinks({ ...observation, stage }, 'PILOT-42'), null)
+  for (const patch of [
+    { url: 'https://example-test.vercel.app.invalid' },
+    { url: 'https://example-test.vercel.app/x' },
+    { url: 'https://someone@example-test.vercel.app' },
+    { release_url: catalog.actions_url },
+    { attempt: 2 },
+    { source_sha: 'b'.repeat(40) },
+    { spec_digest: catalog.receipt_digest },
+    { traffic_promoted: true },
+    { live_probe: true },
+    { provider_state: 'BUILDING' },
+    { direct_checks: 0 },
+    { verified_at: 123 },
+    { finished_at: 392 },
+    { approvals_digest: null },
+  ]) {
+    assert.equal(receiptLinks({ ...staged, stage: { ...stage, ...patch } }, 'CAT-18'), null)
+  }
+
   assert.equal(receiptLinks(observation, 'CAT-18'), null)
   assert.equal(receiptLinks(catalog, 'PILOT-42'), null)
   assert.equal(receiptLinks(observation, 'another'), null)

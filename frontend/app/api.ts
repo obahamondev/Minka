@@ -268,6 +268,61 @@ export function issueURL(
 
 // The read-only pilot receipt names one exact candidate, one workflow
 // attempt and two independent jobs. Suppress partial or mixed-run links.
+// Only display explicit, historical staging evidence for the reviewed CAT-18
+// candidate. Neither links nor a READY record can enable production controls.
+function hasStagedEvidence(value: Record<string, any>) {
+  const s = value.stage
+  if (
+    !s ||
+    value.deployment !== 'staged_smoke_verified' ||
+    s.basis !== 'github_actions_stage' ||
+    s.source_sha !== value.candidate_sha ||
+    s.inventory_digest !== value.inventory_digest ||
+    s.spec_digest !== value.manifest_digest ||
+    s.provider_state !== 'READY' ||
+    (s.target !== 'staging' && s.target !== 'production') ||
+    s.traffic_promoted !== false ||
+    s.live_probe !== false ||
+    s.deployment_authorized !== false ||
+    s.http_checks !== 25 ||
+    s.direct_checks !== 10 ||
+    !Number.isSafeInteger(s.run) ||
+    s.run < 1 ||
+    s.attempt !== 1 ||
+    typeof s.deployment_id !== 'string' ||
+    !/^dpl_[A-Za-z0-9_-]{1,120}$/.test(s.deployment_id) ||
+    typeof s.url !== 'string' ||
+    !/^https:\/\/[a-z0-9][a-z0-9-]{1,100}\.vercel\.app$/.test(s.url) ||
+    !Number.isSafeInteger(value.completed_at) ||
+    value.completed_at <= 0 ||
+    !Number.isSafeInteger(s.verified_at) ||
+    !Number.isSafeInteger(s.finished_at) ||
+    s.verified_at < value.completed_at ||
+    s.finished_at < s.verified_at ||
+    s.finished_at > 8640000000000
+  )
+    return false
+  if (
+    ![
+      s.receipt_digest,
+      s.approvals_digest,
+      s.stage_archive_digest,
+      s.smoke_archive_digest,
+      s.artifact_digest,
+      s.spec_digest,
+    ].every((v) => typeof v === 'string' && /^sha256:[a-f0-9]{64}$/.test(v)) ||
+    s.stage_archive_digest === s.smoke_archive_digest ||
+    s.receipt_digest === value.receipt_digest
+  )
+    return false
+  const run = 'https://github.com/obahamondev/Minka/actions/runs/' + s.run + '/'
+  return (
+    s.release_url === run + 'attempts/1' &&
+    typeof value.actions_url === 'string' &&
+    !value.actions_url.startsWith(run)
+  )
+}
+
 export function receiptLinks(value: Record<string, any> | null, ticket: string) {
   if (!value) return null
   const digest = (v: unknown) => typeof v === 'string' && /^sha256:[a-f0-9]{64}$/.test(v)
@@ -278,10 +333,16 @@ export function receiptLinks(value: Record<string, any> | null, ticket: string) 
       value.passed !== undefined ||
       !digest(value.inventory_digest) ||
       !digest(value.dependency_receipt) ||
-      value.deployment !== 'release_pending'
+      (value.deployment === 'release_pending' ? value.stage !== undefined : !hasStagedEvidence(value))
     )
       return null
-  } else if (ticket !== 'PILOT-42' || value.passed !== 3 || value.checks_kind !== undefined) return null
+  } else if (
+    ticket !== 'PILOT-42' ||
+    value.stage !== undefined ||
+    value.passed !== 3 ||
+    value.checks_kind !== undefined
+  )
+    return null
   if (
     value.ci !== 'verified' ||
     value.source !== 'operator_observation' ||

@@ -129,6 +129,7 @@ func (s *stageObservation) evidence() object {
 	return object{
 		"basis": "github_actions_stage", "deployment_id": d.Deployment, "url": d.URL, "target": d.Target, "provider_state": d.State,
 		"verified_at": d.Verified.Unix(), "finished_at": s.Facts.Finished.Unix(), "source_sha": d.Source, "artifact_digest": d.Digest,
+		"inventory_digest": d.Manifest, "spec_digest": d.Spec,
 		"run": r.Run, "attempt": 1, "release_url": fmt.Sprintf("https://github.com/%s/actions/runs/%d/attempts/1", tracker.IntegrationRepo, r.Run),
 		"receipt_digest": r.Proof, "approvals_digest": r.Approvals, "stage_archive_digest": s.Facts.StageArchive, "smoke_archive_digest": s.Facts.SmokeArchive,
 		"http_checks": s.Facts.HTTPChecks, "direct_checks": s.Facts.DirectChecks,

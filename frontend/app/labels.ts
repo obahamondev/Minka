@@ -86,6 +86,8 @@ const labels: Record<string, [string, string]> = {
   independent_ci_unverified: ['Independent CI unverified', 'CI independiente sin verificar'],
   waiting_for_independent_ci: ['Awaiting independent CI', 'En espera de CI independiente'],
   catalog_dependency_verified: ['Prerequisite pilot verified', 'Piloto previo verificado'],
+  catalog_stage_observed: ['Staging check recorded', 'Prueba de staging registrada'],
+  staged_smoke_verified: ['Staged · no traffic promoted', 'En staging · sin promover tráfico'],
   catalog_inventory_recorded: ['Release inventory recorded', 'Inventario de entrega registrado'],
   independent_checks_passed_release_pending: [
     'CI passed · release pending',

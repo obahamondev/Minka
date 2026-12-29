@@ -66,7 +66,59 @@ watch(
           {{ archive.passed }} {{ tr('checks passed', 'comprobaciones aprobadas') }} ·
           {{ timestamp(archive.completed_at) }}
         </p>
-        <p v-if="isCatalog" class="muted">
+        <section
+          v-if="isCatalog && archive.stage && archive.deployment === 'staged_smoke_verified'"
+          class="stage-evidence stack"
+        >
+          <h4>{{ tr('Staged release', 'Entrega en staging') }}</h4>
+          <div class="section-title">
+            <Badge tone="success">READY · {{ tr('at inspection', 'al verificar') }}</Badge>
+            <Badge>{{ tr('No traffic promoted', 'Sin promover tráfico') }}</Badge>
+          </div>
+          <p>{{ tr('Vercel target', 'Destino de Vercel') }} · {{ archive.stage.target }}</p>
+          <p class="mono">{{ archive.stage.deployment_id }}</p>
+          <p>{{ tr('Verified', 'Verificación') }} · {{ timestamp(archive.stage.verified_at) }}</p>
+          <p>
+            <strong>{{ archive.stage.http_checks }}</strong> {{ tr('HTTP checks', 'pruebas HTTP') }} ·
+            <strong>{{ archive.stage.direct_checks }}</strong>
+            {{ tr('private data checks', 'controles de acceso privado') }}
+          </p>
+          <p>{{ tr('Smoke completed', 'Prueba completada') }} · {{ timestamp(archive.stage.finished_at) }}</p>
+          <p class="muted">
+            {{
+              tr(
+                'This receipt records a past check. Opening the protected URL may require separate sign-in.',
+                'Este recibo documenta una verificación anterior. La URL protegida puede requerir otro inicio de sesión.',
+              )
+            }}
+          </p>
+          <div class="actions">
+            <a :href="archive.stage.release_url" target="_blank" rel="noopener noreferrer"
+              >{{ tr('Release evidence', 'Evidencia de entrega') }} <ExternalLink :size="13"
+            /></a>
+            <a :href="archive.stage.url" target="_blank" rel="noopener noreferrer"
+              >{{ tr('Protected URL', 'URL protegida') }} <ExternalLink :size="13"
+            /></a>
+          </div>
+          <details>
+            <summary>{{ tr('Delivery identifiers', 'Identificadores de entrega') }}</summary>
+            <p>{{ archive.stage.url }}</p>
+            <p
+              v-for="(label, id) in {
+                artifact_digest: tr('Prebuilt artifact', 'Artefacto preparado'),
+                approvals_digest: tr('Environment approvals', 'Aprobaciones de entorno'),
+                stage_archive_digest: tr('Deployment archive', 'Archivo de despliegue'),
+                smoke_archive_digest: tr('Smoke archive', 'Archivo de pruebas'),
+                receipt_digest: tr('Actions receipt', 'Recibo de Actions'),
+              }"
+              :key="id"
+            >
+              <small>{{ label }}</small
+              ><code>{{ archive.stage[id] }}</code>
+            </p>
+          </details>
+        </section>
+        <p v-else-if="isCatalog" class="muted">
           {{
             tr(
               'Release review pending. These checks cover source code. Migration, hosting and private storage need separate evidence.',
@@ -244,6 +296,20 @@ watch(
 }
 .evidence p {
   margin: 0.35rem 0;
+}
+.stage-evidence {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0.85rem;
+  gap: 0.5rem;
+}
+.stage-evidence h4,
+.stage-evidence p {
+  margin: 0;
+}
+.stage-evidence .section-title {
+  flex-wrap: wrap;
+  gap: 0.4rem;
 }
 .evidence summary {
   cursor: pointer;
