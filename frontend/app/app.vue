@@ -26,6 +26,9 @@ import {
   ExternalLink,
   Layers3,
 } from 'lucide-vue-next'
+import ChangeReview from './components/ChangeReview.vue'
+import ImpactDetails from './components/ImpactDetails.vue'
+import StageBoard from './components/StageBoard.vue'
 import InfinityGraph from './components/InfinityGraph.vue'
 import Button from './components/ui/button/Button.vue'
 import Card from './components/ui/card/Card.vue'
@@ -93,13 +96,7 @@ const ticketModal = ref<HTMLDialogElement | null>(null),
 const showTicket = ref(false),
   draft = reactive({ title: '', context: '', requirements: '', criteria: '' }),
   preview = ref<Obj | null>(null),
-  publishIssue = ref(false),
-  guidanceText = ref(''),
-  guidanceReason = ref(''),
-  guidanceResult = ref<Obj | null>(null),
-  restartNode = ref(''),
-  afterCriteria = ref(''),
-  proposedDesign = ref('')
+  publishIssue = ref(false)
 const reviewSelected = ref<Inbox | null>(null),
   reviewReason = ref(''),
   reviewAnswer = ref('')
@@ -195,6 +192,10 @@ let stream: EventSource | null = null,
   backoff = 1000
 function resetScope() {
   gen++
+  client.failed = null
+  stage.value = ''
+  query.value = ''
+  busyRead.value = false
   detailGen++
   stream?.close()
   stream = null
@@ -214,12 +215,6 @@ function resetScope() {
   draft.context = ''
   draft.requirements = ''
   draft.criteria = ''
-  guidanceResult.value = null
-  guidanceText.value = ''
-  guidanceReason.value = ''
-  restartNode.value = ''
-  afterCriteria.value = ''
-  proposedDesign.value = ''
   streamState.value = 'offline'
   lastSync.value = null
 }
@@ -480,6 +475,7 @@ async function refreshSnapshot(reconnect = false) {
         selection.value = ''
       }
     }
+    if (token !== gen) return
     if (reconnect || !stream) {
       openStream(first.cursor)
     } else streamState.value = 'live'
@@ -563,7 +559,6 @@ async function loadDetail(id: string, revision?: number, open = true) {
     detail.value = null
     activity.value = null
     revisions.value = []
-    guidanceResult.value = null
   }
   try {
     const suffix = revision ? '?revision=' + revision : ''
@@ -604,7 +599,6 @@ function closeDetail() {
   detail.value = null
   activity.value = null
   revisions.value = []
-  guidanceResult.value = null
   selectedRevision.value = undefined
 }
 function closeTicketDialog() {
@@ -658,28 +652,13 @@ async function confirmTicket() {
     )
   })
 }
-async function guide() {
-  if (!currentTicket.value || !snapshotFresh.value) return
-  await act(async () => {
-    const body: Obj = {
-      revision: currentTicket.value.scope.revision,
-      revision_digest: currentTicket.value.revision_digest,
-      message: guidanceText.value.trim(),
-      justification: guidanceReason.value.trim(),
-      restart_node: restartNode.value.trim(),
-    }
-    if (afterCriteria.value.trim()) body.after = split(afterCriteria.value)
-    if (proposedDesign.value.trim()) body.proposed_design = JSON.parse(proposedDesign.value)
-    guidanceResult.value = await client.post<Obj>(
-      `${base.value}/tickets/${enc(selection.value)}/guidance`,
-      body,
-    )
-    await refreshSnapshot(false)
-    notice.value = tr(
-      'Guidance processed. Review its exact decision and proposed impact.',
-      'Solicitud procesada. Revisa la decisión y el impacto propuesto.',
-    )
-  })
+async function recordReview() {
+  const scope = base.value
+  closeDetail()
+  await refreshSnapshot(false)
+  if (scope !== base.value) return
+  active.value = 'approvals'
+  notice.value = tr('Request recorded. The workflow is unchanged until review.', 'Solicitud registrada. El flujo se mantiene hasta la revisión.')
 }
 function canDecide(r: Inbox) {
   return (
@@ -1311,35 +1290,10 @@ onBeforeUnmount(() => {
                     :aria-label="tr('Search tickets', 'Buscar tickets')"
                   />
                 </div>
-                <div class="kanban">
-                  <section v-for="(s, i) in stages" :key="s" :class="['kanban-col', `phase-${i}`]">
-                    <div class="col-heading">
-                      <span class="phase-dot" /><strong>{{ stageLabel(s) }}</strong
-                      ><Badge>{{ searched.filter((t) => t.phase === s).length }}</Badge>
-                    </div>
-                    <div v-if="!searched.some((t) => t.phase === s)" class="column-empty">
-                      {{ tr('No tickets', 'Sin tickets') }}
-                    </div>
-                    <button
-                      v-for="t in searched.filter((t) => t.phase === s)"
-                      :key="t.ticket"
-                      class="kanban-ticket"
-                      @click="selectTicket(t)"
-                    >
-                      <strong>{{ t.title }}</strong
-                      ><span class="mono">r{{ t.revision }} · {{ t.ticket.slice(0, 8) }}</span
-                      ><Badge :tone="tone(t.admission)">{{ t.admission }}</Badge>
-                    </button>
-                  </section>
-                </div>
-                <p class="muted">
-                  {{
-                    tr(
-                      'To propose a change, use the ticket guidance controls. Drag-and-drop is unavailable until a dedicated creator-authorized stage proposal API is present.',
-                      'Usa la guía del ticket para proponer cambios. Arrastrar está deshabilitado hasta contar con una API de propuesta autorizada por el creador.',
-                    )
-                  }}
-                </p></Card
+                <StageBoard :key="base" :client="client" :base="base" :actor="session.user.id"
+                  :lang="lang" :fresh="snapshotFresh" :tickets="searched" :stages="stages"
+                  :labels="stageLabels" :tone="tone" @inspect="selectTicket" @fail="fail" @recorded="recordReview" />
+              </Card
               ></template
             >
             <template v-if="active === 'threads' || active === 'monitoring' || active === 'knowledge'"
@@ -1732,50 +1686,10 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="inspector-body" v-else-if="detailTab === 'guidance'">
-          <p class="muted">
-            {{
-              tr(
-                'Ask a scoped question. A material change requires an explicit, reviewed proposal; this button never jumps a stage.',
-                'Haz una pregunta acotada. Un cambio material requiere una propuesta revisada; no se salta ninguna fase.',
-              )
-            }}
-          </p>
-          <form class="stack" @submit.prevent="guide">
-            <label
-              >{{ tr('Question or proposed change', 'Pregunta o cambio propuesto')
-              }}<textarea v-model="guidanceText" required rows="4" maxlength="2048" /></label
-            ><label
-              >{{ tr('Justification (for material change)', 'Justificación (para cambio material)')
-              }}<textarea v-model="guidanceReason" rows="3" maxlength="2048" /></label
-            ><label v-if="currentTicket.creator === session.user.id"
-              >{{ tr('First affected workflow node (optional)', 'Primer nodo afectado (opcional)')
-              }}<select v-model="restartNode">
-                <option value="">{{ tr('No stage recommendation', 'Sin recomendación de etapa') }}</option>
-                <option v-for="n in detail.dag || []" :key="n.id" :value="n.id">{{ n.id }}</option>
-              </select></label
-            ><label
-              >{{
-                tr('Revised acceptance criteria (optional)', 'Criterios de aceptación revisados (opcional)')
-              }}<textarea v-model="afterCriteria" rows="3" /></label
-            ><label v-if="guidanceResult?.next === 'provide_design'"
-              >{{ tr('Structured proposed design JSON', 'Diseño estructurado propuesto JSON')
-              }}<textarea v-model="proposedDesign" rows="8" /></label
-            ><Button
-              type="submit"
-              variant="primary"
-              :disabled="
-                !snapshotFresh ||
-                !canEdit ||
-                pending ||
-                (selectedRevision !== undefined && selectedRevision !== revisions[0]?.revision)
-              "
-              >{{ tr('Request guidance', 'Solicitar guía') }}</Button
-            >
-          </form>
-          <div v-if="guidanceResult" class="result">
-            <h3>{{ tr('Server response', 'Respuesta del servidor') }}</h3>
-            <pre>{{ JSON.stringify(guidanceResult, null, 2) }}</pre>
-          </div>
+          <ChangeReview :key="base+currentTicket.revision_digest" :client="client" :base="base" :lang="lang"
+            :detail="detail" :actor="session.user.id" :fresh="snapshotFresh"
+            :writable="canEdit && !detail.read_only && currentTicket.scope.revision===revisions[0]?.revision"
+            @recorded="recordReview" @fail="fail" />
         </div>
         <div class="inspector-body" v-else>
           <Button size="sm" @click="loadDetail(selection)">{{
@@ -1924,7 +1838,8 @@ onBeforeUnmount(() => {
         "
         >{{ tr('Open design evidence', 'Abrir evidencia de diseño') }}<ExternalLink :size="16"
       /></Button>
-      <pre>{{ JSON.stringify(reviewSelected.proposal, null, 2) }}</pre>
+      <ImpactDetails v-if="reviewSelected.proposal.impact" :value="reviewSelected.proposal" :lang="lang"/>
+      <details><summary>{{ tr('Exact request', 'Solicitud exacta') }}</summary><pre>{{ JSON.stringify(reviewSelected.proposal, null, 2) }}</pre></details>
       <form class="stack" v-if="canDecide(reviewSelected)" @submit.prevent>
         <label
           >{{ tr('Decision reason', 'Motivo de decisión')

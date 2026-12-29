@@ -9,6 +9,14 @@ export type TicketRow = {
   phase: string
   admission: string
   run_id?: string
+  run_version?: number
+  run_state?: string
+  policy_digest?: string
+  execution?: string
+  read_only?: boolean
+  can_preview_transition?: boolean
+  usage?: Obj
+  evidence?: Obj
   updated: number
   worker_authorized: boolean
 }
