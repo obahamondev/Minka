@@ -112,3 +112,36 @@ export function authorizationTarget(provider: string, target: string, origin: st
     throw new Error('Invalid authorization target')
   return url.href
 }
+
+export function issueURL(
+  target: string,
+  provider: string,
+  scope: string,
+  number: string,
+  tenant = '',
+): string {
+  if (!target || !number || !scope) return ''
+  if (
+    provider === 'github' &&
+    /^[\w.-]+\/[\w.-]+$/.test(scope) &&
+    scope.split('/').every((p) => !['.', '..'].includes(p)) &&
+    /^[1-9]\d*$/.test(number) &&
+    target === `https://github.com/${scope}/issues/${number}`
+  )
+    return target
+  if (
+    provider === 'jira' &&
+    /^[a-z0-9][a-z0-9-]*$/.test(tenant) &&
+    /^[A-Z0-9_]+-[1-9]\d*$/.test(number) &&
+    number.startsWith(scope + '-') &&
+    target === `https://${tenant}.atlassian.net/browse/${number}`
+  )
+    return target
+  if (
+    provider === 'linear' &&
+    /^https:\/\/linear\.app\/[a-zA-Z0-9_-]+\/issue\/[A-Za-z0-9_-]+-[1-9]\d*$/.test(target) &&
+    target.endsWith('/issue/' + number)
+  )
+    return target
+  return ''
+}

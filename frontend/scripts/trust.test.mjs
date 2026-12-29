@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { safeReview, authorizationTarget } from '../app/api.ts'
+import { safeReview, authorizationTarget, issueURL } from '../app/api.ts'
 
 const origin = 'https://console.example'
 const endpoints = {
@@ -63,5 +63,23 @@ test('Only canonical, revision-scoped readers can leave the inspector', () => {
       'review.html/next',
     ])
       assert.equal(safeReview(base + path, parent), false)
+  }
+})
+
+test('Tracker receipts deep-link only to the approved provider, tenant and issue', () => {
+  for (const [target, provider, scope, number, tenant] of [
+    ['https://github.com/org/example/issues/19', 'github', 'org/example', '19', ''],
+    ['https://sample.atlassian.net/browse/DEMO-1', 'jira', 'DEMO', 'DEMO-1', 'sample'],
+    ['https://linear.app/team/issue/TEAM-9', 'linear', 'team', 'TEAM-9', ''],
+  ]) {
+    assert.equal(issueURL(target, provider, scope, number, tenant), target)
+    assert.equal(issueURL(target, provider, scope, number + '1', tenant), '')
+    for (const other of [
+      target + '?redirect=1',
+      target + '#ref',
+      target.replace('https://', 'https://test@'),
+      target.replace('https:', 'http:'),
+    ])
+      assert.equal(issueURL(other, provider, scope, number, tenant), '')
   }
 })

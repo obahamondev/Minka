@@ -26,6 +26,9 @@ import {
   ExternalLink,
   Layers3,
 } from 'lucide-vue-next'
+import BindingSelect from './components/BindingSelect.vue'
+import TrackerSync from './components/TrackerSync.vue'
+import IssueDelivery from './components/IssueDelivery.vue'
 import WorkspaceMembers from './components/WorkspaceMembers.vue'
 import IdentityLinks from './components/IdentityLinks.vue'
 import ChangeReview from './components/ChangeReview.vue'
@@ -74,6 +77,7 @@ const loginName = ref(''),
   newWorkspace = ref(''),
   newProject = ref(''),
   editPolicy = ref(false),
+  editVersion = ref(0),
   configureChecks = ref('go-test'),
   configureFiles = ref('main.go\ngo.mod')
 const initialConfig = (): Config => ({
@@ -100,7 +104,8 @@ const ticketModal = ref<HTMLDialogElement | null>(null),
 const showTicket = ref(false),
   draft = reactive({ title: '', context: '', requirements: '', criteria: '' }),
   preview = ref<Obj | null>(null),
-  publishIssue = ref(false)
+  publishIssue = ref(false),
+  confirmPublication = ref(false)
 const decisionOptions = ref<string[]>([]),
   decidingAccess = ref(false)
 const reviewSelected = ref<Inbox | null>(null),
@@ -161,12 +166,15 @@ const shownEvents = computed(() =>
 )
 const snapshotFresh = computed(() => !!snapshot.value && streamState.value === 'live' && !busyRead.value)
 const hasPlan = computed(() => !!onboarding.value.plan && onboarding.value.project === project.value)
+const publication = computed(() => onboarding.value.plan?.config?.tracker !== 'local')
 const canPreview = computed(
   () =>
     canEdit.value &&
     hasPlan.value &&
     snapshotFresh.value &&
-    (onboarding.value.plan.config.tracker === 'local' || onboarding.value.connection?.create_configured),
+    snapshot.value?.version === onboarding.value.version &&
+    (!publication.value ||
+      (onboarding.value.connection?.create_configured && onboarding.value.connection?.status === 'verified')),
 )
 const val = (v: any) => (v === null || v === undefined || v === '' ? tr('N/A', 'N/D') : String(v))
 const usd = (v: any) => (v === null || v === undefined ? tr('N/A', 'N/D') : `$${Number(v).toFixed(6)}`)
@@ -204,6 +212,8 @@ function resetScope() {
   configureChecks.value = 'go-test'
   configureFiles.value = 'main.go\ngo.mod'
   editPolicy.value = false
+  editVersion.value = 0
+  confirmPublication.value = false
   publishIssue.value = false
   newProject.value = ''
   reviewReason.value = ''
@@ -284,27 +294,36 @@ async function getProjects() {
     : []
 }
 async function getOnboarding() {
+  const token = gen
   const o = await client.get<Obj>(api + '/onboarding')
+  if (token !== gen) throw new ApiError(409, 'scope_changed')
+  if ((workspace.value && workspace.value !== o.workspace) || (project.value && project.value !== o.project))
+    throw new ApiError(409, 'select_project_again')
   onboarding.value = o
   return o
 }
-function restoreDraft(o: Obj) {
-  if (o.draft) {
-    draft.title = o.draft.title
-    draft.context = o.draft.context
-    draft.requirements = o.draft.requirements.join('\n')
-    draft.criteria = o.draft.criteria.join('\n')
-    showTicket.value = true
-    if (o.preview && o.next === 'confirm_ticket' && o.plan?.config?.tracker === 'local')
-      preview.value = {
-        digest: o.preview,
-        draft: o.draft,
-        expires: o.expires,
-        version: o.version,
-        tracker: 'local',
-        publish_issue: false,
-      }
+async function restoreDraft(o: Obj) {
+  if (!o.draft || o.project !== project.value || o.workspace !== workspace.value) return
+  draft.title = o.draft.title
+  draft.context = o.draft.context
+  draft.requirements = o.draft.requirements.join('\n')
+  draft.criteria = o.draft.criteria.join('\n')
+  publishIssue.value = false
+  confirmPublication.value = false
+  if (o.preview && o.next === 'confirm_ticket') {
+    const scope = base.value
+    const saved = await client.get<Obj>(scope + '/tickets/preview')
+    if (
+      scope !== base.value ||
+      saved.digest !== o.preview ||
+      saved.version !== o.version ||
+      saved.policy_digest !== o.plan.digest
+    )
+      throw new ApiError(409, 'refresh_preview')
+    preview.value = saved
   }
+  if (o.next === 'confirm_ticket' || o.next === 'refresh_preview') showTicket.value = true
+  else active.value = 'settings'
 }
 async function bootstrap() {
   try {
@@ -339,7 +358,7 @@ async function bootMember() {
   await getProjects()
   if (project.value) {
     await refreshSnapshot(true)
-    restoreDraft(o)
+    await restoreDraft(o)
   } else active.value = 'settings'
   await loadMethods()
   if (signInMethods.value.some((p) => p.pending)) {
@@ -400,7 +419,7 @@ async function selectProject(id: string) {
     await client.post(base.value + '/select', {})
     const o = await getOnboarding()
     await refreshSnapshot(true)
-    restoreDraft(o)
+    await restoreDraft(o)
     active.value = 'overview'
   })
 }
@@ -433,7 +452,17 @@ async function createProject() {
     editPolicy.value = true
   })
 }
+function changeBinding(option: Obj | null) {
+  config.tracker = option?.provider || 'local'
+  config.binding = option?.alias || ''
+  config.scope = option?.scope || ''
+  if (option?.repository) config.repository = option.repository
+  if (option?.branch) config.branch = option.branch
+  if (option?.base_sha) config.base_sha = option.base_sha
+}
 function editConfig() {
+  editVersion.value = onboarding.value.version || 0
+  Object.assign(config, initialConfig())
   if (onboarding.value.plan?.config) {
     Object.assign(config, onboarding.value.plan.config)
     configureChecks.value = config.allowed_checks.join('\n')
@@ -443,6 +472,8 @@ function editConfig() {
 }
 async function saveConfig() {
   await act(async () => {
+    if (!snapshotFresh.value || snapshot.value?.version !== editVersion.value)
+      throw new ApiError(409, 'review_current_version')
     const cfg: Obj = {
       ...config,
       max_turns: Number(config.max_turns),
@@ -457,7 +488,7 @@ async function saveConfig() {
       delete cfg.scope
     }
     await client.post(base.value + '/configure', {
-      expected_version: snapshot.value?.version || 0,
+      expected_version: editVersion.value,
       config: cfg,
     })
     await getOnboarding()
@@ -470,14 +501,9 @@ async function saveConfig() {
     )
   })
 }
-async function connectionProbe() {
+async function refreshConnection() {
   await act(async () => {
-    await client.post(base.value + '/connection', { expected_version: snapshot.value!.version })
     await getOnboarding()
-    notice.value = tr(
-      'Connection check requested; review provider receipt.',
-      'Comprobación solicitada; revisa el recibo del proveedor.',
-    )
   })
 }
 async function refreshSnapshot(reconnect = false) {
@@ -488,6 +514,13 @@ async function refreshSnapshot(reconnect = false) {
   try {
     let first = await client.get<Snapshot>(scope + '/snapshot')
     if (token !== gen) return
+    if (first.workspace !== workspace.value || first.project !== project.value)
+      throw new ApiError(403, 'scope_changed')
+    if (snapshot.value && first.sequence < snapshot.value.sequence) return
+    if (onboarding.value.project === project.value && onboarding.value.version !== first.version) {
+      await getOnboarding()
+      if (token !== gen) return
+    }
     const list = [...first.tickets]
     let next = first.next_after
     while (next && list.length < 10000) {
@@ -498,7 +531,7 @@ async function refreshSnapshot(reconnect = false) {
       next = page.next_after
     }
     const box = await client.get<{ requests: Inbox[] }>(scope + '/inbox')
-    if (token !== gen) return
+    if (token !== gen || (snapshot.value && first.sequence < snapshot.value.sequence)) return
     first = { ...first, tickets: list }
     snapshot.value = first
     inbox.value = box.requests
@@ -664,6 +697,8 @@ function closeDetail() {
   selectedRevision.value = undefined
 }
 function closeTicketDialog() {
+  confirmPublication.value = false
+  publishIssue.value = false
   showTicket.value = false
   preview.value = null
 }
@@ -677,6 +712,8 @@ function ticketDialog() {
   publishIssue.value = false
 }
 async function prepareTicket() {
+  if (!canPreview.value || publication.value !== publishIssue.value) return
+  confirmPublication.value = false
   await act(async () => {
     const d: Draft = {
       title: draft.title.trim(),
@@ -692,7 +729,15 @@ async function prepareTicket() {
   })
 }
 async function confirmTicket() {
-  if (!preview.value || !snapshotFresh.value) return
+  if (
+    !preview.value ||
+    !canPreview.value ||
+    preview.value.policy_digest !== onboarding.value.plan.digest ||
+    preview.value.expires * 1000 <= Date.now() ||
+    publication.value !== preview.value.publish_issue ||
+    (preview.value.publish_issue && !confirmPublication.value)
+  )
+    return
   await act(async () => {
     const r = await client.post<Obj>(base.value + '/tickets/confirm', {
       digest: preview.value!.digest,
@@ -1164,15 +1209,18 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <form v-else class="stack" @submit.prevent="saveConfig">
+                <BindingSelect
+                  :key="base"
+                  :current="config"
+                  :base="base"
+                  :client="client"
+                  :lang="lang"
+                  :busy="pending"
+                  @select="changeBinding"
+                  @fail="fail"
+                />
                 <div class="form-grid">
                   <label
-                    >{{ tr('Tracker', 'Gestor de tickets')
-                    }}<select v-model="config.tracker">
-                      <option v-for="t in ['local', 'github', 'jira', 'linear', 'notion', 'slack']" :key="t">
-                        {{ t }}
-                      </option>
-                    </select></label
-                  ><label
                     >{{ tr('Repository owner/name', 'Repositorio owner/name')
                     }}<input v-model="config.repository" required placeholder="org/project" /></label
                   ><label>{{ tr('Branch', 'Rama') }}<input v-model="config.branch" required /></label
@@ -1190,12 +1238,6 @@ onBeforeUnmount(() => {
                       </option>
                     </select></label
                   ><label>{{ tr('Build', 'Compilación') }}<input v-model="config.build" required /></label
-                  ><label v-if="config.tracker !== 'local'"
-                    >{{ tr('Approved binding alias', 'Alias de conexión autorizada')
-                    }}<input v-model="config.binding" required /></label
-                  ><label v-if="config.tracker !== 'local'"
-                    >{{ tr('Provider scope', 'Ámbito del proveedor')
-                    }}<input v-model="config.scope" required /></label
                   ><label
                     >{{ tr('Max turns', 'Turnos máximos')
                     }}<input
@@ -1233,41 +1275,43 @@ onBeforeUnmount(() => {
                   }}
                 </div>
                 <div class="actions">
-                  <Button type="submit" variant="primary" :disabled="pending || !snapshotFresh">{{
-                    tr('Pin policy', 'Fijar política')
-                  }}</Button
+                  <p v-if="snapshot && snapshot.version !== editVersion" role="alert">
+                    {{
+                      tr(
+                        'The policy changed. Reopen it before editing.',
+                        'La política cambió. Vuelve a abrirla antes de editar.',
+                      )
+                    }}
+                  </p>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    :disabled="
+                      pending ||
+                      !snapshotFresh ||
+                      snapshot?.version !== editVersion ||
+                      (config.tracker !== 'local' && !config.binding)
+                    "
+                    >{{ tr('Pin policy', 'Fijar política') }}</Button
                   ><Button @click="editPolicy = false">{{ tr('Cancel', 'Cancelar') }}</Button>
                 </div>
               </form></Card
             >
-            <Card v-if="project && hasPlan"
-              ><div class="section-title">
-                <h2>{{ tr('Tracker connection', 'Conexión al gestor') }}</h2>
-                <Badge :tone="tone(onboarding.connection?.status)">{{
-                  val(onboarding.connection?.status)
-                }}</Badge>
-              </div>
-              <p class="muted">
-                {{
-                  tr(
-                    'Only private operator-configured bindings can authorize provider calls.',
-                    'Solo conexiones privadas configuradas por el operador permiten llamadas al proveedor.',
-                  )
-                }}
-              </p>
-              <div v-if="onboarding.connection" class="property-grid">
-                <div v-for="(v, k) in onboarding.connection" :key="k">
-                  <small>{{ k }}</small
-                  ><strong>{{ typeof v === 'object' ? JSON.stringify(v) : val(v) }}</strong>
-                </div>
-              </div>
-              <Button
-                v-if="canEdit && onboarding.plan.config.tracker !== 'local'"
-                :disabled="pending || !snapshotFresh"
-                @click="connectionProbe"
-                >{{ tr('Verify connection', 'Verificar conexión') }}</Button
-              ></Card
-            >
+            <TrackerSync
+              v-if="project && hasPlan && onboarding.connection"
+              :key="base"
+              :base="base"
+              :link="onboarding.connection"
+              :version="onboarding.version"
+              :lang="lang"
+              :client="client"
+              :busy="pending"
+              :fresh="snapshotFresh && onboarding.version === snapshot?.version"
+              :writable="canEdit"
+              @fail="fail"
+              @refresh="refreshConnection"
+              @open="loadDetail"
+            />
             <IdentityLinks
               :client="client"
               :lang="lang"
@@ -1766,6 +1810,21 @@ onBeforeUnmount(() => {
               }}</strong>
             </div>
           </div>
+          <IssueDelivery
+            v-if="detail.tracker_sync"
+            :key="base + selection"
+            :client="client"
+            :base="base"
+            :detail="detail"
+            :actor="session.user.id"
+            :lang="lang"
+            :fresh="snapshotFresh"
+            :writable="canEdit"
+            :connection="onboarding.connection"
+            :current-version="snapshot?.version || 0"
+            @refresh="refreshSnapshot()"
+            @fail="fail"
+          />
           <div v-if="detail.review">
             <h3>{{ tr('Review artifacts', 'Artefactos de revisión') }}</h3>
             <Button @click="openReview(lang === 'es' ? detail.review.reader_es : detail.review.reader)"
@@ -1849,6 +1908,7 @@ onBeforeUnmount(() => {
           ><X :size="18"
         /></Button>
       </div>
+      <p v-if="error" role="alert" class="alert danger">{{ error }}</p>
       <form v-if="!preview" class="stack" @submit.prevent="prepareTicket">
         <label>{{ tr('Title', 'Título') }}<input v-model="draft.title" required maxlength="240" /></label
         ><label
@@ -1867,13 +1927,16 @@ onBeforeUnmount(() => {
             onboarding.connection?.create_configured
           "
           class="checkbox"
-          ><input type="checkbox" v-model="publishIssue" />{{
+          ><input type="checkbox" v-model="publishIssue" required />{{
             tr(
               'Request an external issue (explicit preview required)',
               'Solicitar un issue externo (requiere vista previa explícita)',
             )
           }}</label
-        ><Button type="submit" variant="primary" :disabled="pending || !canPreview"
+        ><Button
+          type="submit"
+          variant="primary"
+          :disabled="pending || !canPreview || publication !== publishIssue"
           >{{ tr('Preview', 'Vista previa') }}<ArrowRight :size="16"
         /></Button>
       </form>
@@ -1900,12 +1963,31 @@ onBeforeUnmount(() => {
         <div v-if="preview.issue" class="alert warning">
           <pre>{{ JSON.stringify(preview.issue, null, 2) }}</pre>
         </div>
+        <label v-if="preview.publish_issue" class="checkbox"
+          ><input type="checkbox" v-model="confirmPublication" required />
+          {{
+            tr(
+              'I authorize publishing the exact issue above to this external tracker.',
+              'Autorizo publicar la incidencia anterior con ese contenido exacto en el gestor externo.',
+            )
+          }}
+        </label>
         <div class="actions">
           <Button
             variant="primary"
-            :disabled="pending || !snapshotFresh || Date.now() / 1000 >= preview.expires"
+            :disabled="
+              pending ||
+              !canPreview ||
+              preview.policy_digest !== onboarding.plan?.digest ||
+              (preview.publish_issue && !confirmPublication) ||
+              Date.now() / 1000 >= preview.expires
+            "
             @click="confirmTicket"
-            >{{ tr('Confirm ticket', 'Confirmar ticket') }}</Button
+            >{{
+              preview.publish_issue
+                ? tr('Publish issue', 'Publicar incidencia')
+                : tr('Confirm ticket', 'Confirmar ticket')
+            }}</Button
           ><Button @click="preview = null">{{ tr('Edit', 'Editar') }}</Button>
         </div></template
       >
