@@ -44,6 +44,7 @@ type Server struct {
 	bindings     *TrackerBindings
 	providers    Providers
 	graph        workflow.Workflow
+	ui           *frontendBundle
 	mux          *http.ServeMux
 	logins       chan struct{}
 	streams      chan struct{}
@@ -96,7 +97,9 @@ func NewWithBindings(s *Store, origin string, providers Providers, bindings *Tra
 	c := &Server{s: s, bindings: bindings, origin: origin, host: u.Host, providers: providers, graph: g, mux: http.NewServeMux(), logins: make(chan struct{}, 2), streams: make(chan struct{}, 64), windows: make(map[string]window)}
 	c.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { respond(w, 200, object{"status": "ok"}) })
 	c.mux.HandleFunc("GET /readyz", c.ready)
-	c.mux.HandleFunc("GET /{$}", c.capabilities)
+	c.ui = loadFrontend()
+	c.mux.HandleFunc("GET /{$}", c.consoleIndex)
+	c.mux.HandleFunc("GET /_minka/{asset...}", c.consoleAsset)
 	c.mux.HandleFunc("GET "+api+"/capabilities", c.capabilities)
 	c.mux.HandleFunc("GET /favicon.svg", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
@@ -106,6 +109,10 @@ func NewWithBindings(s *Store, origin string, providers Providers, bindings *Tra
 	c.mux.HandleFunc("POST "+api+"/auth/{provider}/start", c.start)
 	c.mux.HandleFunc("GET "+api+"/auth/{provider}/callback", c.callback)
 	c.mux.HandleFunc("GET "+api+"/auth/complete", func(w http.ResponseWriter, r *http.Request) {
+		if c.ui != nil && strings.Contains(r.Header.Get("Accept"), "text/html") {
+			http.Redirect(w, r, "/", http.StatusSeeOther)
+			return
+		}
 		respond(w, 200, object{"next": api + "/session"})
 	})
 	c.mux.HandleFunc("POST "+api+"/auth/renew", c.rotate)
@@ -121,10 +128,10 @@ func (c *Server) ready(w http.ResponseWriter, r *http.Request) {
 		respond(w, 503, object{"control_plane": false, "worker": false})
 		return
 	}
-	respond(w, 200, object{"control_plane": true, "worker": false, "ui": false, "execution": "intake_only"})
+	respond(w, 200, object{"control_plane": true, "worker": false, "ui": c.ui != nil, "execution": "intake_only"})
 }
 func (c *Server) capabilities(w http.ResponseWriter, r *http.Request) {
-	respond(w, 200, object{"api": api, "authentication": append([]string{"password"}, c.providers.Names()...), "ui": false, "worker": false, "tracker_writes": c.bindings.allowsIssueRequests(), "workflow": c.graph.ID, "workflow_digest": c.graph.Hash(), "production": false})
+	respond(w, 200, object{"api": api, "authentication": append([]string{"password"}, c.providers.Names()...), "ui": c.ui != nil, "worker": false, "tracker_writes": c.bindings.allowsIssueRequests(), "workflow": c.graph.ID, "workflow_digest": c.graph.Hash(), "production": false})
 }
 
 // Require the exact TLS origin. No forwarded header or wildcard Host is trusted.

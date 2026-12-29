@@ -1,0 +1,51 @@
+name: Minka console browser checks
+on:
+  push:
+    branches: [codex/ui-live-r3]
+permissions:
+  contents: read
+concurrency:
+  group: minka-ui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  console:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify locked frontend and typecheck
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund && npm run typecheck && npm run build
+      - name: Verify reviewed bundled Go control plane
+        run: |
+          git clean -fdX frontend/bundle
+          git restore --worktree frontend/bundle
+          go mod download
+          go mod verify
+          go test ./internal/console
+          mkdir -p bin
+          go build -mod=readonly -trimpath -o bin/minka ./cmd/minka
+          go run ci/check-console.go -operator bin/minka
+      - name: Install Chromium for the private loopback browser test
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium --only-shell
+      - name: Verify actual browser-to-Go journey
+        working-directory: frontend
+        run: MINKA_BINARY=../bin/minka node scripts/smoke.mjs
+      - name: Preserve synthetic smoke screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: minka-ui-smoke
+          path: frontend/test-results/*.png
+          if-no-files-found: ignore
+          retention-days: 7
