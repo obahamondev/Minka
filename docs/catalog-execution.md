@@ -1,0 +1,69 @@
+# CAT-18 operator handoff
+
+CAT-18 is the separate [private catalog workload](specs/catalog-delivery.md). The original [PILOT-42 run](pilot-execution.md) must have two distinct measured turns, an approved design, a reviewed child commit and successful independent build and QA. Only the original operator can admit the catalog. A UI import, screenshot or copied JSON cannot authorize a new model call.
+
+## Check the contract
+
+Use the approved clean checkout for the **catalog**, leaving the original pilot checkout and private state in place. Use a private directory outside any repository. A native macOS build runs the signed CLI in the same read-only structured Answer mode as the pilot. Linux can inspect the contract but cannot supply the native transport.
+
+```sh
+umask 077
+test -z "$(git status --porcelain)" || exit 1
+BASE="$(git rev-parse HEAD)"
+OUT="$(mktemp -d)"
+C="$OUT/minka-catalog"
+STATE="$OUT/catalog-state"
+go build -trimpath -buildvcs=true -mod=readonly -o "$C" ./cmd/minka-catalog
+"$C" contract
+```
+
+Confirm the printed controller SHA equals the reviewed base. The immutable local ticket starts blocked on PILOT-42. Seven infrastructure inputs are trusted and pinned. Four Development outputs are permitted. The command has no hosting, migration or promotion capability. Preserve `OUT` in private operator storage for the life of the review. Do not clean it or reuse it as a repository.
+
+## Admit once
+
+Use the original protected pilot directory, reviewed request and manifest digests, candidate commit, public Actions run and exact attempt. Use the same approved signed CLI digest as PILOT-42. Never pass bearer values. If the original operator explicitly selected a Codex profile, add that same private `-profile` argument only to the three commands that use Codex. The preflight verifies the native client, scoped runtime, account binding, model and included allowance. It starts no turn.
+
+```sh
+"$C" prepare -state "$STATE" -base "$BASE" -codex-sha256 "$CLI_PIN" \
+  -pilot-state "$PILOT_STATE" -pilot-request "$PILOT_REQUEST" \
+  -pilot-manifest "$PILOT_MANIFEST" -pilot-sha "$PILOT_SHA" \
+  -pilot-run "$PILOT_RUN" -pilot-attempt "$PILOT_ATTEMPT"
+```
+
+Only a matching fresh GitHub check can write the private binding. It binds a single catalog state to this pilot. Keep the returned request digest as `REQUEST`. An ambiguous admission requires operator reconciliation. Do not delete markers or open parallel states. This command will not use an API-key fallback.
+
+## Review and develop
+
+The following shell function preserves the two separate roots for each subsequent command.
+
+```sh
+catalog_ticket() {
+  operation="$1"
+  shift
+  "$C" "$operation" -pilot-state "$PILOT_STATE" -state "$STATE" -request "$REQUEST" "$@"
+}
+catalog_ticket spec -codex-sha256 "$CLI_PIN"
+catalog_ticket inspect
+```
+
+Review the 11 files in `$STATE/review`, including all four planned views, the 18 criteria, manual migrations and exact technical scope. Match the manifest SHA-256 and the subject before requesting a human decision. A rejected, changed or expired proposal stops the run. Only after the user explicitly approves that exact review may the operator run these commands with the recorded decision alias.
+
+```sh
+catalog_ticket approve -accept "$SUBJECT" -manifest "$MANIFEST" -decision "$DECISION"
+catalog_ticket implement -codex-sha256 "$CLI_PIN"
+catalog_ticket inspect
+```
+
+The two turns share a maximum of 30,000 measured tokens. Development must finish before the earlier of 15 minutes from approval and 30 minutes from SPEC start. A missing reply after a durable claim requires reconciliation. No automatic paid retry is permitted. A complete recorded reply can be reprojected without another turn. Price remains unknown without a billing source.
+
+## Independent checks
+
+Review all 11 files under `$STATE/candidate` without running them on the operator host. The model supplies only `catalog.go` and three files under `public/`. The handler host, private Supabase adapter, migration pair, module, server bootstrap and Vercel configuration are fixed inputs. The structural parser limits review scope and is not an execution sandbox.
+
+Only after source review, a single child of `BASE` may add exactly those regular files under `pilots/CAT-18/` on a new `experimental/cat-18-<unique-id>` branch. No workflow edits, dependency downloads, copied state, mode changes, extra tests or credentials belong in the candidate. Wait for the two isolated Actions jobs on the exact SHA.
+
+```sh
+catalog_ticket receipt -sha "$CANDIDATE_SHA" -run "$RUN" -attempt "$ATTEMPT"
+```
+
+The receipt checks the hosted workflow, immutable acceptance inputs, source tree, attempts, exact content and job steps. `independent_checks_passed_release_pending` means only build and QA. A separately authenticated release review must verify allowance, project binding, additive schema, owner policies, two disposable user accounts, protected hosting, publication approval and live smoke evidence. No command here performs those steps.
