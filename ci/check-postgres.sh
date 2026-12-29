@@ -41,6 +41,12 @@ PGCONFIG
 export MINKA_TEST_EMPTY_POSTGRES="postgresql://minka@127.0.0.1:$port/postgres?sslmode=verify-full&sslrootcert=$base/tls.crt&sslcert=$base/tls.crt&sslkey=$base/tls.key&connect_timeout=5"
 go test -mod=readonly -count=1 -timeout=90s -run '^(TestPostgresContract|TestStorageParity|TestHostedPostgres)$' -v ./internal/store
 
+# One reviewed additive migration in this job's isolated database. No
+# scripts or SQL from tickets, candidate checkouts or services are used.
+"$pg/psql" -X -q -v ON_ERROR_STOP=1 -d "$MINKA_TEST_EMPTY_POSTGRES" -f ci/testdata/catalog/compatibility.sql
+test "$("$pg/psql" -X -Atq -v ON_ERROR_STOP=1 -d "$MINKA_TEST_EMPTY_POSTGRES" -c "SELECT to_regnamespace('catalog_check') IS NULL AND NOT EXISTS (SELECT FROM pg_roles WHERE rolname='minka_read_compat')")" = t
+echo 'PostgreSQL reader compatibility, RLS, least privilege and application-only rollback passed'
+
 # Exercise the real operator commands against a second, empty TLS database.
 # Only intake is recorded. No generator, model, registry or deployment runs.
 "$pg/createdb" -h "$base" -p "$port" -U minka --maintenance-db=postgres minka_transfer

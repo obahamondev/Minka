@@ -29,6 +29,12 @@ The operator can compose [Delivery](../../internal/engine/delivery.go) with the 
 
 The Vercel adapter inspects a ready, project-scoped prebuilt deployment and matching source and digest metadata. It does not rebuild a staging artifact during [promotion](https://vercel.com/docs/rest-api/projects/point-production-traffic-to-a-given-deployment) or [rollback](https://vercel.com/docs/rest-api/projects/point-production-traffic-to-a-previous-production-deployment-by-id). Validate provenance and effective environment configuration separately. Supabase projects require an independent PostgreSQL migration plan with backward compatibility, verification and a forward fix. Application rollback never implies database rollback.
 
+## Database compatibility
+
+For a declared migration, [the schema gate](../../internal/engine/schema.go) calls the installation's independently authenticated `VerifySchema` reader before reserving money and again at the last permit. It must return the same scoped approval, schema fingerprint, previous application digest, old and new reader results, verification time and expiry. The subject includes the approved design, candidate files, forward fix, environment, destination, exact operation and application digest. The data owner must verify the prior digest against the current environment. Rollback is bound to the failing application and the known-good replacement. Evidence has a lifetime of at most 15 minutes and must also meet the project's freshness limit. A staging decision cannot authorize production. The controller blocks destructive migrations and undeclared migration directories.
+
+The [CI catalog check](../../ci/testdata/catalog/compatibility.sql) prepares an old reader, adds a nullable column, checks both queries against existing data, verifies row-level isolation with a read-only role and restores the earlier query against a new row. It runs in one rolled-back transaction in a disposable PostgreSQL cluster. It supplies no authorization for a Supabase project, real migration or traffic switch.
+
 ## Offline checks
 
 ```sh
