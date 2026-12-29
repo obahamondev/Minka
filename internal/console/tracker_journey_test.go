@@ -23,6 +23,7 @@ type testTracker struct {
 	title, updated             string
 	body                       any
 	lost, limited, wrongTarget bool
+	ready                      bool
 }
 
 func (f *testTracker) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -78,6 +79,9 @@ func (f *testTracker) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		base := "/repos/" + g.Scope
 		issue := object{"id": 551, "number": 9, "state": "open", "repository_url": "https://api.github.com" + base, "html_url": "https://github.com/" + g.Scope + "/issues/9", "user": object{"id": g.Publisher}, "updated_at": f.updated, "title": f.title, "body": f.body, "issue_dependencies_summary": object{"blocked_by": 0}}
+		if f.ready {
+			issue["labels"] = []object{{"name": g.binding().Ready}}
+		}
 		switch r.Method + " " + r.URL.RequestURI() {
 		case "GET " + base:
 			return result(200, object{"id": 73, "full_name": g.Scope, "has_issues": true})
