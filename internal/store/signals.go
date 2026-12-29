@@ -17,7 +17,9 @@ func (w Watch) valid(node string) bool {
 		return false
 	}
 	switch node {
-	case "ci", "merge":
+	case "ci":
+		return w.Pull >= 0 && w.Environment == ""
+	case "merge":
 		return w.Pull > 0 && w.Environment == ""
 	case "post_merge_ci", "build":
 		return w.Pull == 0 && w.Environment == ""
@@ -40,13 +42,19 @@ func (s Signal) valid() bool {
 	}
 	switch s.Kind {
 	case "review":
-		return s.Watch.valid("ci")
+		return s.Pull > 0 && s.Watch.valid("ci")
 	case "checks":
 		return s.Watch.valid("post_merge_ci")
 	case "deployment":
 		return s.Watch.valid("verify_staging") || s.Watch.valid("verify_production")
 	}
 	return false
+}
+func (s Signal) matchesNode(node string, w Watch) bool {
+	if s.Kind == "review" && node == "ci" && w.Pull == 0 {
+		w.Pull = s.Pull
+	}
+	return s.matches(w)
 }
 func (s Signal) matches(w Watch) bool {
 	return s.Binding == w.Binding && s.Scope == w.Scope && s.Head == w.Head && s.Environment == w.Environment && (s.Kind == "checks" || s.Pull == w.Pull)
@@ -99,7 +107,7 @@ func (s *DB) Notify(ctx context.Context, v Signal) (int, error) {
 				return e
 			}
 			w := r.Wait
-			if w == nil || w.Watch == nil || w.Kind != "source_signal" || w.Expires <= t.now || !w.Watch.valid(w.Node) || !v.matches(*w.Watch) {
+			if w == nil || w.Watch == nil || w.Kind != "source_signal" || w.Expires <= t.now || !w.Watch.valid(w.Node) || !v.matchesNode(w.Node, *w.Watch) {
 				continue
 			}
 			r.Wait = nil

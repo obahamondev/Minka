@@ -231,6 +231,7 @@ type Outcome struct {
 	Children                 []Child
 	Links                    map[string]string
 	Manifest, Action, Reason string
+	BackoffSeconds           int64
 	Tokens                   *int64
 	Quota                    bool
 }
@@ -342,12 +343,15 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 			}
 		}
 	case "retry":
+		if result.BackoffSeconds < 0 || result.BackoffSeconds > 3600 {
+			return domain.ErrInvalid
+		}
 		rec.State = "retry"
-		if rec.Tries >= 3 || (n.ID == "ci" || n.ID == "post_merge_ci") && rec.Tries >= 2 {
+		if rec.Tries >= 3 || (n.ID == "ci" || n.ID == "merge" || n.ID == "post_merge_ci") && rec.Tries >= 2 {
 			r.State = "blocked"
 			r.Reason = "retry_limit"
 		} else {
-			r.RetryAt = t.now + int64(10<<(rec.Tries-1)) + r.Epoch%4
+			r.RetryAt = t.now + max(result.BackoffSeconds, int64(10<<(rec.Tries-1))+r.Epoch%4)
 		}
 	case "blocked", "incident", "failed", "reconcile":
 		rec.State = action

@@ -30,6 +30,8 @@ A trusted review file specifies the base branch, numeric reviewer IDs, required 
 {"Base":"main","Reviewers":[101],"Mergers":[102],"Checks":[{"Name":"verify / checks","AppID":103}]}
 ```
 
+With no PR number configured, the controller asks GitHub for open pull requests for the exact commit. It accepts a single same-repository head on the required branch and original base. A missing or draft PR parks the run. Conflicts require review. The observed number is pinned with the check manifest. Only a transient service error or a rate-limit response permits a bounded retry. The previous inspection and delay are retained.
+
 Review reads the PR and its reviews twice, requires an allowed independent human approval for the exact head and verifies the latest required check runs. Signed pull, review, check, status and deployment notifications only queue fresh reads. A missed notice becomes eligible for inspection after 60 seconds in a recovery pass. The [read-only merge observer](../../internal/tracker/merge.go) accepts an independent protected squash or two-parent merge during the recorded approval window. It compares the original base, approved tree, actors and evidence, then checks the protected branch tip again after final checks. It has no merge endpoint. A new tree or later commit requires a new review. A configured controller and an operator performing the merge remain external requirements. The intake CLI never starts these actions.
 
 ## Status receipts

@@ -42,6 +42,11 @@ func (g GitHubChecks) Execute(ctx context.Context, s *Step) error {
 			return domain.ErrDenied
 		}
 		var prior tracker.PullEvidence
+		var number int
+		if s.Inputs["ci"].Decode("pull.json", &number) != nil || number <= 0 || g.Pull != 0 && g.Pull != number {
+			return domain.ErrStale
+		}
+		g.Pull = number
 		var candidate pilot.Candidate
 		if s.Inputs["ci"].Decode("review-checks.json", &prior) != nil || s.Inputs["implement"].Decode("candidate.json", &candidate) != nil || prior.Head != candidate.Head || prior.Base != candidate.Base || candidate.Base != s.Run.Profile.Base {
 			return domain.ErrCorrupt
@@ -66,10 +71,20 @@ func (g GitHubChecks) Execute(ctx context.Context, s *Step) error {
 			return domain.ErrCorrupt
 		}
 		watch.Head, watch.Pull = candidate.Head, g.Pull
+		if g.Pull == 0 {
+			number, err := g.Client.FindPull(ctx, candidate.Head, candidate.Base, g.Policy.Base)
+			if err != nil {
+				return githubPending(s, watch, err)
+			}
+			g.Pull, watch.Pull = number, number
+		}
 		review, err := g.Client.Pull(ctx, g.Pull, candidate.Head, s.Run.Records["spec"].Output, g.Policy)
 		if err == nil {
 			if review.Base != s.Run.Profile.Base {
 				return domain.ErrStale
+			}
+			if err = s.Output.JSON("pull.json", g.Pull); err != nil {
+				return err
 			}
 			if err = s.Output.JSON("review-checks.json", review); err != nil {
 				return err
@@ -101,6 +116,20 @@ func (g GitHubChecks) Execute(ctx context.Context, s *Step) error {
 			return s.Output.JSON("checks.json", checks)
 		}
 		e = err
+	}
+	return githubPending(s, watch, e)
+}
+
+// Only an infrastructure error qualifies for one bounded retry. A completed
+// red check must not consume another provider turn or be retried as an outage.
+func githubPending(s *Step, watch store.Watch, e error) error {
+	var throttle tracker.RetryAfter
+	if errors.Is(e, tracker.Transient) || errors.As(e, &throttle) {
+		s.Result = store.Outcome{Action: "retry", Reason: "github_unavailable", BackoffSeconds: int64(throttle.Delay / time.Second)}
+		return s.Output.JSON("inspection.json", struct {
+			SHA, Class string
+			Delay      int64
+		}{watch.Head, s.Result.Reason, s.Result.BackoffSeconds})
 	}
 	if errors.Is(e, domain.ErrWait) {
 		s.Result = store.Outcome{Action: "event", Reason: "source_signal", Watch: &watch}
