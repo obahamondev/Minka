@@ -21,6 +21,8 @@ type ScopedReport struct {
 	Blocked              string   `json:"blocked_reason,omitempty"`
 	Step                 string   `json:"step"`
 	ProfileAllowed       bool     `json:"profile_allowed"`
+	IsolatedTools        bool     `json:"isolated_dynamic_tools"`
+	MCPInventory         string   `json:"mcp_inventory,omitempty"`
 	NoMCP                bool     `json:"no_mcp"`
 	RestrictedThread     bool     `json:"restricted_thread"`
 	Models               []string `json:"available_models,omitempty"`
@@ -43,7 +45,7 @@ func allowedScopedEvent(m frame) bool {
 			return true
 		}
 		return false
-	case "thread/settings/updated", "thread/permissions/updated", "thread/compacted",
+	case "mcpServer/startupStatus/updated", "mcpServerStatus/updated", "thread/settings/updated", "thread/permissions/updated", "thread/compacted",
 		"item/commandExecution/outputDelta", "item/fileChange/outputDelta", "item/mcpToolCall/progress",
 		"turn/diff/updated", "hook/started", "hook/completed", "thread/tokenUsage/reset":
 		return false
@@ -155,6 +157,11 @@ func ScopedTurn(ctx context.Context, conn io.ReadWriteCloser, c ScopedCall) (Res
 
 func (w *wire) restrictedThread(ctx context.Context, dir string) error {
 	report := w.portable
+	if !report.RequirementsChecked {
+		if err := w.checkRequirements(ctx); err != nil {
+			return err
+		}
+	}
 	report.Step = "permissionProfile/list"
 	var profiles struct {
 		Data []struct {
@@ -173,20 +180,9 @@ func (w *wire) restrictedThread(ctx context.Context, dir string) error {
 	if !report.ProfileAllowed {
 		return domain.ErrDenied
 	}
-	report.Step = "mcpServerStatus/list"
-	var servers struct {
-		Data       []json.RawMessage
-		NextCursor *string
-	}
-	if e := w.rpc(ctx, 17, report.Step, fields{"limit": 1, "detail": "toolsAndAuthOnly"}, &servers); e != nil {
-		return e
-	}
-	if servers.Data == nil || len(servers.Data) != 0 || servers.NextCursor != nil {
-		return domain.ErrDenied
-	}
-	report.NoMCP = true
 	report.Step = "thread/start"
 	var t struct {
+		IsolatedDynamicTools                                         bool
 		Thread                                                       struct{ ID string }
 		Model, ModelProvider, Cwd, ApprovalPolicy, ApprovalsReviewer string
 		RuntimeWorkspaceRoots, InstructionSources                    []string
@@ -204,21 +200,84 @@ func (w *wire) restrictedThread(ctx context.Context, dir string) error {
 		"cwd": dir, "model": w.request.Scope.Model, "modelProvider": "openai", "allowProviderModelFallback": false,
 		"approvalPolicy": "on-request", "approvalsReviewer": "user", "permissions": PilotProfile,
 		"runtimeWorkspaceRoots": []string{dir}, "environments": []any{}, "dynamicTools": []any{},
-		"selectedCapabilityRoots": []any{}, "ephemeral": true,
-		"baseInstructions": "Return the requested JSON only. No tools, commands, external data, subagents, file operations or approvals.",
+		"isolatedDynamicTools": true, "ephemeral": true,
+		"developerInstructions": "Use only the supplied ticket data and JSON schema. No external tools or actions.",
+		"baseInstructions":      "Return the requested JSON only. No tools, commands, external data, subagents, file operations or approvals.",
 	}
 	if e := w.rpc(ctx, 2, report.Step, req, &t); e != nil {
 		return e
 	}
 	report.Step = "effective-profile"
-	if !domain.ID(t.Thread.ID) || t.Model != w.request.Scope.Model || t.ModelProvider != "openai" || t.Cwd != dir ||
-		t.ApprovalPolicy != "on-request" || t.ApprovalsReviewer != "user" || t.ActivePermissionProfile == nil ||
-		t.ActivePermissionProfile.ID != PilotProfile || t.ActivePermissionProfile.Extends != nil ||
-		len(t.RuntimeWorkspaceRoots) != 1 || t.RuntimeWorkspaceRoots[0] != dir || len(t.InstructionSources) != 0 ||
-		t.Sandbox.Type != "readOnly" || t.Sandbox.NetworkAccess == nil || *t.Sandbox.NetworkAccess || len(t.Sandbox.WritableRoots) != 0 {
-		return domain.ErrDenied
+	// A pre-profile reply from an older server may silently omit the beta
+	// option. No inventory result can substitute for this acknowledgement.
+	switch {
+	case !t.IsolatedDynamicTools:
+		return w.blocked("isolation_unconfirmed", domain.ErrDenied)
+	case !domain.ID(t.Thread.ID):
+		return w.blocked("invalid_thread", ErrProtocol)
+	case t.Model != w.request.Scope.Model || t.ModelProvider != "openai":
+		return w.blocked("model_changed", domain.ErrDenied)
+	case t.Cwd != dir || len(t.RuntimeWorkspaceRoots) != 1 || t.RuntimeWorkspaceRoots[0] != dir:
+		return w.blocked("workspace_changed", domain.ErrDenied)
+	case t.ApprovalPolicy != "on-request" || t.ApprovalsReviewer != "user":
+		return w.blocked("reviewer_changed", domain.ErrDenied)
+	case t.ActivePermissionProfile == nil || t.ActivePermissionProfile.ID != PilotProfile || t.ActivePermissionProfile.Extends != nil:
+		return w.blocked("profile_changed", domain.ErrDenied)
+	case len(t.InstructionSources) != 0:
+		return w.blocked("inherited_instructions", domain.ErrDenied)
+	case t.Sandbox.Type != "readOnly" || t.Sandbox.NetworkAccess == nil || *t.Sandbox.NetworkAccess || len(t.Sandbox.WritableRoots) != 0:
+		return w.blocked("sandbox_changed", domain.ErrDenied)
+	}
+	report.IsolatedTools = true
+	if err := w.verifyThreadInventory(ctx, t.Thread.ID); err != nil {
+		return err
 	}
 	w.result.Session.Thread = t.Thread.ID
 	report.RestrictedThread = true
+	return nil
+}
+
+// Inventory must belong to this isolated thread. The unscoped method reads
+// global registrations and can discover unrelated servers. Never filter by
+// server, connector, or environment, and never accept a partial page.
+func (w *wire) verifyThreadInventory(ctx context.Context, id string) error {
+	p := w.portable
+	if !p.IsolatedTools || !domain.ID(id) {
+		return w.blocked("isolation_unconfirmed", domain.ErrDenied)
+	}
+	var page struct {
+		Data       []struct{} `json:"data"`
+		NextCursor *string    `json:"nextCursor"`
+	}
+	err := w.rpc(ctx, 17, "mcpServerStatus/list", fields{"threadId": id, "limit": 1, "detail": "toolsAndAuthOnly"}, &page)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrFailed):
+			p.MCPInventory = "rpc_error"
+			return w.blocked("mcp_rpc_error", err)
+		case errors.Is(err, ErrProtocol):
+			p.MCPInventory = "invalid_response"
+			return w.blocked("mcp_response_invalid", err)
+		case errors.Is(err, domain.ErrDenied), errors.Is(err, ErrApproval):
+			p.MCPInventory = "interrupted"
+			return w.blocked("mcp_inventory_interrupted", err)
+		default:
+			p.MCPInventory = "unavailable"
+			return err
+		}
+	}
+	switch {
+	case page.Data == nil:
+		p.MCPInventory = "missing_data"
+		return w.blocked("mcp_data_missing", ErrProtocol)
+	case len(page.Data) > 0:
+		p.MCPInventory = "registered"
+		return w.blocked("mcp_registered", domain.ErrDenied)
+	case page.NextCursor != nil:
+		p.MCPInventory = "incomplete"
+		return w.blocked("mcp_pagination", domain.ErrDenied)
+	}
+	p.MCPInventory = "empty"
+	p.NoMCP = true
 	return nil
 }

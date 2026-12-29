@@ -4,13 +4,14 @@ import (
 	"encoding/json"
 	"github.com/obahamondev/Minka/internal/domain"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
 
 // Synthetic wire assertions only. No account, sandbox or real inference.
 func TestScopedNegotiation(t *testing.T) {
-	for _, scenario := range []string{"catalog", "catalog-quota", "probe", "turn", "misbound", "profile", "mcp", "quota", "tool", "root", "network"} {
+	for _, scenario := range []string{"catalog", "catalog-quota", "probe", "turn", "misbound", "profile", "policy", "unconfirmed", "no-ack", "mcp", "no-data", "mcp-cursor", "mcp-rpc", "mcp-bad", "mcp-event", "quota", "tool", "root", "network"} {
 		t.Run(scenario, func(t *testing.T) {
 			a, b := net.Pipe()
 			defer b.Close()
@@ -18,7 +19,7 @@ func TestScopedNegotiation(t *testing.T) {
 			done := make(chan bool, 1)
 			go func() {
 				defer b.Close()
-				sent := false
+				sent, policy, started, listed := false, false, false, false
 				defer func() { done <- sent }()
 				in, out := json.NewDecoder(b), json.NewEncoder(b)
 				for {
@@ -45,27 +46,70 @@ func TestScopedNegotiation(t *testing.T) {
 						v = fields{"data": []fields{{"model": "example", "supportedReasoningEfforts": []fields{{"reasoningEffort": "low"}}}}}
 					case "account/rateLimits/read":
 						v = fields{"rateLimits": fields{}, "ordinaryUsageAllowed": scenario != "quota" && scenario != "catalog-quota"}
+					case "configRequirements/read":
+						if m.Params != nil || policy || started {
+							t.Error("unexpected requirements request")
+							return
+						}
+						policy = true
+						v = fields{"requirements": fields{"allowLocal": scenario != "policy"}}
 					case "permissionProfile/list":
+						if !policy || scenario == "policy" {
+							t.Error("no managed policy check")
+							return
+						}
 						if scenario == "catalog" {
 							t.Error("inventory must end before profile or thread creation")
 							return
 						}
 						v = fields{"data": []fields{{"id": PilotProfile, "allowed": scenario != "profile"}}}
 					case "mcpServerStatus/list":
+						if !started || listed || m.Params["threadId"] != "independent" || m.Params["detail"] != "toolsAndAuthOnly" || m.Params["limit"] != float64(1) || len(m.Params) != 3 || scenario == "unconfirmed" || scenario == "no-ack" {
+							t.Error("global, filtered or unconfirmed inventory")
+							return
+						}
+						listed = true
 						v["data"] = []any{}
-						if scenario == "mcp" {
-							v["data"] = []any{fields{}}
+						switch scenario {
+						case "mcp":
+							v["data"] = []fields{{"name": "private-server", "httpUrl": "https://private.example.invalid"}}
+						case "no-data":
+							delete(v, "data")
+						case "mcp-cursor":
+							v["nextCursor"] = "private-cursor"
+						case "mcp-rpc":
+							out.Encode(fields{"id": m.ID, "error": fields{"code": -32602, "message": "private-response"}})
+							continue
+						case "mcp-bad":
+							v["data"] = true
+						case "mcp-event":
+							out.Encode(fields{"method": "mcpServer/startupStatus/updated", "params": fields{"name": "private-server"}})
+							continue
 						}
 					case "thread/start":
+						tools, ok := m.Params["dynamicTools"].([]any)
+						_, roots := m.Params["selectedCapabilityRoots"]
+						if !policy || started || listed || m.Params["isolatedDynamicTools"] != true || !ok || len(tools) != 0 || roots || m.Params["developerInstructions"] == nil || m.Params["baseInstructions"] == nil || m.Params["input"] != nil || scenario == "policy" || scenario == "profile" {
+							t.Error("thread created without explicit isolation")
+							return
+						}
+						started = true
 						if m.Params["permissions"] != PilotProfile || m.Params["sandbox"] != nil || m.Params["ephemeral"] != true || !emptyEnvs(m.Params) {
 							return
 						}
-						v = fields{"thread": fields{"id": "independent"}, "model": "example", "modelProvider": "openai", "cwd": "/work", "runtimeWorkspaceRoots": []string{"/work"}, "approvalPolicy": "on-request", "approvalsReviewer": "user", "activePermissionProfile": fields{"id": PilotProfile}, "sandbox": fields{"type": "readOnly", "networkAccess": scenario == "network"}}
+						v = fields{"isolatedDynamicTools": scenario != "unconfirmed", "thread": fields{"id": "independent"}, "model": "example", "modelProvider": "openai", "cwd": "/work", "runtimeWorkspaceRoots": []string{"/work"}, "approvalPolicy": "on-request", "approvalsReviewer": "user", "activePermissionProfile": fields{"id": PilotProfile}, "sandbox": fields{"type": "readOnly", "networkAccess": scenario == "network"}}
+						if scenario == "no-ack" {
+							delete(v, "isolatedDynamicTools")
+						}
 						if scenario == "root" {
 							v["runtimeWorkspaceRoots"] = []string{"/work", "/other"}
 						}
 					case "turn/start":
 						sent = true
+						if !listed || m.Params["threadId"] != "independent" {
+							t.Error("turn before scoped inventory")
+							return
+						}
 						if !emptyEnvs(m.Params) || m.Params["sandboxPolicy"] != nil {
 							return
 						}
@@ -109,6 +153,16 @@ func TestScopedNegotiation(t *testing.T) {
 				t.Fatal("inventory acquired authority")
 			}
 			sent := <-done
+			wantReason := map[string]string{"policy": "managed_policy", "unconfirmed": "isolation_unconfirmed", "no-ack": "isolation_unconfirmed", "mcp": "mcp_registered", "no-data": "mcp_data_missing", "mcp-cursor": "mcp_pagination", "mcp-rpc": "mcp_rpc_error", "mcp-bad": "mcp_response_invalid", "mcp-event": "mcp_inventory_interrupted"}
+			if want, ok := wantReason[scenario]; ok && (report.Blocked != want || report.NoMCP || report.RestrictedThread || sent) {
+				t.Fatalf("expected block %s, got %s at %s", want, report.Blocked, report.Step)
+			}
+			if data, e := json.Marshal(report); e != nil || strings.Contains(string(data), "private") {
+				t.Fatal("MCP details leaked")
+			}
+			if (sent || scenario == "probe") && (!report.RequirementsChecked || !report.IsolatedTools || !report.NoMCP || report.MCPInventory != "empty" || !report.RestrictedThread) {
+				t.Fatal("admitted without scoped checks")
+			}
 			if sent != (scenario == "turn" || scenario == "tool") || (err == nil) != (scenario == "turn" || scenario == "probe" || scenario == "catalog") {
 				t.Fatal(scenario, sent, report.Step, err)
 			}

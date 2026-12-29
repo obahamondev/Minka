@@ -89,7 +89,8 @@ func (r Report) DiagnosticView(locale string) Observation {
 	}
 	v.check("allowance", "Included usage", "Uso incluido", usage, nil)
 	check("profile", "Read-only profile", "Perfil de solo lectura", a.ProfileAllowed, r.Stage == "permissionProfile/list")
-	check("tools", "No MCP registrations", "Sin registros MCP", a.NoMCP, r.Stage == "mcpServerStatus/list")
+	check("isolation", "Isolated tool catalog", "Catálogo de herramientas aislado", a.IsolatedTools, r.Stage == "thread/start" || r.Stage == "effective-profile")
+	check("tools", "No MCP registrations in this thread", "Sin registros MCP en este hilo", a.NoMCP, r.Stage == "mcpServerStatus/list")
 	check("thread", "Restricted empty thread", "Hilo vacío restringido", a.RestrictedThread, r.Stage == "thread/start" || r.Stage == "effective-profile")
 	// Only constant labels and guidance are exported. Never publish paths,
 	// private IDs, a profile, account hashes or the provider's catalog.
@@ -102,6 +103,12 @@ func (r Report) DiagnosticView(locale string) Observation {
 		v.Next = v.text("Check workspace routing and service availability.", "Comprueba la ruta del espacio de trabajo y la disponibilidad del servicio.")
 	case a.Blocked == "account_request_rejected" || a.Blocked == "account_rpc_incompatible":
 		v.Next = v.text("Verify the selected account and App Server protocol.", "Verifica la cuenta seleccionada y el protocolo de App Server.")
+	case a.Blocked == "isolation_unconfirmed":
+		v.Next = v.text("Use an approved App Server that confirms isolated dynamic tools.", "Usa un App Server autorizado que confirme las herramientas dinámicas aisladas.")
+	case a.MCPInventory == "registered":
+		v.Next = v.text("Stop. The isolated thread still has MCP registrations.", "Detente. El hilo aislado conserva registros MCP.")
+	case r.Stage == "mcpServerStatus/list":
+		v.Next = v.text("Stop. An empty MCP inventory could not be verified.", "Detente. No se pudo verificar un inventario MCP vacío.")
 	case a.Blocked == "managed_policy":
 		v.Next = v.text("Ask the administrator to review the local policy.", "Solicita la revisión de la política local al administrador.")
 	case changed:
@@ -111,7 +118,7 @@ func (r Report) DiagnosticView(locale string) Observation {
 	case r.Stage == "catalog-only" && r.Signed && r.Canaries && a.Initialized && current && a.IncludedUsage:
 		v.Status = "catalog_only"
 		v.Next = v.text("Select an approved model for a separate preflight.", "Elige un modelo aprobado para la comprobación previa.")
-	case r.Stage == "checked-without-turn" && r.Signed && r.Canaries && a.Initialized && current && a.RestrictedThread && a.IncludedUsage && a.ModelAndEffort:
+	case r.Stage == "checked-without-turn" && r.Signed && r.Canaries && a.Initialized && current && a.RequirementsChecked && a.IsolatedTools && a.NoMCP && a.RestrictedThread && a.IncludedUsage && a.ModelAndEffort:
 		v.Status = "checked_without_turn"
 		v.Next = v.text("Review the ticket and budget before any model turn.", "Revisa el ticket y el presupuesto antes de iniciar un turno.")
 	}

@@ -107,20 +107,27 @@ func (m *managedPolicy) allowsPilot() bool {
 	})
 }
 
-func (w *wire) recheckRouting(ctx context.Context, first accountSnapshot, report *Preflight) (accountSnapshot, error) {
+func (w *wire) checkRequirements(ctx context.Context) error {
 	var result struct{ Requirements json.RawMessage }
 	// The protocol specifies no params for configRequirements/read.
 	if e := w.rpc(ctx, 18, "configRequirements/read", nil, &result); e != nil {
-		return accountSnapshot{}, e
+		return e
 	}
 	var policy *managedPolicy
 	if json.Unmarshal(result.Requirements, &policy) != nil {
-		return accountSnapshot{}, w.blocked("requirements_schema", ErrProtocol)
+		return w.blocked("requirements_schema", ErrProtocol)
 	}
 	if !policy.allowsPilot() {
-		return accountSnapshot{}, w.blocked("managed_policy", domain.ErrDenied)
+		return w.blocked("managed_policy", domain.ErrDenied)
 	}
 	w.portable.RequirementsChecked = true
+	return nil
+}
+
+func (w *wire) recheckRouting(ctx context.Context, first accountSnapshot, report *Preflight) (accountSnapshot, error) {
+	if err := w.checkRequirements(ctx); err != nil {
+		return accountSnapshot{}, err
+	}
 	second, err := w.readIdentity(ctx, 19, report)
 	if err != nil {
 		return accountSnapshot{}, err

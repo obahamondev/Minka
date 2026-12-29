@@ -21,6 +21,16 @@ The client requests a restricted, named read-only permission profile, with netwo
 
 Success is `checked-without-turn`. This verifies the channel for a subsequent decision. Inference still requires its own approval and a fresh check. Report the failing `stage` and redacted flags only. Avoid sending CLI logs, full configuration or private identifiers.
 
+## Proving an empty MCP inventory
+
+An unscoped `mcpServerStatus/list` reads the global server catalog. A CLI overlay such as `mcp_servers={}` is merged with other tables and cannot prove absence. Minka uses the official [isolated dynamic tools](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/app-server/README.md#isolated-dynamic-tools-experimental) contract for a fresh ephemeral thread. The [thread manager](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/core/src/thread_manager.rs) applies explicit isolation, and the [MCP manager](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/core/src/mcp.rs) supplies an empty catalog for that thread.
+
+1. Check managed requirements and the allowed named profile. Do not change user or managed settings. MCP OAuth storage is disabled only for the pilot process. The approved ChatGPT login stays under CLI control.
+2. Request `isolatedDynamicTools=true`, explicit base and developer instructions, no dynamic tools, no environments and no capability roots. The empty thread receives no ticket. Require explicit confirmation from the server, the exact model, one checkout root, no inherited instructions, user review and read-only sandbox with tool networking off.
+3. Query `mcpServerStatus/list` with this exact `threadId` and no server or connector filter. Require an explicit empty `data` array with no next cursor. Only then set `no_mcp=true` and admit a pending turn. Recheck independently for every fresh session, including Development.
+
+Share only `stage`, `blocked_reason`, `isolated_dynamic_tools`, `mcp_inventory`, `no_mcp` and `restricted_thread`. The value `registered` confirms at least one registration inside the thread. `rpc_error` means the request failed. An unavailable, interrupted, malformed or incomplete inventory is a block. Never remove plugins, change managed requirements or send server names, endpoints or OAuth data. If the server rejects isolation or required managed hooks are unavailable, stop before sending a ticket.
+
 ## Account routing and safe diagnostics
 
 The [App Server contract for the bundled CLI](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/app-server/README.md#selected-workspace-routing) distinguishes initial routing from identity changes. The [wire types](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/app-server-protocol/src/protocol/v2/account.rs) define the optional account and workspace fields. Login status alone cannot verify App Server access or included usage.

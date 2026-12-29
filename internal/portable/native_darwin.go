@@ -141,7 +141,7 @@ printf bounded`, "minka-probe", filepath.Join(dir, "control"))
 	r.Canaries = true
 	r.Stage = "app-server"
 	args := append([]string{"app-server", "--listen", "stdio://"}, flags...)
-	for _, opt := range []string{`web_search="disabled"`, `approval_policy="on-request"`, `approvals_reviewer="user"`, `mcp_servers={}`, `project_doc_max_bytes=0`, `shell_environment_policy.inherit="none"`, `model_provider="openai"`, `analytics.enabled=false`, `check_for_update_on_startup=false`} {
+	for _, opt := range []string{`web_search="disabled"`, `approval_policy="on-request"`, `approvals_reviewer="user"`, `mcp_oauth_credentials_store="disabled"`, `project_doc_max_bytes=0`, `shell_environment_policy.inherit="none"`, `model_provider="openai"`, `analytics.enabled=false`, `check_for_update_on_startup=false`} {
 		args = append(args, "-c", opt)
 	}
 	for _, feature := range []string{"hooks", "apps", "plugins", "memories", "computer_use", "browser_use", "image_generation", "shell_tool", "unified_exec", "multi_agent", "code_mode"} {
