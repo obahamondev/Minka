@@ -6,10 +6,8 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
-	"os"
+	"github.com/obahamondev/Minka"
 	"path/filepath"
-	"syscall"
 
 	"github.com/obahamondev/Minka/internal/artifacts"
 	"github.com/obahamondev/Minka/internal/codexpilot"
@@ -52,16 +50,7 @@ func doctor(ctx context.Context, args []string) error {
 // check, including the point immediately before starting each model turn.
 func readTicket(path string) (domain.Item, error) {
 	var item domain.Item
-	file, e := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if e != nil {
-		return item, domain.ErrInvalid
-	}
-	defer file.Close()
-	st, e := file.Stat()
-	if e != nil || !st.Mode().IsRegular() || st.Size() > 256<<10 {
-		return item, domain.ErrInvalid
-	}
-	raw, e := io.ReadAll(io.LimitReader(file, 256<<10+1))
+	raw, e := inputFile(path, nil)
 	if e != nil || len(raw) > 256<<10 || domain.Strict(raw, &item) != nil {
 		return item, domain.ErrInvalid
 	}
@@ -76,7 +65,7 @@ func codex(ctx context.Context, args []string) error {
 	file := f.String("worker", "", "private Linux worker profile")
 	ticket := f.String("ticket", "", "trusted local spool path")
 	root := f.String("state", ".minka/codex", "private state directory")
-	graph := f.String("workflow", "workflows/codex-pilot.yaml", "approved two-turn graph")
+	graph := f.String("workflow", "", "approved two-turn graph")
 	id := f.String("id", "", "run digest")
 	subject := f.String("subject", "", "exact spec gate subject")
 	actor := f.String("actor", "", "operator alias verified by supervisor")
@@ -103,7 +92,7 @@ func codex(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	b, e := os.ReadFile(*graph)
+	b, e := inputFile(*graph, minka.PilotWorkflow)
 	if e != nil {
 		return e
 	}
@@ -115,13 +104,7 @@ func codex(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	if e = os.MkdirAll(*root, 0700); e != nil {
-		return e
-	}
-	if info, e := os.Lstat(*root); e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return domain.ErrDenied
-	}
-	db, e := store.SQLite(ctx, filepath.Join(*root, "state.sqlite"))
+	db, e := openState(ctx, *root, action == "run")
 	if e != nil {
 		return e
 	}

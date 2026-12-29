@@ -3,20 +3,23 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"github.com/obahamondev/Minka"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/pilot"
 	"github.com/obahamondev/Minka/internal/workflow"
+	"syscall"
 
 	"os"
 	"os/signal"
 )
 
 func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if e := run(ctx, os.Args[1:]); e != nil {
+	if e := run(ctx, os.Args[1:]); e != nil && !errors.Is(e, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, "minka:", e)
 		os.Exit(1)
 	}
@@ -25,6 +28,12 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || args[0] == "help" || args[0] == "--help" {
 		fmt.Println(help)
 		return nil
+	}
+	if args[0] == "version" || args[0] == "--version" {
+		if len(args) != 1 {
+			return domain.ErrInvalid
+		}
+		return version()
 	}
 	if args[0] == "ci" {
 		return developmentCI(ctx, args[1:])
@@ -42,8 +51,8 @@ func run(ctx context.Context, args []string) error {
 		return control(ctx, args)
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
-	manifest := f.String("workflow", "workflows/mvp.yaml", "trusted workflow")
-	ticket := f.String("ticket", "testdata/health.json", "local ticket")
+	manifest := f.String("workflow", "", "trusted workflow")
+	ticket := f.String("ticket", "", "local ticket")
 	out := f.String("out", "demo-output", "new demo directory")
 	if e := f.Parse(args[1:]); e != nil {
 		return e
@@ -51,7 +60,7 @@ func run(ctx context.Context, args []string) error {
 	if f.NArg() != 0 {
 		return domain.ErrInvalid
 	}
-	b, e := os.ReadFile(*manifest)
+	b, e := inputFile(*manifest, minka.DeliveryWorkflow)
 	if e != nil {
 		return e
 	}
@@ -66,7 +75,7 @@ func run(ctx context.Context, args []string) error {
 	if args[0] != "demo" || w.Mode != "fixture" {
 		return domain.ErrDenied
 	}
-	b, e = os.ReadFile(*ticket)
+	b, e = inputFile(*ticket, minka.SampleTicket)
 	if e != nil {
 		return e
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/obahamondev/Minka"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/store"
 	"github.com/obahamondev/Minka/internal/tracker"
@@ -12,7 +13,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"time"
 )
 
@@ -53,7 +53,7 @@ func intake(ctx context.Context, args []string) error {
 	if f.NArg() != 0 || *binding == "" || *port < 1024 || *port > 65535 {
 		return domain.ErrInvalid
 	}
-	raw, e := os.ReadFile(*binding)
+	raw, e := inputFile(*binding, nil)
 	if e != nil {
 		return e
 	}
@@ -61,23 +61,12 @@ func intake(ctx context.Context, args []string) error {
 	if domain.Strict(raw, &b) != nil || b.AllowComments || !domain.ID(b.ID) || !domain.ID(b.Project) {
 		return domain.ErrDenied
 	}
-	if e = os.MkdirAll(*dir, 0700); e != nil {
-		return e
-	}
-	info, e := os.Lstat(*dir)
-	if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return domain.ErrDenied
-	}
-	db, e := store.SQLite(ctx, filepath.Join(*dir, "state.sqlite"))
+	db, e := openState(ctx, *dir, args[0] != "refresh")
 	if e != nil {
 		return e
 	}
 	defer db.Close()
-	raw, e = os.ReadFile("workflows/mvp.yaml")
-	if e != nil {
-		return e
-	}
-	w, e := workflow.Parse(raw)
+	w, e := workflow.Parse(minka.DeliveryWorkflow())
 	if e != nil {
 		return e
 	}

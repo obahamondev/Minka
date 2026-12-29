@@ -36,13 +36,13 @@ func SQLite(ctx context.Context, path string) (*DB, error) {
 	if e = os.MkdirAll(filepath.Dir(abs), 0700); e != nil {
 		return nil, e
 	}
-	f, e := os.OpenFile(abs, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0600)
+	f, e := os.OpenFile(abs, os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if e != nil {
 		return nil, e
 	}
 	info, e := f.Stat()
 	f.Close()
-	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Nlink != 1 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		return nil, domain.ErrDenied
 	}
 	u := url.URL{Scheme: "file", Path: abs, RawQuery: "_foreign_keys=on&_journal_mode=WAL&_synchronous=FULL&_busy_timeout=5000&_txlock=immediate"}

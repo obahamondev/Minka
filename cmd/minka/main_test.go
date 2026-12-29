@@ -43,7 +43,18 @@ func TestCLIApprovalResumeAndRestore(t *testing.T) {
 	if _, e = os.Stat(filepath.Join(dest, "COMPLETE")); e != nil {
 		t.Fatal(e)
 	}
-	restored, e := store.SQLite(ctx, filepath.Join(dest, "state.sqlite"))
+	if e = run(ctx, []string{"status", "-state", dest, "-id", id}); e == nil {
+		t.Fatal("opened sealed backup as live state")
+	}
+	proof, e := store.VerifyBackup(ctx, dest, "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	copyDir := filepath.Join(t.TempDir(), "live")
+	if e = run(ctx, []string{"restore", "-from", dest, "-digest", proof.ID, "-out", copyDir}); e != nil {
+		t.Fatal(e)
+	}
+	restored, e := store.SQLite(ctx, filepath.Join(copyDir, "state.sqlite"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -52,7 +63,7 @@ func TestCLIApprovalResumeAndRestore(t *testing.T) {
 	if e != nil || after.Records["spec"] != before.Records["spec"] || !domain.Digest(after.Records["implement"].Output) {
 		t.Fatal(e)
 	}
-	if e = run(ctx, []string{"show", "-state", dest, "-id", id, "-node", "implement", "-file", "candidate.json"}); e != nil {
+	if e = run(ctx, []string{"show", "-state", copyDir, "-id", id, "-node", "implement", "-file", "candidate.json"}); e != nil {
 		t.Fatal(e)
 	}
 }

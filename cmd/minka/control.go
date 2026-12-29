@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"github.com/obahamondev/Minka"
 	"github.com/obahamondev/Minka/internal/artifacts"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/engine"
@@ -13,10 +14,12 @@ import (
 	"github.com/obahamondev/Minka/internal/workflow"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
-const help = `minka list|tick|recover [-state DIR]
+const help = `minka version
+minka list|tick|recover [-state DIR]
 minka audit -id RUN [-state DIR]
 minka backup -out NEW_DIR [-state DIR]
 minka verify-backup -from DIR [-digest SHA256]
@@ -43,13 +46,16 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 func control(ctx context.Context, args []string) error {
+	if !slices.Contains([]string{"run", "tick", "recover", "list", "backup", "verify-backup", "restore", "audit", "resume", "status", "trace", "events", "cancel", "inspect", "show", "approve", "reject", "wake"}, args[0]) {
+		return fmt.Errorf("unknown command, see minka help")
+	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	from := f.String("from", "", "source backup directory")
 	digest := f.String("digest", "", "trusted backup receipt ID")
 	dest := f.String("out", "", "new backup directory")
 	dir := f.String("state", ".minka", "private state directory")
-	manifest := f.String("workflow", "workflows/mvp.yaml", "trusted workflow")
-	ticket := f.String("ticket", "testdata/health.json", "ticket file")
+	manifest := f.String("workflow", "", "trusted workflow")
+	ticket := f.String("ticket", "", "ticket file")
 	scenario := f.String("scenario", "green", strings.Join(engine.Scenarios, ", "))
 	id := f.String("id", "", "run digest")
 	auto := f.Bool("auto", false, "approve fixture gates automatically")
@@ -83,14 +89,10 @@ func control(ctx context.Context, args []string) error {
 	if args[0] != "run" && args[0] != "recover" && args[0] != "tick" && args[0] != "list" && args[0] != "backup" && !domain.Digest(*id) {
 		return fmt.Errorf("supply -id with the full run digest")
 	}
-	if e := os.MkdirAll(*dir, 0700); e != nil {
-		return e
+	if args[0] == "run" && !slices.Contains(engine.Scenarios, *scenario) {
+		return domain.ErrInvalid
 	}
-	info, e := os.Lstat(*dir)
-	if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
-		return domain.ErrDenied
-	}
-	db, e := store.SQLite(ctx, filepath.Join(*dir, "state.sqlite"))
+	db, e := openState(ctx, *dir, args[0] == "run")
 	if e != nil {
 		return e
 	}
@@ -140,7 +142,7 @@ func control(ctx context.Context, args []string) error {
 		}
 		return printJSON(report)
 	case "run":
-		b, e := os.ReadFile(*manifest)
+		b, e := inputFile(*manifest, minka.DeliveryWorkflow)
 		if e != nil {
 			return e
 		}
@@ -151,7 +153,7 @@ func control(ctx context.Context, args []string) error {
 		if w.Mode != "fixture" {
 			return domain.ErrDenied
 		}
-		b, e = os.ReadFile(*ticket)
+		b, e = inputFile(*ticket, minka.SampleTicket)
 		if e != nil {
 			return e
 		}
@@ -208,8 +210,7 @@ func control(ctx context.Context, args []string) error {
 		if !ok || *file == "service" || *file == "release.bin" {
 			return domain.ErrInvalid
 		}
-		fmt.Println(string(raw))
-		return nil
+		return displayArtifact(raw)
 	case "approve", "reject":
 		r, e := db.Load(ctx, *id)
 		if e != nil {
@@ -237,5 +238,5 @@ func control(ctx context.Context, args []string) error {
 	return summary(r)
 }
 func summary(r *store.Run) error {
-	return printJSON(map[string]any{"run_id": r.ID, "mode": r.Workflow.Mode, "scenario": r.Profile.Scenario, "state": r.State, "reason": r.Reason, "wait": r.Wait, "usage": r.Usage, "revision": r.Item.Revision, "version": r.Version, "children": r.Children, "records": r.Records})
+	return printJSON(map[string]any{"run_id": r.ID, "next_action": nextAction(r), "deadline_unix": r.Deadline, "retry_at_unix": r.RetryAt, "lease_until_unix": r.LeaseUntil, "active_node": r.Active, "mode": r.Workflow.Mode, "scenario": r.Profile.Scenario, "state": r.State, "reason": r.Reason, "wait": r.Wait, "usage": r.Usage, "revision": r.Item.Revision, "version": r.Version, "children": r.Children, "records": r.Records})
 }
