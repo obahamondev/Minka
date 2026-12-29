@@ -7,6 +7,8 @@ on:
       - 'cmd/minka-portable/**'
       - 'cmd/minka-catalog/**'
       - 'internal/portable/native_darwin.go'
+      - 'internal/portable/revision.go'
+      - 'internal/portable/catalog_archive.go'
       - 'internal/console/tls.go'
       - 'ci/check-console.go'
       - 'ci/package-operator.sh'
@@ -54,6 +56,10 @@ jobs:
           go test -mod=readonly ./cmd/minka -run '^TestNativeConsoleDoesNotEnterWorker$'
           bash ci/package-operator.sh
           go build -mod=readonly -trimpath -o bin/minka-portable ./cmd/minka-portable
-          go build -mod=readonly -trimpath -o bin/minka-catalog ./cmd/minka-catalog
-          go build -mod=readonly -trimpath -o bin/minka-import-pilot ./cmd/minka-import-pilot
+          go build -mod=readonly -buildvcs=true -trimpath -o bin/minka-catalog ./cmd/minka-catalog
+          go build -mod=readonly -buildvcs=true -trimpath -o bin/minka-import-pilot ./cmd/minka-import-pilot
+          bin/minka-catalog contract | jq -e --arg sha "$GITHUB_SHA" '
+            .controller_sha == $sha and .deploy == false and .turn_limit == 2
+            and (.paths | length) == 11 and (.trusted | length) == 7'
+          bin/minka-import-pilot -h | grep -F -- '-catalog-state'
           test -z "$(git status --porcelain --untracked-files=normal)"
