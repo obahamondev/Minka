@@ -160,12 +160,7 @@ func (q *request) revision(p Plan, rev int64, d Draft, approval, state string) e
 	return q.emit(rev, "revision_recorded", "intake", state, digest)
 }
 func (q *request) current(rev int64) (Ticket, Plan, error) {
-	return q.pageTicket(rev, nil)
-}
 
-// Reuse an already verified policy only inside one project page in one
-// transaction. Each revision, run, owner and workflow binding is still checked.
-func (q *request) pageTicket(rev int64, plans map[int64]Plan) (Ticket, Plan, error) {
 	var t Ticket
 	var raw []byte
 	var approval string
@@ -177,6 +172,17 @@ func (q *request) pageTicket(rev int64, plans map[int64]Plan) (Ticket, Plan, err
 	if e != nil {
 		return t, Plan{}, e
 	}
+	if domain.Strict(raw, &t.Draft) != nil {
+		return t, Plan{}, domain.ErrCorrupt
+	}
+	return q.verifyTicket(t, approval, nil)
+}
+
+// Snapshot pages retain the joined revision and reuse a verified plan only
+// inside the same authorized project transaction. Individual views use the
+// same binding and draft checks.
+func (q *request) verifyTicket(t Ticket, approval string, plans map[int64]Plan) (Ticket, Plan, error) {
+	var e error
 	p, known := plans[t.PolicyVersion]
 	if !known {
 		p, e = q.plan(t.PolicyVersion)
@@ -190,7 +196,7 @@ func (q *request) pageTicket(rev int64, plans map[int64]Plan) (Ticket, Plan, err
 	t.Scope.Workspace = q.w
 	t.Scope.Project = q.p
 	t.Scope.Ticket = q.t
-	if domain.Strict(raw, &t.Draft) != nil || !t.Draft.valid() || t.Digest != domain.Key("local.revision.v1", q.w, q.p, q.t, t.Scope.Revision, p.Digest, t.Draft, approval) {
+	if !t.Draft.valid() || t.Digest != domain.Key("local.revision.v1", q.w, q.p, q.t, t.Scope.Revision, p.Digest, t.Draft, approval) {
 		return t, p, domain.ErrCorrupt
 	}
 	t.Issue, e = q.issue(&t, p)

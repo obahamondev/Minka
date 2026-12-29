@@ -76,7 +76,7 @@ func (q *request) readSnapshot(measure bool) (any, error) {
 	if ((measure || after != "") && params.Get("at") != q.cursor(seq)) || (after != "" && !slug.MatchString(after)) {
 		return nil, errCursor
 	}
-	rows, e := q.tx.Query(`SELECT t.id,t.creator,t.version,r.revision,r.draft,a.status,a.run_id,a.updated
+	rows, e := q.tx.Query(`SELECT t.id,t.creator,t.version,r.revision,r.draft,a.status,a.run_id,a.updated,t.created,r.subject,r.approval
  FROM tickets t JOIN revisions r ON r.workspace=t.workspace AND r.project=t.project AND r.ticket=t.id AND r.revision=t.revision
  JOIN admissions a ON a.workspace=t.workspace AND a.project=t.project AND a.ticket=t.id AND a.revision=t.revision
  WHERE t.workspace=? AND t.project=? AND t.id>? ORDER BY t.id LIMIT 101`, q.w, q.p, after)
@@ -90,17 +90,18 @@ func (q *request) readSnapshot(measure bool) (any, error) {
 		out["format"] = "minka.project.metrics.v1"
 	}
 	list := []object{}
+	var staged []stageRow
 	for rows.Next() {
 		if len(list) == 100 {
 			out["next_after"] = list[99]["ticket"]
 			break
 		}
-		var id, uid, state string
-		var rev, pv, updated int64
+		var id, uid, state, subject, approval string
+		var rev, pv, updated, created int64
 		var run sql.NullString
 		var raw []byte
 		var d Draft
-		if e = rows.Scan(&id, &uid, &pv, &rev, &raw, &state, &run, &updated); e != nil {
+		if e = rows.Scan(&id, &uid, &pv, &rev, &raw, &state, &run, &updated, &created, &subject, &approval); e != nil {
 			return nil, e
 		}
 		if domain.Strict(raw, &d) != nil {
@@ -122,6 +123,10 @@ func (q *request) readSnapshot(measure bool) (any, error) {
 			if e := reader.portableRow(row, measure); e != nil {
 				return nil, e
 			}
+		} else if run.Valid && run.String != "" {
+			t := Ticket{Creator: uid, PolicyVersion: pv, Created: created, Digest: subject, Draft: d, State: state, Run: run.String, Updated: updated}
+			t.Scope = guidance.Scope{Workspace: q.w, Project: q.p, Ticket: id, Revision: rev}
+			staged = append(staged, stageRow{ticket: t, approval: approval, row: row})
 		}
 		list = append(list, row)
 	}
@@ -131,7 +136,7 @@ func (q *request) readSnapshot(measure bool) (any, error) {
 	if e = rows.Err(); e != nil {
 		return nil, e
 	}
-	if e = q.projectStages(list, measure); e != nil {
+	if e = q.projectStages(staged, measure); e != nil {
 		return nil, e
 	}
 	out["tickets"] = list

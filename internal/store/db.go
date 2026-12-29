@@ -149,8 +149,11 @@ func decode(row *sql.Row) (*Run, error) {
 	if e := row.Scan(&raw); e != nil {
 		return nil, e
 	}
+	return decodeSnapshot([]byte(raw))
+}
+func decodeSnapshot(raw []byte) (*Run, error) {
 	var r Run
-	if e := json.Unmarshal([]byte(raw), &r); e != nil {
+	if e := json.Unmarshal(raw, &r); e != nil {
 		return nil, domain.ErrCorrupt
 	}
 	if !r.pinned() {

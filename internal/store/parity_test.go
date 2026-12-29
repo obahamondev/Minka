@@ -116,6 +116,12 @@ func parity(t *testing.T, s *DB) {
 	if e != nil || r.Wait == nil || r.Wait.Node != "spec_gate" || r.Active != "" {
 		t.Fatal(e)
 	}
+	cache := &StageCache{}
+	expected := []StageBinding{{ID: a.ID, Item: item, Profile: p, Workflow: w.Hash()}}
+	view, e := s.ProjectStages(ctx, expected, cache)
+	if e != nil || view[a.ID] != r.Stage() || view[a.ID].Node != "spec_gate" {
+		t.Fatal("waiting gate projection", e)
+	}
 	d := Decision{Run: a.ID, Subject: r.Wait.Subject, Actor: "test", Delivery: "parity-grant", Allow: true}
 	for range 2 {
 		if e = s.Decide(ctx, d); e != nil {
@@ -132,6 +138,10 @@ func parity(t *testing.T, s *DB) {
 	r, e = s.Load(ctx, a.ID)
 	if e != nil || r.State != "reconcile" {
 		t.Fatal(e)
+	}
+	updated, e := s.ProjectStages(ctx, expected, cache)
+	if e != nil || updated[a.ID] != r.Stage() || updated[a.ID].Version <= view[a.ID].Version {
+		t.Fatal("stale projection during reconciliation", e)
 	}
 	pending, e := s.Pending(ctx, r.ID)
 	if e != nil {

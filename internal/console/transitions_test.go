@@ -20,6 +20,10 @@ func TestCreatorStageImpactAndRevision(t *testing.T) {
 	builder.grant(w, p, "admin", 0, reviewer)
 	row := func(u client) object { return u.call(200, base+"/snapshot", nil)["tickets"].([]any)[0].(object) }
 	first := row(builder)
+	// The same cached ledger bytes are shared here. Permissions must always
+	// come from a current membership and creator check.
+	outsider := a.person("outsider", false)
+	outsider.call(404, base+"/snapshot", nil)
 	if first["can_preview_transition"] != true || row(reviewer)["can_preview_transition"] != false || first["phase"] != "intake" {
 		t.Fatal("wrong board scope")
 	}

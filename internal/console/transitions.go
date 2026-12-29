@@ -29,75 +29,69 @@ type stageImpact struct {
 }
 
 // Resolve from the pinned ledger, never from a requested board position.
-func runStage(r *store.Run) string {
-	if r.Active != "" {
-		return phaseFor(r.Active)
-	}
-	if r.Wait != nil && r.Wait.Node != "" {
-		return phaseFor(r.Wait.Node)
-	}
-	last := "intake"
-	for _, n := range r.Nodes() {
-		if !n.Active() {
-			continue
-		}
-		last = phaseFor(n.ID)
-		if r.Records[n.ID].State != "succeeded" {
-			return last
-		}
-	}
-	return last
+func runStage(r *store.Run) string { return phaseFor(r.Stage().Node) }
+
+type stageRow struct {
+	ticket   Ticket
+	approval string
+	row      object
 }
 
-// A page shares one private ledger handle. Validate every selected run
-// against its own immutable item and policy before disclosing its state.
-func (q *request) projectStages(rows []object, measure bool) error {
-	var db *store.DB
+// Only immutable display fields are reusable. The current user's rights,
+// ticket, policy and ledger contents are checked again on every page.
+func (q *request) projectStages(rows []stageRow, measure bool) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	if !slug.MatchString(q.p) || !private(filepath.Join(q.c.s.root, "runs-"+q.p, "state.sqlite"), false) {
+		return errMethod
+	}
 	ctx := q.r.Context()
+	db, err := q.c.s.ledger(ctx, q.p)
+	if err != nil {
+		return errMethod
+	}
+	defer db.Close()
 	plans := make(map[int64]Plan)
-	for _, row := range rows {
-		id, _ := row["run_id"].(string)
-		ticket, _ := row["ticket"].(string)
-		if id == "" || observedTicket(ticket) {
-			continue
-		}
-		if db == nil {
-			if !slug.MatchString(q.p) || !private(filepath.Join(q.c.s.root, "runs-"+q.p, "state.sqlite"), false) {
-				return errMethod
-			}
-			var e error
-			db, e = q.c.s.ledger(ctx, q.p)
-			if e != nil {
-				return errMethod
-			}
-			defer db.Close()
-		}
+	inputs := make([]store.StageBinding, 0, len(rows))
+	stages := make(map[string]store.Stage, len(rows))
+	for _, v := range rows {
 		sub := *q
-		sub.t = row["ticket"].(string)
-		t, p, e := sub.pageTicket(row["revision"].(int64), plans)
-		if e != nil {
-			return e
+		sub.t = v.ticket.Scope.Ticket
+		t, p, err := sub.verifyTicket(v.ticket, v.approval, plans)
+		if err != nil {
+			return err
 		}
-		var r *store.Run
+		item, profile := t.item(p), sub.profile(p)
 		if measure {
-			obs, err := db.Observe(ctx, id, t.item(p), sub.profile(p), p.Workflow)
+			// Full usage and accounting still require an uncached,
+			// transactionally consistent ledger observation.
+			obs, err := db.Observe(ctx, t.Run, item, profile, p.Workflow)
 			if err != nil {
 				return err
 			}
-			r = obs.Run
-			row["usage"] = usageView(obs.Budget)
-			row["measurement"] = measureRun(t, p, obs, q.now)
+			stages[t.Run] = obs.Run.Stage()
+			v.row["usage"] = usageView(obs.Budget)
+			v.row["measurement"] = measureRun(t, p, obs, q.now)
 		} else {
-			r, e = db.Load(ctx, id)
+			inputs = append(inputs, store.StageBinding{ID: t.Run, Item: item, Profile: profile, Workflow: p.Workflow})
 		}
-		if e != nil {
-			return e
+	}
+	if !measure {
+		stages, err = db.ProjectStages(ctx, inputs, &q.c.stageCache)
+		if err != nil {
+			return err
 		}
-		if r.ID != id || t.Run != id || r.Version < 1 || r.Profile != sub.profile(p) || r.Workflow.Hash() != p.Workflow || domain.Key(r.Item) != domain.Key(t.item(p)) {
+	}
+	for _, v := range rows {
+		row, t := v.row, v.ticket
+		p := plans[t.PolicyVersion]
+		stage, ok := stages[t.Run]
+		if !ok || stage.Version < 1 {
 			return domain.ErrCorrupt
 		}
-		row["phase"], row["run_version"], row["run_state"], row["policy_digest"] = runStage(r), r.Version, r.State, p.Digest
-		row["can_preview_transition"] = row["read_only"] != true && t.Creator == q.who.User.ID && ranks[q.role] >= ranks["editor"] && p.Config.Tracker == "local" && r.Route == ""
+		row["phase"], row["run_version"], row["run_state"], row["policy_digest"] = phaseFor(stage.Node), stage.Version, stage.State, p.Digest
+		row["can_preview_transition"] = row["read_only"] != true && t.Creator == q.who.User.ID && ranks[q.role] >= ranks["editor"] && p.Config.Tracker == "local" && !stage.Routed
 	}
 	return nil
 }

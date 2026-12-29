@@ -20,6 +20,7 @@ import (
 	"github.com/obahamondev/Minka"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/loginprovider"
+	"github.com/obahamondev/Minka/internal/store"
 	"github.com/obahamondev/Minka/internal/workflow"
 )
 
@@ -42,6 +43,7 @@ type Server struct {
 	s            *Store
 	origin, host string
 	bindings     *TrackerBindings
+	stageCache   store.StageCache
 	providers    Providers
 	graph        workflow.Workflow
 	ui           *frontendBundle
