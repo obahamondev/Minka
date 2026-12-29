@@ -66,6 +66,9 @@ func run(ctx context.Context, args []string) error {
 	if args[0] == "provider-check" {
 		return providerCheck(ctx, args[1:], os.Stdout)
 	}
+	if args[0] == "access-evidence" {
+		return accessEvidence(ctx, args[1:], os.Stdin, os.Stdout)
+	}
 	if args[0] == "access-check" {
 		return accessCheck(args[1:], os.Stdout)
 	}

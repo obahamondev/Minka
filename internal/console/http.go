@@ -21,6 +21,7 @@ import (
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/loginprovider"
 	"github.com/obahamondev/Minka/internal/store"
+	"github.com/obahamondev/Minka/internal/telemetry"
 	"github.com/obahamondev/Minka/internal/workflow"
 )
 
@@ -70,6 +71,7 @@ type request struct {
 	after         func(context.Context) error
 	input         []byte
 	changed       bool
+	auditBinding  string
 }
 type handler func(*request) (any, error)
 
@@ -267,6 +269,7 @@ func (c *Server) route(pattern, requires string, h handler) {
 		}
 		if q.after != nil {
 			if err := q.after(r.Context()); err != nil {
+				q.auditBinding = ""
 				w.Header().Set("X-Minka-Reconciliation", "pending")
 			}
 		}
@@ -283,6 +286,9 @@ func (c *Server) route(pattern, requires string, h handler) {
 			c.wakeProject(q.w, "")
 		} else if r.Method == "POST" && q.p != "" && (q.changed || q.after != nil) {
 			c.wakeProject(q.w, q.p)
+		}
+		if q.auditBinding != "" {
+			telemetry.Bind(r.Context(), q.auditBinding)
 		}
 		respond(w, 200, response)
 	})

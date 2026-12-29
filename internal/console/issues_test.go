@@ -1,11 +1,14 @@
 package console
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/obahamondev/Minka/internal/telemetry"
 )
 
 func TestFirstIssueLostAcknowledgement(t *testing.T) {
@@ -90,6 +93,15 @@ func TestFirstIssueLostAcknowledgement(t *testing.T) {
 	if n, e := a.Reconcile(t.Context(), 32); n != 0 || e != nil || calls != before {
 		t.Fatal("startup performed external work")
 	}
+	// Only observe readback on the restarted controller.
+	const observerCommit = "6d65f05f2991fd050cd649c77326cc3b148be9df"
+	var buf bytes.Buffer
+	o, err := telemetry.Observe(&buf, observerCommit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer o.Close()
+	a.capture = o.Handler(a.Server)
 	sync := object{"revision_digest": ticket["revision_digest"]}
 	editor := a.person("editor", false)
 	u.grant(g.Workspace, g.Project, "editor", 0, editor)
@@ -101,5 +113,16 @@ func TestFirstIssueLostAcknowledgement(t *testing.T) {
 	result = u.call(200, url, nil)
 	if result["tracker_sync"] != "creation_verified" || result["issue_url"] != posted["html_url"] || result["run_state"] != "queued" || writes != 1 || before != calls || result["worker_authorized"] != false {
 		t.Fatal("did not recover once", writes, result["tracker_sync"], result["run_state"])
+	}
+	if o.Close() != nil || a.s.Close() != nil {
+		t.Fatal("seal proof")
+	}
+	sample, e := telemetry.ReadHTTP(&buf, observerCommit, "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	proof, e := CollectAccess(t.Context(), a.root, AccessScope{Workspace: g.Workspace, Project: g.Project, Actor: u.id, Ticket: id, Bindings: reg.path}, sample)
+	if e != nil || proof.LiveVerified || proof.Tracker == nil || proof.Tracker.Action != "verified" || !proof.Tracker.PriorUncertainty || proof.Tracker.Probe || writes != 1 || before != calls {
+		t.Fatal("readback evidence mistaken for a fresh provider call", e, proof.Tracker)
 	}
 }

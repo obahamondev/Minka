@@ -266,7 +266,7 @@ func main() {
 	// Keep a valid cookie across the stopped-state restore. A new local TLS
 	// certificate and a fresh login must be necessary to see the same work.
 	post(api+"/auth/login", obj{"name": "operator", "password": password})
-	request(api+"/session", nil, "", 200)
+	actor := jsonObject(request(api+"/session", nil, "", 200))["user"].(obj)["id"].(string)
 	must(srv.Process.Signal(os.Interrupt))
 	must(srv.Wait())
 	// Exercise the sealed window through the packaged CLI. The existing test
@@ -286,6 +286,13 @@ func main() {
 	for _, s := range []string{password, csrf, scope, base, "__Host-minka", "/api/v1/"} {
 		check(s != "" && !bytes.Contains(window, []byte(s)) && !bytes.Contains(spans, []byte(s)), "raw HTTP data in traces")
 	}
+	// A valid operator build and session must never produce an OAuth
+	// receipt for a local-only workflow.
+	negative := cmd("access-evidence", "-state", "control", "-workspace", w, "-project", p, "-actor", actor, "-login", "google", "-digest", digest(window))
+	negative.Stdin = bytes.NewReader(window)
+	badReceipt, err := negative.Output()
+	refused, ok := err.(*exec.ExitError)
+	check(ok && refused.ExitCode() == 1 && len(badReceipt) == 0 && bytes.Contains(refused.Stderr, []byte("ineligible or incomplete observation")), "local session misrepresented as provider sign-in")
 	checkpoint := func(args ...string) obj {
 		out, err := cmd(append([]string{"snapshot"}, args...)...).Output()
 		must(err)
@@ -325,5 +332,5 @@ func main() {
 	post(api+"/auth/logout", obj{})
 	must(reader.Process.Signal(os.Interrupt))
 	must(reader.Wait())
-	fmt.Println(string(data(obj{"http_sample": summary, "otlp_redaction_checked": true, "snapshot_digest": pin, "restored_session": 401, "restored_same_design_and_run": true, "operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "archive_digest": digest(zipData), "archive_verified": true, "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "retired_session": 401, "revoked_session": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
+	fmt.Println(string(data(obj{"local_as_provider_refused": true, "http_sample": summary, "otlp_redaction_checked": true, "snapshot_digest": pin, "restored_session": 401, "restored_same_design_and_run": true, "operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "archive_digest": digest(zipData), "archive_verified": true, "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "retired_session": 401, "revoked_session": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
 }

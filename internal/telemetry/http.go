@@ -1,6 +1,7 @@
 package telemetry
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -34,6 +35,7 @@ type response struct {
 	Start       int64  `json:"start_ns"`
 	Duration    int64  `json:"elapsed_ns"`
 	Interrupted bool   `json:"interrupted,omitempty"`
+	Observation string `json:"observation,omitempty"`
 }
 
 type seal struct {
@@ -156,6 +158,29 @@ func route(pattern string) string {
 	}
 }
 
+type sampleKey struct{}
+
+// Bind records a one-way, per-response reference to a committed local
+// observation. Never use a request parameter or a provider-supplied value
+// as a reference. The reference is intentionally absent from OTLP output.
+func Bind(ctx context.Context, commitment string) {
+	if r, ok := ctx.Value(sampleKey{}).(*response); ok && domain.Digest(commitment) {
+		r.Observation = domain.Key("http.observation.v1", r.ID, commitment)
+	}
+}
+
+func (w *Window) Observed(commitment string) bool {
+	if !domain.Digest(commitment) {
+		return false
+	}
+	for _, r := range w.rows {
+		if r.Observation != "" && r.Code >= 200 && r.Code < 400 && !r.Interrupted && r.Observation == domain.Key("http.observation.v1", r.ID, commitment) {
+			return true
+		}
+	}
+	return false
+}
+
 func (w *HTTPWindow) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(dst http.ResponseWriter, r *http.Request) {
 		w.mu.Lock()
@@ -175,6 +200,7 @@ func (w *HTTPWindow) Handler(next http.Handler) http.Handler {
 		default:
 			sample.Method = "other"
 		}
+		r = r.WithContext(context.WithValue(r.Context(), sampleKey{}, &sample))
 		dst.Header().Set("X-Minka-Trace", sample.ID)
 		s := &statusWriter{ResponseWriter: dst}
 		returned := false

@@ -74,6 +74,12 @@ func (q *request) emit(rev int64, kind, phase, state, subject string) error {
 	_, e := q.tx.Exec("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?)", q.w, q.p, seq, q.t, rev, kind, phase, state, q.who.User.ID, q.now, subject)
 	if e == nil {
 		q.changed = true
+		// The outer handler transfers this commitment only after the
+		// transaction succeeds. Never accept observations in a request.
+		if (kind == "tracker_checked" && state == "verified") || (kind == "tracker_sync" && state == "synced") ||
+			(kind == "issue_delivery" && state == "verified") || (kind == "tracker_issue_imported" && state == "read_import") {
+			q.auditBinding = q.trackerAnchor(kind, subject, q.now)
+		}
 	}
 	return e
 }

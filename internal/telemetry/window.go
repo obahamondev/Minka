@@ -46,7 +46,7 @@ func validResponse(r response) bool {
 	default:
 		return false
 	}
-	return r.Code >= 200 && r.Code < 600 && r.Duration >= 0
+	return r.Code >= 200 && r.Code < 600 && r.Duration >= 0 && (r.Observation == "" || domain.Digest(r.Observation))
 }
 
 // ReadHTTP verifies the whole window before returning any spans. The body

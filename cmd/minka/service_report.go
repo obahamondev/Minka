@@ -49,6 +49,7 @@ func observeFile(path string) (*os.File, *telemetry.HTTPWindow, error) {
 
 func serviceReport(args []string, in io.Reader, out io.Writer) error {
 	f := flag.NewFlagSet("service-report", flag.ContinueOnError)
+	f.SetOutput(io.Discard)
 	commit := f.String("commit", "", "expected clean server revision")
 	pin := f.String("digest", "", "expected SHA-256 of the sealed window")
 	otlp := f.Bool("otlp", false, "export local OTLP/HTTP JSON lines instead of a summary")
@@ -56,7 +57,7 @@ func serviceReport(args []string, in io.Reader, out io.Writer) error {
 	p95 := f.Int("p95-ms", 0, "maximum p95 API latency, in milliseconds")
 	rate := f.Int("error-bps", -1, "maximum service error rate, in basis points")
 	if e := f.Parse(args); e != nil {
-		return e
+		return domain.ErrInvalid
 	}
 	if f.NArg() != 0 {
 		return domain.ErrInvalid

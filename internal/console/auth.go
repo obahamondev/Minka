@@ -11,6 +11,7 @@ import (
 
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/loginprovider"
+	"github.com/obahamondev/Minka/internal/telemetry"
 )
 
 // Link is a local operator action. The identity must be checked against the
@@ -231,5 +232,6 @@ func (c *Server) callback(w http.ResponseWriter, r *http.Request) {
 		c.callbackDenied(w, r)
 		return
 	}
+	telemetry.Bind(r.Context(), loginAnchor(provider, sess.User.ID, domain.Key(identity), sess.Deadline-maxSeconds))
 	sendSession(w, r, sess, nil)
 }

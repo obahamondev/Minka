@@ -31,6 +31,26 @@ minka provider-check -provider github-issues -repo "$PUBLIC_TEST_REPO" -branch "
 
 Each command contacts only the selected public provider, without a login, cookie, token or saved configuration. Anonymous discovery and repository reads honor the host HTTPS proxy configuration. No provider secret passes through this preflight. The private login client requires a direct, approved TLS path to discovery, keys and token endpoints. Do not infer that this path works from the public check. The OIDC check validates the published issuer, endpoints, signing algorithm, authorization code and OpenID support. It reports S256 advertisement separately. Missing advertisement cannot establish PKCE. The GitHub check reads repository status, the issues endpoint and the named branch at an exact SHA. Use it only for public repositories. A changed head must be reviewed again. The output omits issue data and access rights. `controller_sha` requires a clean VCS-stamped binary. Keep the JSON private. Neither check grants Minka a scoped connection, tests a callback or authorizes an external effect.
 
+## Collect a private access observation
+
+Use a dedicated test installation and one explicitly authorized actor. Record the exact clean build, trusted origin and approved grant. Add `-observe "$PRIVATE/test.jsonl"` to the normal console startup. Keep that new file and its parent private. The [service window instructions](operations.es.md#ventana-de-servicio-y-trazas-locales) explain capture and sealing.
+
+1. Confirm the identity link from an existing account. Sign out. Complete **one** login with the selected provider in the sample. Check session rotation and denial of the old cookie. Use a second subject to test cross-project denial, including exports and SSE.
+2. For a permitted tracker test, select its registered project and verify the read grant. Sync the designated page, review and import only the approved synthetic item. Re-read that page after intake. A live edit, creation or publication requires separate permission. After a permitted edit verify a review proposal and repeat the read to check deduplication. Reconcile an uncertain write by reading its marker. Never replay it on a timeout.
+3. Sign out, check HTTP 401 and stop the server cleanly. Save the window digest in an independent operator record. Leave the same public binding metadata in place. Collection works after withdrawing credential files. Use the same operator binary and the original stopped directory before removing the actor's project role.
+4. Run the command below. Use only `-login` to collect identity evidence independently. For tracker evidence use `-ticket` and `-tracker-bindings` together. The ticket is the local ID. The collector never sends a provider request.
+
+```sh
+minka access-evidence -state "$CONTROL" -digest "$PIN" \
+  -workspace "$WORKSPACE" -project "$PROJECT" -actor "$ACTOR" \
+  -login "$LOGIN" -ticket "$TICKET" -tracker-bindings "$GRANTS" \
+  < "$PRIVATE/test.jsonl" > "$PRIVATE/access.json"
+```
+
+The reader requires exclusive access to the original private control directory. It checks membership and ticket creator, configuration revision, recorded issuer login, event and receipt bindings as applicable. The response reference uses a fresh trace ID. It stays out of the exported OTLP spans. An unrelated window, local password login alone, wrong grant, stale target or missing acknowledgement cannot produce the corresponding observation. A tracker result of `read_import` means intake by reading. `verified` means a stored creation receipt. After a lost acknowledgement the original ticket can predate the window. The verified receipt must belong to the window. `prior_lost_acknowledgement` records an earlier uncertain outcome, never a second publication. A later scoped read requires a matching item on the last successful page after intake. Separate renewal, logout and revocation counts are per actor. They do not prove cookie continuity.
+
+Keep this receipt private. It contains scoped references, categories, times and counts. Compare it independently with the provider audit, issue history and denial checks. A digest detects byte changes relative to a trusted pin. A local collector cannot authenticate its own upstream or certify an external E2E run. `live_verified` therefore remains false even after a successful collection. `TestPrivateAccessObservationBoundToActorTicketAndWindow` covers the local correlation with synthetic upstream responses.
+
 ## Check the installed metadata
 
 For a first install, choose the exact public HTTPS origin used by your installation. The local default is `https://127.0.0.1:8443`. Register only a callback accepted by the chosen provider for the intended deployment.

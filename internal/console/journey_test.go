@@ -44,9 +44,18 @@ func (m *mockProvider) Finish(_ context.Context, p, code, n, v string) (loginpro
 
 type installation struct {
 	*Server
-	t    *testing.T
-	root string
-	mock *mockProvider
+	t       *testing.T
+	root    string
+	mock    *mockProvider
+	capture http.Handler
+}
+
+func (a *installation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if a.capture != nil {
+		a.capture.ServeHTTP(w, r)
+		return
+	}
+	a.Server.ServeHTTP(w, r)
 }
 
 func setup(t *testing.T) *installation {

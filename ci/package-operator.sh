@@ -168,7 +168,7 @@ node -e '
      v.retired_session !== 401 || v.revoked_session !== 401 ||
      v.restored_session !== 401 || v.restored_same_design_and_run !== true ||
      v.http_sample?.commit !== v.operator_commit || v.http_sample?.state !== "within_sample_limits" ||
-     v.otlp_redaction_checked !== true ||
+     v.otlp_redaction_checked !== true || v.local_as_provider_refused !== true ||
      v.worker_authorized !== false || v.logged_out_export !== 401 || v.sse !== "resumed") process.exit(1)
 ' "$out/evidence/console.json" "$head"
 if [[ "$host" == darwin-* ]]; then
