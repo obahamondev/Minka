@@ -2,6 +2,21 @@
 
 Run the controller on a dedicated, pre-authorized Linux worker. Keep the controller state, the operator supervisor, the disposable model checkout and the independent test filesystem separate. The bundled offline Bubblewrap launcher has no connection to a model. The installation must supply an independent authority, isolated launcher and authorized Codex transport for the Linux supervisor. Minka talks to its private local socket and never reads the user's model login, browser state or provider keys.
 
+## Read-only inventory before installation
+
+Build `go build -buildvcs=true -trimpath -o ./bin/minka-supervisor ./cmd/minka-supervisor` in a clean checkout, placing the binary outside the source tree or in ignored `bin/`. Run as the service UID. These inventory commands never run Bubblewrap, create namespaces or cgroups, start a worker, open the ledger, contact the authority or call a model.
+
+```sh
+./bin/minka-supervisor -inspect
+./bin/minka-supervisor -inspect -worker "$PROFILE" -operator "$OPERATOR"
+```
+
+The first form must fail closed with `operator_not_configured`. The second reads only the existing operator profiles and installation evidence, including the launcher digest and read-only filesystem checks used by installation. Exit 1 indicates a blocker. Exit 0 means the static checks found none. Both forms report `ready_for_admission=false`. Namespace handles and process seccomp describe the observer. They cannot prove that a new sandbox works or that the child is filtered. Preserve the controller SHA and clean-tree bit. Use the live checks below only on an authorized host.
+
+**Dedicated worker proposal.** Reuse an idle, isolated Linux machine only after its owner verifies zero incremental charges. For one concurrent check, reserve a CPU quota of one core, 1 GiB of RAM, no swap and at most 128 processes, plus separate capacity for the supervisor and OS. Start with two vCPUs and 4 GiB on an existing machine and measure peak usage before increasing concurrency. Require a delegated cgroup v2 subtree with CPU, memory, PID and kill controls, working network and user namespaces, immutable launcher and separate checker mounts, protected operator socket and independent grant service. Use a trusted model transport with scoped connectivity. Tools and the checker stay offline. Enforce timeouts, seccomp and kill the entire process tree before sealing.
+
+The approved incremental infrastructure spend is USD 0. A new host would cost billed hours × approved regional hourly rate plus storage, traffic and any model charges. No quote or paid resource is authorized. A standard hosted CI runner may prove a negative admission check. It has no operator profile, model entitlement or customer data and cannot fulfill a ticket. If delegation, grants or egress policy cannot be verified, stop there.
+
 ## Readiness
 
 ```sh

@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -18,12 +19,23 @@ import (
 
 func run(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("minka-supervisor", flag.ContinueOnError)
+	inspect := f.Bool("inspect", false, "read-only Linux inventory, optionally with both profiles")
 	profile := f.String("worker", "", "private worker profile")
 	settings := f.String("operator", "", "private operator settings")
 	if e := f.Parse(args); e != nil {
 		return e
 	}
-	if f.NArg() != 0 || *profile == "" || *settings == "" {
+	if *inspect && f.NArg() == 0 && (*profile == "") == (*settings == "") {
+		report := supervisor.InspectHost(*profile, *settings)
+		if err := json.NewEncoder(os.Stdout).Encode(report); err != nil {
+			return err
+		}
+		if len(report.Blockers) != 0 {
+			return workspace.ErrIsolation
+		}
+		return nil
+	}
+	if *inspect || f.NArg() != 0 || *profile == "" || *settings == "" {
 		f.Usage()
 		return errors.New("missing configuration")
 	}

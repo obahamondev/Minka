@@ -49,6 +49,19 @@ jobs:
           go build -mod=readonly -trimpath ./...
           git diff --exit-code -- go.mod go.sum
           echo "sha=$REQUESTED_SHA" >> "$GITHUB_OUTPUT"
+      - name: Observe Linux host capabilities without worker authority
+        if: github.repository == 'obahamondev/Minka' && github.ref == 'refs/heads/codex/readiness-review'
+        run: |
+          set -euo pipefail
+          GOPROXY=off go build -mod=readonly -trimpath -buildvcs=true -o "$RUNNER_TEMP/inspect-host" ./cmd/minka-supervisor
+          rc=0
+          "$RUNNER_TEMP/inspect-host" -inspect > "$RUNNER_TEMP/host.json" || rc=$?
+          test "$rc" = 1
+          jq -e --arg sha "$GITHUB_SHA" '
+            select(.controller_sha == $sha and .modified == false and
+              .ready_for_admission == false and .active_probe_performed == false and
+              (.blockers | index("operator_not_configured") != null))
+          ' "$RUNNER_TEMP/host.json"
       - name: Check SQLite and PostgreSQL contracts over verified TLS
         if: inputs.project_checks
         run: bash ci/check-postgres.sh
