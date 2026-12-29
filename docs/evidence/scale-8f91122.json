@@ -1,0 +1,115 @@
+{
+  "commit": "8f91122e5dbb771c95b86a594eded67317dc4de4",
+  "job": "https://github.com/obahamondev/Minka/actions/runs/52573680607/job/162672091202",
+  "scale_acceptance": {
+    "profile": "synthetic-local-intake",
+    "tickets": 1000,
+    "events": 20000,
+    "added": 20,
+    "pagination": {
+      "page_size": 32,
+      "last_page": 32,
+      "last_count": 8,
+      "keyboard": true,
+      "filter_reset": true
+    },
+    "model_turns": 0,
+    "external": 0,
+    "errors": 0,
+    "browser": "158.0.8127.88",
+    "viewport": "1440x950",
+    "display": "2d-reduced-motion",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "cores": 4,
+    "host": "linux-x64",
+    "limit_ms": {
+      "overview": 2000,
+      "inspector": 1500,
+      "event": 2000
+    },
+    "metrics": {
+      "overview": {
+        "p50_ms": 397.6,
+        "p95_ms": 430.7,
+        "max_ms": 455.5,
+        "samples_ms": [
+          455.5,
+          397,
+          397,
+          397.2,
+          397.6,
+          399.7,
+          397.7,
+          397.2,
+          397.1,
+          398.3,
+          414,
+          430.7,
+          397.5,
+          399,
+          397.3,
+          397.6,
+          402.5,
+          397.2,
+          413.5,
+          397.5
+        ]
+      },
+      "inspector": {
+        "p50_ms": 98.4,
+        "p95_ms": 98.6,
+        "max_ms": 115,
+        "samples_ms": [
+          97.8,
+          98.1,
+          98.3,
+          98.4,
+          98.4,
+          98.2,
+          98.5,
+          98.4,
+          115,
+          98.6,
+          98.4,
+          98.3,
+          98.5,
+          98.6,
+          98.4,
+          98.4,
+          98.6,
+          98.6,
+          98.5,
+          98.6
+        ]
+      },
+      "event": {
+        "p50_ms": 366.6,
+        "p95_ms": 379.7,
+        "max_ms": 390.1,
+        "samples_ms": [
+          367.2,
+          366.6,
+          365.5,
+          369.4,
+          366.9,
+          365.7,
+          366,
+          367.9,
+          362.2,
+          358,
+          390.1,
+          367.1,
+          379.7,
+          365.2,
+          365.3,
+          365.1,
+          366.6,
+          379,
+          364.6,
+          366.7
+        ]
+      }
+    },
+    "pass": true
+  }
+}

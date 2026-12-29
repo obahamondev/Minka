@@ -40,6 +40,24 @@ The script generates a disposable local owner and other actor, validates the gen
 
 ## Performance at 1,000 tickets
 
+### Review measurements · 29 December 2026
+
+One signed-in browser on loopback TLS, 1,000 synthetic tickets and 20,000 events. Each of twenty iterations reloads Overview, opens a ticket, then confirms one additional local ticket using a separate API client. The browser measures navigation to rendered count, click to inspector title and POST to rendered count via the existing SSE connection. Each observation includes two animation frames. P95 uses the nineteenth sorted sample. A reconnect during the update, an external request or a browser error fails the test.
+
+| Revision and raw samples | CPU family reported by runner | Overview p95 | Inspector p95 | POST to render p95 |
+| --- | --- | ---: | ---: | ---: |
+| [129ffa1](evidence/scale-129ffa1.json) · reference | EPYC 7763 | 744.2 ms | 98.6 ms | 832.4 ms |
+| [f59686c](evidence/scale-f59686c.json) · walkthrough added | Xeon 8370C | 697.2 ms | 98.7 ms | 783.3 ms |
+| [8f91122](evidence/scale-8f91122.json) · scoped projection and event handling | EPYC 7763 | 430.7 ms | 98.6 ms | 379.7 ms |
+
+The two EPYC runs observed 313.5 ms less time to Overview (42.1%) and 452.7 ms less from confirmation to paint (54.4%). Inspector p95 was unchanged. All used four exposed vCPUs, Linux x64, Chrome 158.0.8127.88, 1440 × 950 and the 2D reduced-motion view. Hosts were allocated separately. Variation between hosts, including the earlier result below, precludes attributing the entire change to a single patch. This measures a warm, single-user workflow. Concurrent operators, first-ever cold reads, GPU rendering, model latency and remote storage require separate measurements.
+
+[Scoped page reads](../internal/store/stages.go) verify the current ledger bytes and workflow binding before reusing a bounded stage projection. Membership, billing and decisions are always read afresh. [Event cursor checks](../frontend/app/eventCursor.ts) let a burst schedule one snapshot while preserving events that arrive during the read. A stale snapshot cannot unlock a write.
+
+To check methodology, compare `frontend/scripts/scale.mjs` and `internal/console/scale_test.go` across the three revisions. Both files are unchanged. Each JSON record links to its exact job and includes all sixty samples. No model turns, third-party requests or deployments were used.
+
+### Earlier run · 9322b6f
+
 The [hosted Chrome job](https://github.com/obahamondev/Minka/actions/runs/52513329492/job/162464262199) at [`9322b6f`](https://github.com/obahamondev/Minka/commit/9322b6fbdbe49e98fdf4ce56c64d45f26e790688) passed 31 browser checks and a separate local load test. The [recorded samples](evidence/scale-9322b6f.json) cover a single user, one synthetic project, 1,000 queued tickets and 20,000 ledger events before 20 additional confirmations. The hosted Linux x64 runner exposed four CPUs on an Intel Xeon 6975P-C. Chrome 158.0.8127.88 used a 1440 × 950 viewport, reduced motion and the 2D interface.
 
 | Measured interval | Median | p95 | Required p95 |
