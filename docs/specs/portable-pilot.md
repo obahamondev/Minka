@@ -38,6 +38,20 @@ During portable admission, only one `account/updated` with `authMode=chatgpt` an
 
 Only share stages, fixed reason labels and boolean results. Do not send raw RPC output, account data, private profile paths or credentials.
 
+## Inspector data without the web console
+
+`catalog`, `preflight` and `receipt` accept `-summary en` or `-summary es` to return the redacted `minka.portable.observation.v1` view instead of the usual output. The selected command still performs its normal checks. Use `catalog` without this option to list model IDs. Never rerun a model turn to refresh a view.
+
+After preparing a ticket, use this local query at any point, including before SPEC and during review.
+
+```sh
+./bin/minka-portable status -state "$STATE" -request "$REQUEST" -summary es
+```
+
+The query validates the pinned journal. It performs no network I/O and cannot start, approve or recover a turn. A pending claim yields `reconcile`. The prior confirmed token count remains visible if Development is unresolved. A local journal can report recorded turns and the decision deadline. It cannot grant CI success. Only `receipt -summary en` with the exact SHA, run, attempt and request can produce a verified GitHub view. Deployment remains outside this pilot.
+
+Consumers should branch on stable IDs and states. `not_checked` and `not_observed` indicate absent evidence. `unknown` requires reconciliation. `recorded` describes local operator evidence. `verified` applies only to the named check. Unmeasured token and USD values remain null. The projection is never an authorization input. These CLI views do not enable the web application.
+
 ## Pilot boundaries
 
 - One synthetic `PILOT-42` revision, two independent ephemeral App Server sessions, one turn each. The trusted CLI transports model requests. The checkout contains no repository, login, controller, host tools or test source. Both model responses are structured data with no attached execution environment. There is no terminal access for the model.

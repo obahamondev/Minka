@@ -19,7 +19,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "minka-portable catalog|preflight|prepare|spec|approve|implement|inspect|receipt")
+		fmt.Fprintln(os.Stderr, "minka-portable catalog|preflight|prepare|spec|approve|implement|inspect|status|receipt")
 		os.Exit(2)
 	}
 	if e := run(ctx, os.Args[1], os.Args[2:]); e != nil {
@@ -37,7 +37,7 @@ func run(ctx context.Context, command string, args []string) error {
 	f := flag.NewFlagSet(command, flag.ContinueOnError)
 	f.SetOutput(os.Stderr)
 	var n portable.Native
-	var state, pin, model, base, subject, manifest, decision, sha string
+	var summary, state, pin, model, base, subject, manifest, decision, sha string
 	var runID int64
 	var attempt int
 	switch command {
@@ -45,9 +45,12 @@ func run(ctx context.Context, command string, args []string) error {
 		f.StringVar(&n.CLI, "codex", portable.DefaultCLI, "absolute path to the approved official Codex CLI")
 		f.StringVar(&n.Pin, "codex-sha256", "", "required sha256: digest for a non-default executable")
 		f.StringVar(&n.Profile, "profile", "", "optional canonical approved CODEX_HOME interpreted only by Codex")
-	case "approve", "inspect", "receipt":
+	case "approve", "inspect", "status", "receipt":
 	default:
 		return domain.ErrInvalid
+	}
+	if command == "catalog" || command == "preflight" || command == "status" || command == "receipt" {
+		f.StringVar(&summary, "summary", "", "redacted read-only view in en or es")
 	}
 	if command == "preflight" || command == "prepare" {
 		f.StringVar(&model, "model", "", "approved OpenAI model with low reasoning effort")
@@ -71,7 +74,7 @@ func run(ctx context.Context, command string, args []string) error {
 		f.Int64Var(&runID, "run", 0, "GitHub Actions run ID")
 		f.IntVar(&attempt, "attempt", 1, "GitHub Actions run attempt")
 	}
-	if f.Parse(args) != nil || f.NArg() != 0 {
+	if f.Parse(args) != nil || f.NArg() != 0 || (summary != "" && summary != "es" && summary != "en") {
 		return domain.ErrInvalid
 	}
 	if command == "preflight" || command == "catalog" {
@@ -82,7 +85,11 @@ func run(ctx context.Context, command string, args []string) error {
 		} else {
 			report, e = portable.Probe(ctx, n, model)
 		}
-		if err := emit(report); err != nil {
+		var output any = report
+		if summary != "" {
+			output = report.DiagnosticView(summary)
+		}
+		if err := emit(output); err != nil {
 			return err
 		}
 		return e
@@ -127,7 +134,23 @@ func run(ctx context.Context, command string, args []string) error {
 			return e
 		}
 		return emit(cp)
+	case "status":
+		if summary == "" {
+			summary = "en"
+		}
+		view, e := x.Status(pin, summary)
+		if e != nil {
+			return e
+		}
+		return emit(view)
 	case "receipt":
+		if summary != "" {
+			view, e := x.ReceiptView(ctx, pin, sha, runID, attempt, summary)
+			if e != nil {
+				return e
+			}
+			return emit(view)
+		}
 		proof, e := x.Receipt(ctx, pin, sha, runID, attempt)
 		if e != nil {
 			return e
