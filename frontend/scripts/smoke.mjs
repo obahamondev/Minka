@@ -1,50 +1,196 @@
 // This is an actual browser-to-packaged-Go integration test. No API mocks,
 // no external providers, no model calls and no deployment. A temporary local
 // owner and second actor are provisioned only for this isolated test.
-import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, mkdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { createHash, randomBytes, X509Certificate } from 'node:crypto';
-import { request } from 'node:https';
-import { chromium, expect } from '@playwright/test';
-const bin=resolve(process.env.MINKA_BINARY||'../bin/minka');
-const root=await mkdtemp(join(tmpdir(),'minka-ui-test-'));
-const out=resolve(process.env.MINKA_UI_EVIDENCE||'test-results');await mkdir(out,{recursive:true});
-const privateState=join(root,'control');
-const pw=()=>randomBytes(25).toString('hex');const owner=pw(),other=pw();
-function provision(action,name,password){const r=spawnSync(bin,['user',action,'-state',privateState,'-name',name,'-password-stdin'],{input:password+'\n',cwd:root,encoding:'utf8',env:{PATH:process.env.PATH,HOME:root,LANG:'C'}});if(r.status!==0)throw Error('Local user provisioning failed: '+r.status)}
-let proc,browser;
-const messages=[];let origin;
-const result={browser:'Chromium',provider_turns:0,deployments:0,checks:[]};
-try{
- provision('init','operator',owner);provision('add','observer',other);
- proc=spawn(bin,['serve','-listen','127.0.0.1:0','-state',privateState],{cwd:root,env:{PATH:process.env.PATH,HOME:root,LANG:'C'},stdio:['ignore','pipe','pipe']});
- origin=await new Promise((ok,no)=>{const t=setTimeout(()=>no(Error('Go listen timeout')),15000);proc.stdout.on('data',s=>{const m=s.toString().match(/https:\/\/127\.0\.0\.1:\d+/);if(m){clearTimeout(t);ok(m[0])}});proc.once('exit',code=>{clearTimeout(t);no(Error('Go process exited '+code))})});
- // Pin exactly this generated test leaf, never disable certificate checking.
- const cert=await readFile(join(privateState,'loopback.crt'));const x509=new X509Certificate(cert);const spki=createHash('sha256').update(x509.publicKey.export({type:'spki',format:'der'})).digest('base64');
- await new Promise((ok,no)=>{const r=request(origin+'/readyz',{ca:cert,rejectUnauthorized:true},resp=>{if(resp.statusCode!==200)no(Error('Readiness HTTP '+resp.statusCode));else{resp.resume();resp.on('end',ok)}});r.on('error',no);r.end()});result.checks.push('TLS verified with exact loopback leaf');
- browser=await chromium.launch({headless:true,chromiumSandbox:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{}),args:['--ignore-certificate-errors-spki-list='+spki]});
- const context=await browser.newContext({viewport:{width:1440,height:950}});const page=await context.newPage();
- page.on('pageerror',e=>messages.push('page: '+e.message));page.on('console',e=>{if(/refused to|Content Security Policy/i.test(e.text()))messages.push('csp: '+e.text())});
- await page.goto(origin,{waitUntil:'domcontentloaded'});await expect(page.getByRole('heading',{name:'Welcome back'})).toBeVisible();
- await page.getByLabel('Username').fill('operator');await page.getByLabel('Password').fill(owner);await page.getByRole('button',{name:'Sign in',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Settings',exact:true})).toBeVisible();result.checks.push('Packaged SPA login against Go session API');
- await page.getByLabel('Workspace name').fill('Minka UI test');await page.getByRole('button',{name:'Create',exact:true}).first().click();await expect(page.getByLabel('Project name')).toBeVisible();
- await page.getByLabel('Project name').fill('Readiness pilot');await page.getByRole('button',{name:'Create',exact:true}).last().click();await expect(page.getByLabel('Repository owner/name')).toBeVisible();
- await page.getByLabel('Repository owner/name').fill('example/readiness');await page.getByLabel('Exact base SHA').fill('0123456789012345678901234567890123456789');
- await expect(page.getByRole('button',{name:'Pin policy',exact:true})).toBeEnabled({timeout:10000});await page.getByRole('button',{name:'Pin policy',exact:true}).click();await expect(page.getByText('Policy pinned; this does not authorize a worker.')).toBeVisible();result.checks.push('Workspace/project created, local policy pinned via UI');
- await page.getByRole('button',{name:'Board',exact:true}).click();await expect(page.getByRole('button',{name:'New ticket',exact:true})).toBeEnabled({timeout:10000});await page.getByRole('button',{name:'New ticket',exact:true}).click();
- await page.getByLabel('Title',{exact:true}).fill('Verify health endpoint');await page.getByLabel('Context',{exact:true}).fill('Synthetic local integration test only');await page.getByLabel('Requirements (one per line)').fill('Expose GET /healthz');await page.getByLabel('Acceptance criteria (one per line)').fill('GET /healthz returns JSON status ok');await page.getByRole('button',{name:'Preview',exact:true}).click();await expect(page.getByRole('heading',{name:'Review ticket preview'})).toBeVisible();await page.getByRole('button',{name:'Confirm ticket',exact:true}).click();await expect(page.getByText('Ticket confirmed. Execution remains subject to operator authorization.')).toBeVisible();await expect(page.locator('.inspector h2')).toHaveText('Verify health endpoint');result.checks.push('Explicit ticket preview/confirmation returns persisted inspector');
- await expect(page.locator('.kanban-ticket')).toHaveCount(1);await expect(page.locator('.inspector')).toContainText('worker_not_authorized');
- await page.screenshot({path:join(out,'minka-board.png'),fullPage:true});
- await page.getByRole('button',{name:'Overview',exact:true}).click();await expect(page.getByRole('heading',{name:'From intent to evidence'})).toBeVisible();await page.getByRole('button',{name:'Close inspector'}).click();await page.screenshot({path:join(out,'minka-overview.png'),fullPage:true});
- // Snapshot for real scope IDs, not injected state. A fresh independent actor
- // receives no project data; authenticated actor's missing scope is denied.
- const scoped=await page.evaluate(async()=>{const r=await fetch('/api/v1/onboarding');const j=await r.json();return `/api/v1/workspaces/${j.workspace}/projects/${j.project}`});
- const observed=await page.evaluate(async p=>{const r=await fetch(p+'/snapshot');const s=await r.json();return {count:s.tickets.length,cursor:s.cursor,worker:s.worker_authorized,phase:s.tickets[0].phase,admission:s.tickets[0].admission}},scoped);if(observed.count!==1||observed.worker!==false||observed.phase!=='intake')throw Error('Unexpected actual worker state');
- await page.reload({waitUntil:'domcontentloaded'});await expect(page.getByText('Verify health endpoint',{exact:true})).toBeVisible({timeout:15000});await expect(page.locator('.top-controls')).toContainText('live',{timeout:15000});result.checks.push('Reload reconciles actual snapshot and live SSE connection without duplicate tickets');
- await page.getByRole('button',{name:'ES',exact:true}).click();await expect(page.getByRole('heading',{name:'Resumen',exact:true})).toBeVisible();await page.getByRole('button',{name:'Cambiar tema'}).click();await expect(page.locator('html')).toHaveAttribute('data-theme','light');await page.screenshot({path:join(out,'minka-overview-es.png'),fullPage:true});result.checks.push('Spanish and light mode');
- const c2=await browser.newContext();const p2=await c2.newPage();await p2.goto(origin,{waitUntil:'domcontentloaded'});await p2.getByLabel('Username').fill('observer');await p2.getByLabel('Password').fill(other);await p2.getByRole('button',{name:'Sign in',exact:true}).click();await expect(p2.getByRole('heading',{name:'Settings',exact:true})).toBeVisible();const denied=await p2.evaluate(async p=>({snapshot:(await fetch(p+'/snapshot')).status,events:(await fetch(p+'/events?once=1')).status}),scoped);if(![403,404].includes(denied.snapshot)||![403,404].includes(denied.events))throw Error('Cross-project scope not denied');result.checks.push('Second authenticated actor denied project read and SSE');
- await c2.close();await context.close();if(messages.length)throw Error('Browser errors: '+messages.map(m=>m.replace(/data:[^'\"]+/g,'[inline resource]').slice(0,300)).join('; '));result.checks.push('No CSP or uncaught runtime errors');result.actual=observed;result.denied=denied;console.log(JSON.stringify(result));
-}finally{await browser?.close();if(proc){proc.kill('SIGTERM');await new Promise(ok=>{if(proc.exitCode!==null)ok();else{proc.once('exit',ok);setTimeout(ok,3000)}})}await rm(root,{recursive:true,force:true})}
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdtemp, readFile, mkdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createHash, randomBytes, X509Certificate } from 'node:crypto'
+import { request } from 'node:https'
+import { chromium, expect } from '@playwright/test'
+const bin = resolve(process.env.MINKA_BINARY || '../bin/minka')
+const root = await mkdtemp(join(tmpdir(), 'minka-ui-test-'))
+const out = resolve(process.env.MINKA_UI_EVIDENCE || 'test-results')
+await mkdir(out, { recursive: true })
+const privateState = join(root, 'control')
+const pw = () => randomBytes(25).toString('hex')
+const owner = pw(),
+  other = pw()
+function provision(action, name, password) {
+  const r = spawnSync(bin, ['user', action, '-state', privateState, '-name', name, '-password-stdin'], {
+    input: password + '\n',
+    cwd: root,
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: root, LANG: 'C' },
+  })
+  if (r.status !== 0) throw Error('Local user provisioning failed: ' + r.status)
+}
+let proc, browser
+const messages = []
+let origin
+const result = { browser: 'Chromium', provider_turns: 0, deployments: 0, checks: [] }
+try {
+  provision('init', 'operator', owner)
+  provision('add', 'observer', other)
+  proc = spawn(bin, ['serve', '-listen', '127.0.0.1:0', '-state', privateState], {
+    cwd: root,
+    env: { PATH: process.env.PATH, HOME: root, LANG: 'C' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  origin = await new Promise((ok, no) => {
+    const t = setTimeout(() => no(Error('Go listen timeout')), 15000)
+    proc.stdout.on('data', (s) => {
+      const m = s.toString().match(/https:\/\/127\.0\.0\.1:\d+/)
+      if (m) {
+        clearTimeout(t)
+        ok(m[0])
+      }
+    })
+    proc.once('exit', (code) => {
+      clearTimeout(t)
+      no(Error('Go process exited ' + code))
+    })
+  })
+  // Pin exactly this generated test leaf, never disable certificate checking.
+  const cert = await readFile(join(privateState, 'loopback.crt'))
+  const x509 = new X509Certificate(cert)
+  const spki = createHash('sha256')
+    .update(x509.publicKey.export({ type: 'spki', format: 'der' }))
+    .digest('base64')
+  await new Promise((ok, no) => {
+    const r = request(origin + '/readyz', { ca: cert, rejectUnauthorized: true }, (resp) => {
+      if (resp.statusCode !== 200) no(Error('Readiness HTTP ' + resp.statusCode))
+      else {
+        resp.resume()
+        resp.on('end', ok)
+      }
+    })
+    r.on('error', no)
+    r.end()
+  })
+  result.checks.push('TLS verified with exact loopback leaf')
+  browser = await chromium.launch({
+    headless: true,
+    chromiumSandbox: true,
+    ...(process.env.CHROMIUM_BIN ? { executablePath: process.env.CHROMIUM_BIN } : {}),
+    args: ['--ignore-certificate-errors-spki-list=' + spki],
+  })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 950 } })
+  const page = await context.newPage()
+  page.on('pageerror', (e) => messages.push('page: ' + e.message))
+  page.on('console', (e) => {
+    if (/refused to|Content Security Policy/i.test(e.text())) messages.push('csp: ' + e.text())
+  })
+  await page.goto(origin, { waitUntil: 'domcontentloaded' })
+  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  await page.getByLabel('Username').fill('operator')
+  await page.getByLabel('Password').fill(owner)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+  result.checks.push('Packaged SPA login against Go session API')
+  await page.getByLabel('Workspace name').fill('Minka UI test')
+  await page.getByRole('button', { name: 'Create', exact: true }).first().click()
+  await expect(page.getByLabel('Project name')).toBeVisible()
+  await page.getByLabel('Project name').fill('Readiness pilot')
+  await page.getByRole('button', { name: 'Create', exact: true }).last().click()
+  await expect(page.getByLabel('Repository owner/name')).toBeVisible()
+  await page.getByLabel('Repository owner/name').fill('example/readiness')
+  await page.getByLabel('Exact base SHA').fill('0123456789012345678901234567890123456789')
+  await expect(page.getByRole('button', { name: 'Pin policy', exact: true })).toBeEnabled({ timeout: 10000 })
+  await page.getByRole('button', { name: 'Pin policy', exact: true }).click()
+  await expect(page.getByText('Policy pinned; this does not authorize a worker.')).toBeVisible()
+  result.checks.push('Workspace/project created, local policy pinned via UI')
+  await page.getByRole('button', { name: 'Board', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'New ticket', exact: true })).toBeEnabled({ timeout: 10000 })
+  await page.getByRole('button', { name: 'New ticket', exact: true }).click()
+  await page.getByLabel('Title', { exact: true }).fill('Verify health endpoint')
+  await page.getByLabel('Context', { exact: true }).fill('Synthetic local integration test only')
+  await page.getByLabel('Requirements (one per line)').fill('Expose GET /healthz')
+  await page.getByLabel('Acceptance criteria (one per line)').fill('GET /healthz returns JSON status ok')
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Review ticket preview' })).toBeVisible()
+  await page.getByRole('button', { name: 'Confirm ticket', exact: true }).click()
+  await expect(
+    page.getByText('Ticket confirmed. Execution remains subject to operator authorization.'),
+  ).toBeVisible()
+  await expect(page.locator('.inspector h2')).toHaveText('Verify health endpoint')
+  result.checks.push('Explicit ticket preview/confirmation returns persisted inspector')
+  await expect(page.locator('.kanban-ticket')).toHaveCount(1)
+  await expect(page.locator('.inspector')).toContainText('worker_not_authorized')
+  await page.screenshot({ path: join(out, 'minka-board.png'), fullPage: true })
+  await page.getByRole('button', { name: 'Overview', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'From intent to evidence' })).toBeVisible()
+  await page.getByRole('button', { name: 'Close inspector' }).click()
+  await page.screenshot({ path: join(out, 'minka-overview.png'), fullPage: true })
+  // Snapshot for real scope IDs, not injected state. A fresh independent actor
+  // receives no project data; authenticated actor's missing scope is denied.
+  const scoped = await page.evaluate(async () => {
+    const r = await fetch('/api/v1/onboarding')
+    const j = await r.json()
+    return `/api/v1/workspaces/${j.workspace}/projects/${j.project}`
+  })
+  const observed = await page.evaluate(async (p) => {
+    const r = await fetch(p + '/snapshot')
+    const s = await r.json()
+    return {
+      count: s.tickets.length,
+      cursor: s.cursor,
+      worker: s.worker_authorized,
+      phase: s.tickets[0].phase,
+      admission: s.tickets[0].admission,
+    }
+  }, scoped)
+  if (observed.count !== 1 || observed.worker !== false || observed.phase !== 'intake')
+    throw Error('Unexpected actual worker state')
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(page.getByText('Verify health endpoint', { exact: true })).toBeVisible({ timeout: 15000 })
+  await expect(page.locator('.top-controls')).toContainText('live', { timeout: 15000 })
+  result.checks.push('Reload reconciles actual snapshot and live SSE connection without duplicate tickets')
+  await page.getByRole('button', { name: 'ES', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Resumen', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Cambiar tema' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await page.screenshot({ path: join(out, 'minka-overview-es.png'), fullPage: true })
+  result.checks.push('Spanish and light mode')
+  const c2 = await browser.newContext()
+  const p2 = await c2.newPage()
+  await p2.goto(origin, { waitUntil: 'domcontentloaded' })
+  await p2.getByLabel('Username').fill('observer')
+  await p2.getByLabel('Password').fill(other)
+  await p2.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(p2.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+  const denied = await p2.evaluate(
+    async (p) => ({
+      snapshot: (await fetch(p + '/snapshot')).status,
+      events: (await fetch(p + '/events?once=1')).status,
+    }),
+    scoped,
+  )
+  if (![403, 404].includes(denied.snapshot) || ![403, 404].includes(denied.events))
+    throw Error('Cross-project scope not denied')
+  result.checks.push('Second authenticated actor denied project read and SSE')
+  await c2.close()
+  await context.close()
+  if (messages.length)
+    throw Error(
+      'Browser errors: ' +
+        messages.map((m) => m.replace(/data:[^'\"]+/g, '[inline resource]').slice(0, 300)).join('; '),
+    )
+  result.checks.push('No CSP or uncaught runtime errors')
+  result.actual = observed
+  result.denied = denied
+  console.log(JSON.stringify(result))
+} finally {
+  await browser?.close()
+  if (proc) {
+    proc.kill('SIGTERM')
+    await new Promise((ok) => {
+      if (proc.exitCode !== null) ok()
+      else {
+        proc.once('exit', ok)
+        setTimeout(ok, 3000)
+      }
+    })
+  }
+  await rm(root, { recursive: true, force: true })
+}
