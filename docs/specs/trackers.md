@@ -57,3 +57,26 @@ The conformance tests use signed synthetic events and local HTTP transports. The
 ## First ticket and consent
 
 App login and tracker access are independent. Persist only the binding and a private broker alias. A probe must attest the provider, scope, target, capabilities and freshness. GitHub Issues binds an owner and repository, Jira a project and optional board, Linear a team and project. Other adapters must expose equivalent identity. Create requires explicit write authority and a stable delivery key. Reconcile any uncertain response by provider identity before retrying. Signed webhook and poll deliveries converge on the same normalized ticket revision. Show an issue URL only after a verified provider response. A local ticket has no external sync status.
+
+### Private control API
+
+The control server starts with every external connection disabled. For an operator-managed installation, create a separate private directory, mode `0700`, owned by the service account. Supply its path with `minka serve -tracker-bindings DIR`. Install `bindings.json` and the individual reference files with mode `0600`. The server checks ownership, regular files and link counts. Keep this directory outside all repositories, workspaces and login directories. Do not put credentials in project settings or command arguments.
+
+The registry is an array of grants. Each grant contains `workspace`, `project` and `actor` IDs issued by Minka, a project `alias` matching the configuration binding, `provider`, `scope`, the independently obtained `resource_id` as a string, a positive integer `revision` and a unique `read_ref` filename ending in `.ref`. One registration covers one actor. The registry loads on startup. Increment the grant revision and restart the service when changing authority. Remove the reference file to deny a new operation immediately. Each operation resolves only the references it needs.
+
+| Provider | Scope and private reference | What the read verifies |
+|---|---|---|
+| GitHub Issues | Exact `owner/repository` matching the configured repository, numeric repository ID, fine-grained read token limited to metadata, issues and contents | Active repository with issues enabled, issue-list visibility and the exact branch head |
+| Jira Cloud | `tenant` site label, uppercase project key, numeric project ID and Basic credentials encoded as base64 of the operator email and API token | Project identity and browse permission. Site-based API access only. Board selection is pending |
+| Linear | Team ID in both scope and resource fields, dedicated read key | Team identity and issue visibility. Project-specific probing is pending |
+
+The read reference contains one value with an optional trailing LF. Do not reuse a login token. Add `create_ref` and numeric `publisher_id` only for an explicitly authorized GitHub publisher. Use a distinct credential for the intended account, restricted to the same repository with Issues write access. The service checks the account with `GET /user`, rechecks the read scope and reserves the write exactly once. An installation token without a user identity cannot act as this publisher. Creation for other trackers and automatic write-back are disabled.
+
+Under the authenticated [project API](../console.md#api-journey), use these steps.
+
+1. `POST /connection` with `expected_version` records a probe ID. Fetch `GET /connection` to check that ID, status, verified reads and expiry. A read is valid for ten minutes for that actor, policy and registration. Reconnect with a new command key after expiry. `create_configured` describes operator configuration. Only a receipt proves an issue was created.
+2. For an external GitHub issue, include `publish_issue` set to true in **both** preview and confirmation. Review the exact repository, publisher, title, body and opaque marker before confirming. Treat the content as public. Mentions and embedded HTML comments are rejected. A confirmation response acknowledges the durable request. Inspect the ticket for the actual outcome.
+3. `issue_requested` means no send reservation was committed. Correct the preflight, then explicitly `POST /tickets/{id}/publish` with `revision_digest` and `publish_issue` set to true. For `issue_reserved` or `issue_unknown`, use only `POST /tickets/{id}/sync` with `revision_digest`. The creator can inspect up to 500 recent entries with read access. A missing, edited, ambiguous or mismatched result stays unresolved. Never post again to infer whether the first request succeeded.
+4. `creation_verified` records the provider ID, number and URL. The local intake snapshot is linked to that receipt. Missing or nonzero blocker evidence keeps it blocked. The engine still requires independent authorization for execution. This receipt does not track subsequent edits. Continuous sync in this console and external scope changes are pending. Existing webhook and poll commands remain separate.
+
+Tests inject synthetic HTTP responses. No operator account, tracker deployment or real issue has been used to verify this control-plane path.

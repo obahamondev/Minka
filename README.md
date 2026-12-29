@@ -9,7 +9,7 @@ Minka records which requirement, source revision and test result belong together
 
 **[Read the engineering case study](docs/case-study.md)** · [Presentation PDF](docs/Minka-case-study.pdf) · [Saved local receipt](docs/sample/receipt.json) · [Hosted CI receipt](docs/sample/ci.json)
 
-**Current scope.** The four-step example runs locally without credentials. The supervised Codex ticket is awaiting an authorized worker. The TLS control API accepts scoped local tickets and serves review documents. The integrated console awaits the supervised pilot. Cloud delivery is experimental. No production deployment is claimed.
+**Current scope.** The four-step example runs locally without credentials. The supervised Codex ticket is awaiting an authorized worker. The TLS control API accepts scoped local tickets and serves review documents. [Tracker connections and first-issue recovery](docs/specs/trackers.md#private-control-api) are opt-in and tested with synthetic HTTP responses. The integrated console awaits the supervised pilot. Cloud delivery is experimental. No production deployment is claimed.
 
 [Guía en español](docs/demo.es.md) · [Instalación, operación y recuperación](docs/operations.es.md) · [Acceptance and evidence for all 17 inputs](docs/acceptance.md)
 

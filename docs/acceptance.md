@@ -83,3 +83,10 @@ These results qualify the pending criteria above. The scope of each check is exp
 | D06 | [CLI smoke check](../ci/check-console.go) runs a packaged Go operator with TLS, pinned session, duplicate confirm, local inbox, ten verified files, SSE resume and revoked export. | Independent operator infrastructure, two authorized model sessions, integrated SPA and verified hosted installation |
 
 The identity, onboarding and review paths are covered by `TestCredentialsAndCallback`, `TestScopedJourney`, `TestAdmissionRecovery` and `TestSchemaAndExpiry`. The login providers use signed synthetic identity responses. No external user or tracker connection was made. The [operator backend](../supervisor/operator.go) implements authorization, reservations and process containment. It still requires site-specific authority, isolated transport and Linux containment. Tests cannot supply those capabilities.
+
+### Tracker and identity evidence
+
+| Criterion | Verified locally | Outstanding |
+|---|---|---|
+| 01, CROSS-04 | [Per-actor probe and migration tests](../internal/console/connections_test.go) cover current grants, private files, role isolation, expiry, restart, branch movement and existing identities. [Transport tests](../internal/tracker/connection_test.go) validate the GitHub publisher and read responses for GitHub, Jira and Linear. | Real operator grants, Jira board and Linear project selection |
+| 01, WORKFLOW-MVP | [First issue recovery](../internal/console/issues_test.go) records one synthetic POST, a lost acknowledgement, restart with zero network requests, read-only receipt recovery and one queued SQLite intake. Only the creator can reconcile. | Real creation and continuous synchronization. This path never runs the model |
