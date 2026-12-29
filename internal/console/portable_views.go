@@ -84,6 +84,10 @@ func portableLinks(a observedRun) object {
 			v["inventory_digest"] = a.inventory
 			v["dependency_receipt"] = a.dependency
 			v["deployment"] = "release_pending"
+			if a.stage != nil {
+				v["deployment"] = stagedCatalog
+				v["stage"] = a.stage.evidence()
+			}
 		} else {
 			v["passed"] = 3
 		}
@@ -94,6 +98,9 @@ func portableLinks(a observedRun) object {
 // A completed CI pair is one milestone. It supplies neither independent
 // job durations nor proof that a deployment ran.
 func portablePhase(a observedRun) (string, int) {
+	if a.stage != nil {
+		return "deploy", 3
+	}
 	if a.CI != nil {
 		return "qa_review", 2
 	}
@@ -108,6 +115,9 @@ func (q *request) portableRow(row object, measure bool) error {
 	phase, version := portablePhase(a)
 	row["phase"], row["run_version"], row["execution"] = phase, version, "portable_observation"
 	row["read_only"], row["worker_authorized"] = true, false
+	if a.stage != nil {
+		row["run_state"] = stagedCatalog
+	}
 	row["usage"], row["evidence"] = portableUsage(a), portableLinks(a)
 	if measure {
 		row["measurement"] = object{"scope": "pilot_revision", "revision": 1, "state_seconds": portableTimes(a), "delivery": deliveryWindow{}, "remaining_tokens": nil, "remaining_turns": nil, "remaining_cloud_usd_micros": nil}
@@ -140,7 +150,11 @@ func portableDAG(a observedRun) []object {
 	if a.Ticket == catalogTicket {
 		rows[0]["dependency_ticket"] = portableTicket
 		rows[0]["dependency_digest"] = a.dependency
-		rows[len(rows)-1] = node("deploy", "deploy", "delivery", "release_pending", "build", "qa_execute")
+		state := "release_pending"
+		if a.stage != nil {
+			state = stagedCatalog
+		}
+		rows[len(rows)-1] = node("deploy", "deploy", "delivery", state, "build", "qa_execute")
 	}
 	return rows
 }
@@ -155,7 +169,7 @@ func (q *request) portableInspect(t Ticket, p Plan) (any, error) {
 		return nil, e
 	}
 	blockers := []string{}
-	if a.Ticket == catalogTicket {
+	if a.Ticket == catalogTicket && a.stage == nil {
 		blockers = append(blockers, "release_review_required")
 	}
 	if a.CI == nil {
@@ -191,8 +205,14 @@ func (q *request) portableActivity(t Ticket) (any, error) {
 	if a.CI != nil {
 		add("qa_execute", "actions_pair_verified", "verified", a.CI.Proof, a.CI.Completed.Unix())
 	}
+	observedAt := t.Updated
+	if a.stage != nil {
+		at := a.stage.Facts.Finished.Unix()
+		add("deploy", "catalog_stage_observed", stagedCatalog, a.stage.Receipt.Proof, at)
+		observedAt = max(observedAt, at)
+	}
 	_, version := portablePhase(a)
-	return object{"scope": t.Scope, "revision_digest": t.Digest, "source": "portable_journal", "observed_at": t.Updated, "version": version,
+	return object{"scope": t.Scope, "revision_digest": t.Digest, "source": "portable_journal", "observed_at": observedAt, "version": version,
 		"state": a.status, "run_id": a.Request, "execution": "portable_observation", "worker_authorized": false,
 		"state_seconds": portableTimes(a), "usage": portableUsage(a), "evidence": portableLinks(a), "events": events, "attempts": attempts}, nil
 }

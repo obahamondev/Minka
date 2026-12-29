@@ -10,6 +10,7 @@ import (
 // observedRun is only a presentation type. Each evidence class has its own
 // storage and verifier. Nothing in this type can authorize execution.
 type observedRun struct {
+	stage *stageObservation
 	portable.Journal
 	CI                    *portable.Checks
 	inventory, dependency string
@@ -40,7 +41,15 @@ func (q *request) observation() (observedRun, error) {
 		if e != nil {
 			return observedRun{}, e
 		}
-		return catalogView(c, a), nil
+		v := catalogView(c, a)
+		v.stage, e = q.readStage(c)
+		if e != nil {
+			return observedRun{}, e
+		}
+		if v.stage != nil {
+			v.status = stagedCatalog
+		}
+		return v, nil
 	}
 	return observedRun{}, domain.ErrDenied
 }

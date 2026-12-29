@@ -20,6 +20,7 @@ import (
 // CatalogImport requires both original protected journals. There is no web
 // endpoint or packet import for this second ticket.
 type CatalogImport struct {
+	Stage *CatalogStageInput
 	PilotTarget
 	PilotState, State, Request, Manifest, Inventory, ControllerSHA string
 	PilotTicket                                                    []byte
@@ -27,7 +28,7 @@ type CatalogImport struct {
 }
 
 func (s *Store) ImportCatalog(ctx context.Context, in CatalogImport) (map[string]any, error) {
-	if in.Pin() == "" || !domain.Digest(in.Manifest) || !domain.Digest(in.Inventory) || !domain.Digest(in.Request) ||
+	if !in.Stage.valid() || in.Pin() == "" || !domain.Digest(in.Manifest) || !domain.Digest(in.Inventory) || !domain.Digest(in.Request) ||
 		!domain.SHA(in.ControllerSHA) || domain.Hash(in.PilotTicket) != portable.TicketHash ||
 		!domain.SHA(in.Actions.SHA) || in.Actions.Run < 1 || in.Actions.Attempt < 1 ||
 		in.PilotState == in.State || !private(in.PilotState, true) || !private(in.State, true) {
@@ -83,6 +84,11 @@ func (s *Store) ImportCatalog(ctx context.Context, in CatalogImport) (map[string
 	if e != nil {
 		return nil, e
 	}
+	delivery, e := verifyStage(ctx, in.Stage, a, s.now())
+	if e != nil {
+		return nil, e
+	}
+	var view observedRun
 	var changed bool
 	e = s.write(ctx, func(tx *sql.Tx) error {
 		q, p, again, e := authorize(tx)
@@ -93,12 +99,21 @@ func (s *Store) ImportCatalog(ctx context.Context, in CatalogImport) (map[string
 			return domain.ErrStale
 		}
 		changed, e = q.storeCatalog(p, prior, a, draft, b)
+		if e != nil {
+			return e
+		}
+		added, e := q.recordStage(a, delivery)
+		if e != nil {
+			return e
+		}
+		changed = changed || added
+		view, e = q.observation()
 		return e
 	})
 	if e != nil {
 		return nil, e
 	}
-	return observationReceipt(in.PilotTarget, catalogView(a, prior), changed), nil
+	return observationReceipt(in.PilotTarget, view, changed), nil
 }
 
 func catalogDraft(b artifacts.Bundle) (Draft, error) {

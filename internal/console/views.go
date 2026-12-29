@@ -16,7 +16,7 @@ var stages = []string{"intake", "triage", "spec", "implement", "qa_review", "bui
 
 func phaseFor(id string) string {
 	switch id {
-	case "intake", "triage", "implement":
+	case "intake", "triage", "implement", "deploy":
 		return id
 	case "investigate", "split_gate", "split", "children":
 		return "triage"
