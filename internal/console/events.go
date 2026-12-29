@@ -12,6 +12,42 @@ import (
 	"github.com/obahamondev/Minka/internal/domain"
 )
 
+// A hint contains no event, identifier, cursor or permission. Every wake-up
+// returns to the normal authenticated SQL read. Keep the timer for changes
+// made by the CLI and for session expiry. Registration is bounded by streams.
+type streamScope struct{ workspace, project string }
+
+func (c *Server) watchProject(w, p string) (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	// Recheck once after registration in case a commit landed between the
+	// initial authenticated batch and opening this stream.
+	ch <- struct{}{}
+	c.mu.Lock()
+	if c.wakes == nil {
+		c.wakes = make(map[chan struct{}]streamScope)
+	}
+	c.wakes[ch] = streamScope{w, p}
+	c.mu.Unlock()
+	return ch, func() {
+		c.mu.Lock()
+		delete(c.wakes, ch)
+		c.mu.Unlock()
+	}
+}
+
+func (c *Server) wakeProject(w, p string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for ch, s := range c.wakes {
+		if s.workspace == w && (s.project == p || p == "") {
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
 type Event struct {
 	Workspace string `json:"workspace"`
 	Project   string `json:"project"`
@@ -36,6 +72,9 @@ func (q *request) emit(rev int64, kind, phase, state, subject string) error {
 		return e
 	}
 	_, e := q.tx.Exec("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?)", q.w, q.p, seq, q.t, rev, kind, phase, state, q.who.User.ID, q.now, subject)
+	if e == nil {
+		q.changed = true
+	}
 	return e
 }
 
@@ -100,6 +139,7 @@ func (c *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 	once := vals.Get("once") == "1"
 	var next int64
+	var hint <-chan struct{}
 	first := true
 	last := time.Time{}
 	end := time.Now().Add(15 * time.Minute)
@@ -145,6 +185,11 @@ func (c *Server) events(w http.ResponseWriter, r *http.Request) {
 				fail(w, errLimit)
 				return
 			}
+			if !once {
+				var stop func()
+				hint, stop = c.watchProject(q.w, q.p)
+				defer stop()
+			}
 			w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 			w.Header().Set("X-Accel-Buffering", "no")
 			first = false
@@ -176,6 +221,7 @@ func (c *Server) events(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-r.Context().Done():
 				return
+			case <-hint:
 			case <-time.After(time.Second):
 			}
 		}

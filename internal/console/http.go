@@ -48,6 +48,7 @@ type Server struct {
 	mux          *http.ServeMux
 	logins       chan struct{}
 	streams      chan struct{}
+	wakes        map[chan struct{}]streamScope
 	mu           sync.Mutex
 	windows      map[string]window
 }
@@ -66,6 +67,7 @@ type request struct {
 	now           int64
 	after         func(context.Context) error
 	input         []byte
+	changed       bool
 }
 type handler func(*request) (any, error)
 
@@ -272,6 +274,13 @@ func (c *Server) route(pattern, requires string, h handler) {
 			if _, err := c.reconcile(r.Context(), 16, q.w, q.p); err != nil {
 				w.Header().Set("X-Minka-Reconciliation", "pending")
 			}
+		}
+		// Hints are sent only after the transaction commits. Membership
+		// replacement wakes this workspace so revoked readers reauthorize.
+		if pattern == "POST "+ws+"/members" {
+			c.wakeProject(q.w, "")
+		} else if r.Method == "POST" && q.p != "" && (q.changed || q.after != nil) {
+			c.wakeProject(q.w, q.p)
 		}
 		respond(w, 200, response)
 	})

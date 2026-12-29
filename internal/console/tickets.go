@@ -160,6 +160,12 @@ func (q *request) revision(p Plan, rev int64, d Draft, approval, state string) e
 	return q.emit(rev, "revision_recorded", "intake", state, digest)
 }
 func (q *request) current(rev int64) (Ticket, Plan, error) {
+	return q.pageTicket(rev, nil)
+}
+
+// Reuse an already verified policy only inside one project page in one
+// transaction. Each revision, run, owner and workflow binding is still checked.
+func (q *request) pageTicket(rev int64, plans map[int64]Plan) (Ticket, Plan, error) {
 	var t Ticket
 	var raw []byte
 	var approval string
@@ -171,9 +177,15 @@ func (q *request) current(rev int64) (Ticket, Plan, error) {
 	if e != nil {
 		return t, Plan{}, e
 	}
-	p, e := q.plan(t.PolicyVersion)
-	if e != nil {
-		return t, p, e
+	p, known := plans[t.PolicyVersion]
+	if !known {
+		p, e = q.plan(t.PolicyVersion)
+		if e != nil {
+			return t, p, e
+		}
+		if plans != nil {
+			plans[t.PolicyVersion] = p
+		}
 	}
 	t.Scope.Workspace = q.w
 	t.Scope.Project = q.p

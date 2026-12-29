@@ -54,6 +54,7 @@ func runStage(r *store.Run) string {
 func (q *request) projectStages(rows []object, measure bool) error {
 	var db *store.DB
 	ctx := q.r.Context()
+	plans := make(map[int64]Plan)
 	for _, row := range rows {
 		id, _ := row["run_id"].(string)
 		ticket, _ := row["ticket"].(string)
@@ -73,7 +74,7 @@ func (q *request) projectStages(rows []object, measure bool) error {
 		}
 		sub := *q
 		sub.t = row["ticket"].(string)
-		t, p, e := sub.current(row["revision"].(int64))
+		t, p, e := sub.pageTicket(row["revision"].(int64), plans)
 		if e != nil {
 			return e
 		}
