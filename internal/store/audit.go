@@ -90,10 +90,10 @@ func (s *DB) Audit(ctx context.Context, id string, objects artifacts.Store) (Aud
 			verified := map[string]string{}
 			for _, childID := range r.Children {
 				child, e := s.Load(ctx, childID)
-				if e != nil || child.State != "fixture_verified" || child.Item.Project != r.Item.Project {
+				if e != nil || r.ChildProof(child) == "" {
 					return a, domain.ErrCorrupt
 				}
-				verified[childID] = child.Records["verify_staging"].Output
+				verified[childID] = r.ChildProof(child)
 			}
 			if len(verified) == 0 || rec.Output != domain.Key(verified) {
 				return a, domain.ErrCorrupt
