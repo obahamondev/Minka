@@ -2,7 +2,11 @@
 
 Esta carpeta contiene el plano de control con la interfaz embebida. El ejecutable de la aplicación es `bin/minka`. El verificador `bin/check` utiliza la misma interfaz que un operador local. Linux admite el archivo privado para x86-64. En Mac, [compila la carpeta nativa](https://github.com/obahamondev/Minka/blob/codex/product-integration/docs/console-ui.md#private-native-install-on-macos) en el equipo de destino con el código revisado. Para ejecutar la aplicación empaquetada basta el sistema operativo compatible.
 
-## Demostración de un minuto
+## Piloto portable de 90 segundos
+
+Abre `evidence/PILOT-42.html` y elige **ES**. También puedes crear otro archivo con `./bin/minka evidence -out PILOT-42.html`. La vista abre sin conexión. Las cifras provienen del piloto portable y la última pantalla compara el informe original con una copia alterada. El recibo no permite ejecutar el worker ni desplegar. El archivo `evidence/pilot-42.json` contiene el informe público saneado.
+
+## Prueba local independiente con cuentas sintéticas
 
 Si recibiste el archivo Linux, compara primero su SHA-256 con el de la entrega y descomprímelo en una carpeta privada. En ambos sistemas abre la carpeta de la entrega y verifica los archivos antes de lanzar los binarios.
 

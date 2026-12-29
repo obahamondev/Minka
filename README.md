@@ -1,23 +1,24 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/svg/lockup-dark.svg">
-  <img src="assets/brand/svg/lockup-light.svg" alt="" width="247" height="64">
+  <img src="docs/minka-cover.svg" width="1200" alt="Minka. From ticket to verified evidence.">
 </picture>
 
-# Minka · Ticket-driven delivery in Go
+# Minka
 
-Minka connects a ticket to the design a reviewer approved, the revision that implements it and the checks that ran on that revision. Start the private Go service to create a workspace, submit a ticket, inspect its seven stages and review changes in English or Spanish.
+**[Start here · a 90-second execution review](docs/start.md)** · [Project portfolio](https://oscarbahamonde.com/en/projects/minka) · [Español](docs/start.md#recorrido-en-español)
 
-**[Follow a ticket in Chrome](docs/evidence/README.md)** · [31 browser checks](https://github.com/obahamondev/Minka/actions/runs/52513329492/job/162464262199) · [1,000-ticket measurements](docs/console-ui.md#performance-at-1000-tickets) · [Check provider access](docs/provider-setup.md)
+Minka connects a ticket to the design a reviewer approved, the code revision that implements it and the independent checks that ran on that revision. The Go control plane persists work, approvals and attempts across restarts. Codex is the first agent runtime.
 
-<a href="docs/evidence/README.md"><img src="docs/evidence/minka-overview.png" width="920" alt="A local health-check ticket at intake in the seven-stage Minka console"></a>
+A local readiness probe needs an answer it can trust. In [PILOT-42](docs/pilot-evidence.md), two separate model turns produced a design and a Go implementation. A person approved the exact design manifest. GitHub Actions built [the candidate](https://github.com/obahamondev/Minka/commit/719783c0b4fab3e9a6ee652e5aeddeba8118e1f4) and [checked all three criteria](https://github.com/obahamondev/Minka/actions/runs/52530045557/attempts/1). The receipt records **1,373 tokens**. Pricing and deployment remain unverified.
 
-The screenshot shows a real browser session with synthetic tickets. A separate [local example](docs/case-study.md) generates a Go handler from a template, then builds and tests the same Git revision.
+| What to explore | What the evidence covers |
+| --- | --- |
+| [Portable execution](docs/pilot-evidence.md) | Recorded real SPEC and Development on macOS. The read-only viewer opens offline and demonstrates rejection of altered evidence. |
+| [Private console](docs/console-ui.md) | A bilingual Go/Nuxt console, seven-stage map, Kanban, ticket inspector, scoped review and approval inbox. [Browser evidence](docs/evidence/README.md) uses synthetic projects and accounts. |
+| [Template exercise](docs/demo.es.md) | A separate reproducible local code generator, build and tests. [Case study](docs/case-study.md) · [PDF](docs/Minka-case-study.pdf) · [Receipt](docs/sample/receipt.json) |
 
-**[Read the engineering case study](docs/case-study.md)** · [Presentation PDF](docs/Minka-case-study.pdf) · [Saved local receipt](docs/sample/receipt.json) · [Hosted CI receipt](docs/sample/ci.json)
+**Review candidate.** The service queues new work with execution disabled by default. [Login and tracker grants](docs/provider-setup.md), [strict Linux isolation](docs/specs/worker.md) and [catalog release](docs/catalog-execution.md) have independent gates. No production service is claimed.
 
-**What you can run.** The [embedded English and Spanish console](docs/console-ui.md) serves the Go API, local accounts, workspace membership, the board, scoped review documents and event history over one HTTPS origin. The default service queues work with execution disabled. [Provider connections](docs/specs/trackers.md#private-control-api) require separate grants. The [portable model pilot](docs/pilot-execution.md), [strict Linux worker](docs/specs/worker.md) and [catalog release](docs/catalog-execution.md) have independent gates. See [release evidence](docs/acceptance.md#release-evidence-register) for verified paths and outstanding checks.
-
-[Guía en español](docs/demo.es.md) · [Instalación, operación y recuperación](docs/operations.es.md) · [Acceptance and evidence for all 17 inputs](docs/acceptance.md)
+[Acceptance map](docs/acceptance.md) · [Scale measurements](docs/console-ui.md#performance-at-1000-tickets) · [Architecture](#architecture) · [Instalación, operación y recuperación](docs/operations.es.md) · [Project by Oscar Bahamonde](https://oscarbahamonde.com)
 
 ## Inspect a proposed design
 

@@ -1,4 +1,6 @@
-# Minka en Linux
+# Ejercicio histórico de plantilla en Linux
+
+**Alcance revisado el 29 de diciembre de 2026.** Esta guía conserva el recorrido sintético de cuatro pasos. Para la entrevista abre [el recorrido de 90 segundos](start.md#recorrido-en-español) y el [recibo de PILOT-42](pilot-evidence.md). La plantilla no intervino en los dos turnos reales del piloto portable.
 
 [Presentación en inglés](Minka-case-study.pdf) · [Caso técnico](case-study.md) · [Recibo de CI](sample/ci.json) · [Restauración de LOCAL-41](sample/recovery.json)
 

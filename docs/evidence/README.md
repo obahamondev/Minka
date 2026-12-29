@@ -1,4 +1,8 @@
-# Review a ticket in Minka
+# Synthetic console archive · 29 December 2026
+
+[Start with the recorded PILOT-42 walkthrough](../start.md) · [Read the real pilot receipt index](../pilot-evidence.md)
+
+The 25-check gallery below preserves revision `35fc140`. The later [34-check run for 129ffa1](https://github.com/obahamondev/Minka/actions/runs/52516460840) has its own evidence. Both browser sessions use synthetic tickets. The portable model pilot has a different source commit, receipt and verification path.
 
 [Chrome run](https://github.com/obahamondev/Minka/actions/runs/52489732543/job/162384571982) · [Go and PostgreSQL](https://github.com/obahamondev/Minka/actions/runs/52489732609) · [Sanitized results](console.json) · [Start the console](../console-ui.md)
 
