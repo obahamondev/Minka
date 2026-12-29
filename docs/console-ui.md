@@ -49,6 +49,10 @@ For a current writable ticket with no saved design, its creator can use **Knowle
 | Knowledge | Protected four-part design reader, exact manifest links, per-revision history | Manual previews and portable observations retain separate provenance. A review never grants worker access |
 | Governance | Creator-only drag and keyboard impact review, independent inbox decision and optimistic revision checks | A blocked move stays blocked. Approval cannot skip an engine prerequisite or create an agent permit |
 
+### Review an existing tracker issue
+
+Use **Settings → Tracker sync** with a verified read binding to pull a page. Choose **Import issue** for an unlinked open item on the current page. Fill in the local scope, preview and confirm. Only the source reference and reviewed local draft enter the ticket. An existing linked issue opens its inspector. If its source changes, the creator can use **Guidance** to compare and propose a local replacement. **Inbox** shows the before and after versions for an independent reviewer. A changed observation or a stale snapshot requires another review. This path cannot write to the tracker or start a worker. See the [read and review contract](specs/trackers.md#reviewing-an-inbound-edit).
+
 ## Native build boundary
 
 Build on the target Linux or macOS host with a C toolchain for SQLite. On macOS use the Xcode Command Line Tools. Compiling with CGO disabled can check symbol resolution but cannot establish a functioning database. Inspect `minka version`, `/readyz` and `/api/v1/capabilities` after starting the binary. Only a frontend build embedded before Go compilation can set `ui=true`. A private CLI smoke check on a clean checkout is available with `go run ci/check-console.go -require-ui -operator ./bin/minka`.

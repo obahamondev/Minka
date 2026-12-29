@@ -25,6 +25,40 @@ const message = ref(''),
   node = ref(''),
   design = ref(''),
   to = ref(props.target || '')
+const adopt = ref(false),
+  title = ref(''),
+  context = ref(''),
+  requirements = ref(''),
+  revised = ref('')
+const lines = (text: string) =>
+  text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+const source = computed(() => props.detail.tracker_change)
+const tracked = computed(() => props.detail.plan.config.tracker !== 'local')
+const replacement = computed(() => ({
+  title: title.value.trim(),
+  context: context.value.trim(),
+  requirements: lines(requirements.value),
+  criteria: lines(revised.value),
+}))
+const complete = computed(() => {
+  if (!adopt.value) return true
+  const d = replacement.value,
+    b = source.value?.before
+  return (
+    b &&
+    d.title &&
+    d.context &&
+    d.requirements.length &&
+    d.criteria.length &&
+    (d.title !== b.title ||
+      d.context !== b.context ||
+      JSON.stringify(d.requirements) !== JSON.stringify(b.requirements) ||
+      JSON.stringify(d.criteria) !== JSON.stringify(b.criteria))
+  )
+})
 const review = ref<Obj | null>(null),
   locked = ref<Obj | null>(null)
 const pending = ref(false),
@@ -49,7 +83,26 @@ function invalidate() {
   review.value = null
   error.value = ''
 }
-watch([message, reason, criteria, node, to, design], invalidate)
+watch([message, reason, criteria, node, to, design, adopt, replacement], invalidate)
+watch(
+  () => source.value?.change_id,
+  () => {
+    invalidate()
+    adopt.value = false
+    needsDesign.value = false
+    design.value = ''
+    const draft = source.value?.before
+    title.value = draft?.title || ''
+    context.value = draft?.context || ''
+    requirements.value = draft?.requirements?.join('\n') || ''
+    revised.value = draft?.criteria?.join('\n') || ''
+  },
+  { immediate: true },
+)
+watch(adopt, () => {
+  needsDesign.value = false
+  design.value = ''
+})
 watch(
   () =>
     [ticket.value.revision_digest, props.detail.run_version, props.detail.plan.digest, props.base].join('/'),
@@ -74,6 +127,9 @@ function body() {
       policy_digest: props.detail.plan.digest,
       repeat_current: props.detail.phase === to.value,
     }
+  } else if (adopt.value) {
+    data.restart_node = 'intake'
+    data.tracker_change = { change_id: source.value?.change_id, draft: replacement.value }
   } else {
     if (node.value) data.restart_node = node.value
     if (criteria.value.trim())
@@ -82,11 +138,14 @@ function body() {
         .map((v) => v.trim())
         .filter(Boolean)
   }
-  if (design.value.trim()) data.proposed_design = JSON.parse(design.value)
+  if (design.value.trim()) {
+    JSON.parse(design.value)
+    data.proposed_design_json = design.value
+  }
   return data
 }
 async function request(confirm = false) {
-  if (!eligible.value || (confirm && (!accepted.value || !locked.value))) return
+  if (!eligible.value || !complete.value || (confirm && (!accepted.value || !locked.value))) return
   error.value = ''
   pending.value = true
   try {
@@ -120,7 +179,7 @@ async function request(confirm = false) {
     review.value = value
     locked.value = data
     accepted.value = false
-    needsDesign.value = value.next === 'provide_design' || !!data.proposed_design
+    needsDesign.value = value.next === 'provide_design' || !!data.proposed_design_json
   } catch (e) {
     if (!live) return
     if (e instanceof SyntaxError) {
@@ -171,13 +230,63 @@ async function request(confirm = false) {
         >{{ tr('Justification', 'Justificación') }}
         <textarea
           v-model="reason"
-          :required="transition"
+          :required="transition || adopt"
           rows="2"
           maxlength="2048"
           :disabled="pending"
         ></textarea>
       </label>
-      <details v-if="creator && !transition">
+      <template v-if="creator && !transition && tracked">
+        <template v-if="source">
+          <label class="check-line">
+            <input v-model="adopt" type="checkbox" :disabled="pending" />
+            {{ tr('Propose a local revision for', 'Proponer una revisión local para') }}
+            {{ source.provider }} · {{ source.number }} · {{ tr('change', 'cambio') }} {{ source.sequence }}
+          </label>
+          <fieldset v-if="adopt" class="stack" :disabled="pending">
+            <legend>{{ tr('Local replacement', 'Nueva versión local') }}</legend>
+            <p class="muted">
+              {{
+                tr(
+                  'These fields start with the current local text. Check the original issue, then describe your changes. A different reviewer must approve the new intake. Nothing is sent to the tracker.',
+                  'Los campos contienen el texto local vigente. Consulta la incidencia original y describe los cambios. Otra persona debe aprobar la nueva entrada. El tracker no recibirá cambios.',
+                )
+              }}
+            </p>
+            <small class="mono break">{{ source.source.observed_revision }}</small>
+            <label>{{ tr('Title', 'Título') }}<input v-model="title" maxlength="240" required /></label>
+            <label
+              >{{ tr('Context', 'Contexto')
+              }}<textarea v-model="context" rows="3" maxlength="4096" required></textarea>
+            </label>
+            <label
+              >{{ tr('Requirements, one per line', 'Requisitos, uno por línea')
+              }}<textarea v-model="requirements" rows="4" maxlength="16415" required></textarea>
+            </label>
+            <label
+              >{{ tr('Acceptance criteria, one per line', 'Criterios de aceptación, uno por línea')
+              }}<textarea v-model="revised" rows="4" maxlength="16415" required></textarea>
+            </label>
+            <p v-if="!complete" role="status">
+              {{
+                tr(
+                  'Complete every field and change at least one.',
+                  'Completa todos los campos y modifica al menos uno.',
+                )
+              }}
+            </p>
+          </fieldset>
+        </template>
+        <p v-else class="muted">
+          {{
+            tr(
+              'Questions are available. For a revision, sync an open issue with a newer change from Settings.',
+              'Puedes hacer preguntas. Para solicitar una revisión, sincroniza desde Configuración una incidencia abierta con un cambio nuevo.',
+            )
+          }}
+        </p>
+      </template>
+      <details v-if="creator && !transition && !tracked">
         <summary>{{ tr('Propose a revision', 'Proponer una revisión') }}</summary>
         <label
           >{{ tr('First affected node', 'Primer nodo afectado') }}
@@ -201,7 +310,10 @@ async function request(confirm = false) {
         >{{ tr('Proposed design JSON', 'Diseño propuesto en JSON') }}
         <textarea v-model="design" rows="6" class="mono" :disabled="pending" required></textarea>
       </label>
-      <Button type="submit" :disabled="!eligible || !message.trim() || (transition && !reason.trim())">
+      <Button
+        type="submit"
+        :disabled="!eligible || !message.trim() || !complete || ((transition || adopt) && !reason.trim())"
+      >
         {{ tr('Preview impact', 'Ver impacto') }}
       </Button>
     </form>

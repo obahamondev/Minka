@@ -79,15 +79,28 @@ async function submit() {
       >
       <p class="muted">
         {{
-          ticket.import
+          ticket.import?.change_id
             ? tr(
-                'Imported from a verified read. No issue was created by this action.',
-                'Importada desde una lectura verificada. La operación no creó una incidencia.',
+                'Local revision approved against a tracker observation. Approval does not modify the issue.',
+                'Revisión local aprobada con una observación del tracker. La aprobación no modifica la incidencia.',
               )
-            : tr(
-                'The link verifies creation. Review tracker sync for newer observations.',
-                'El enlace acredita la creación. Consulta la sincronización para ver cambios posteriores.',
-              )
+            : ticket.import
+              ? tr(
+                  'Imported from a verified read. No issue was created by this action.',
+                  'Importada desde una lectura verificada. La operación no creó una incidencia.',
+                )
+              : tr(
+                  'The link verifies creation. Review tracker sync for newer observations.',
+                  'El enlace acredita la creación. Consulta la sincronización para ver cambios posteriores.',
+                )
+        }}
+      </p>
+      <p v-if="detail.tracker_change" role="status">
+        {{
+          tr(
+            'A newer change is available. Open Guidance to review a local revision.',
+            'Hay un cambio posterior. Abre Guía para revisar una versión local.',
+          )
         }}
       </p>
       <small v-if="ticket.import" class="mono break">{{ ticket.import.observed_revision }}</small>

@@ -50,6 +50,15 @@ const phrase = (code: string) => {
     run_in_flight: ['Wait for the current run to settle', 'Espera a que termine la ejecución'],
     budget_exhausted: ['Ticket budget exhausted', 'Presupuesto agotado'],
     usage_unresolved: ['Reconcile missing usage first', 'Concilia primero el uso pendiente'],
+    current_tracker_change_required: [
+      'Read the latest tracker change before requesting a revision',
+      'Lee el último cambio del tracker para solicitar una revisión',
+    ],
+    external_change: ['The linked issue changed', 'La incidencia vinculada cambió'],
+    local_revision_only: [
+      'Approval records a local revision only',
+      'La aprobación solo registra una revisión local',
+    ],
     admission_pending: ['Admission pending', 'Admisión pendiente'],
   }
   const v = labels[code]
@@ -64,6 +73,36 @@ const phrase = (code: string) => {
       <ul>
         <li v-for="v in blockers" :key="v">{{ phrase(v) }}</li>
       </ul>
+    </div>
+    <div class="stack" v-if="value.tracker_change && value.proposed_draft">
+      <strong
+        >{{ value.tracker_change.provider }} · {{ value.tracker_change.number }} ·
+        {{ tr('Change', 'Cambio') }} {{ value.tracker_change.sequence }}</strong
+      >
+      <small class="mono break">{{ value.tracker_change.source.observed_revision }}</small>
+      <p>
+        {{
+          tr(
+            'Local intake review. Approval retains older revisions and does not update the provider or authorize a worker.',
+            'Revisión de la entrada local. La aprobación conserva las versiones previas, sin modificar el proveedor ni autorizar al worker.',
+          )
+        }}
+      </p>
+      <div class="compare-drafts">
+        <article v-for="(draft, i) in [value.tracker_change.before, value.proposed_draft]" :key="i">
+          <h4>{{ i ? tr('Proposed', 'Propuesta') : tr('Current', 'Vigente') }}</h4>
+          <strong>{{ draft.title }}</strong>
+          <p>{{ draft.context }}</p>
+          <small>{{ tr('Requirements', 'Requisitos') }}</small>
+          <ul>
+            <li v-for="(text, k) in draft.requirements" :key="k">{{ text }}</li>
+          </ul>
+          <small>{{ tr('Acceptance criteria', 'Criterios de aceptación') }}</small>
+          <ul>
+            <li v-for="(text, k) in draft.criteria" :key="k">{{ text }}</li>
+          </ul>
+        </article>
+      </div>
     </div>
     <p v-if="transition" class="mono">
       {{ transition.request.from }} → {{ transition.request.to }} ·
@@ -216,6 +255,19 @@ const phrase = (code: string) => {
   overflow-wrap: anywhere;
   cursor: pointer;
   font-size: 12px;
+}
+.compare-drafts {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  overflow-wrap: anywhere;
+}
+.compare-drafts p {
+  white-space: pre-wrap;
+}
+.compare-drafts h4 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
 }
 .change-line {
   display: grid;

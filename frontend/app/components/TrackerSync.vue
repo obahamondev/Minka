@@ -260,7 +260,12 @@ watch(
               <strong>{{ i.title || tr('Title withheld', 'Título reservado') }}</strong>
               <small>{{ i.state }} · {{ stamp(i.updated) }}</small>
               <Badge v-if="i.change" tone="warning"
-                >{{ tr('External change', 'Cambio externo') }} · {{ i.change.status }}</Badge
+                >{{ tr('External change', 'Cambio externo') }} ·
+                {{
+                  i.change.status === 'review_required'
+                    ? tr('Review required', 'Revisión pendiente')
+                    : i.change.status
+                }}</Badge
               >
             </div>
             <Button v-if="i.ticket" @click="emit('open', i.ticket)">{{

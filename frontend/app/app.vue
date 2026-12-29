@@ -758,6 +758,7 @@ function selectTicket(t: TicketRow) {
   void loadDetail(t.ticket)
 }
 function go(id: string) {
+  if (id !== active.value) notice.value = ''
   if (pinned && id !== pinned.view) clearPin()
   active.value = id
   stage.value = ''
@@ -1764,6 +1765,7 @@ onBeforeUnmount(() => {
                 v-else-if="
                   canEdit &&
                   !detail.read_only &&
+                  !detail.tracker_change &&
                   currentTicket.creator === session.user.id &&
                   currentTicket.scope.revision === revisions[0]?.revision &&
                   detail.plan?.digest === onboarding.plan?.digest &&
