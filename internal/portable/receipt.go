@@ -149,6 +149,11 @@ func (x Run) Receipt(ctx context.Context, pin, sha string, id int64, attempt int
 // Both the original controller and a receiving console must independently
 // resolve the exact public commit and both jobs. A file is never a CI receipt.
 func verifyActions(ctx context.Context, cp Checkpoint, tests, sha string, id int64, attempt int) (Evidence, error) {
+	// Live controller checks always use direct, authenticated TLS.
+	return collectActions(ctx, cp, tests, sha, id, attempt, &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}})
+}
+
+func collectActions(ctx context.Context, cp Checkpoint, tests, sha string, id int64, attempt int, transport *http.Transport) (Evidence, error) {
 	var empty Evidence
 	var e error
 	if !domain.Digest(tests) || !domain.SHA(sha) || id <= 0 || attempt < 1 || cp.Status != "waiting_for_independent_ci" {
@@ -156,7 +161,7 @@ func verifyActions(ctx context.Context, cp Checkpoint, tests, sha string, id int
 	}
 	ctx, stop := context.WithTimeout(ctx, 45*time.Second)
 	defer stop()
-	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	fetch := func(url string) ([]byte, error) {
 		req, e := http.NewRequestWithContext(ctx, "GET", url, nil)
