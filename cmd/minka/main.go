@@ -35,6 +35,9 @@ func run(ctx context.Context, args []string) error {
 		}
 		return version()
 	}
+	if args[0] == "project" {
+		return checkProject(args[1:])
+	}
 	if args[0] == "plan" {
 		return plan(args[1:])
 	}

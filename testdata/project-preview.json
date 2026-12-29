@@ -1,0 +1,79 @@
+{
+  "Policy": {
+    "Project": "catalog",
+    "Base": "65b16810844994ac499b45bf4f184fec023bd74d",
+    "Target": "ecs-fargate",
+    "Budget": {
+      "Turns": 6,
+      "Attempts": 1,
+      "Rework": 1,
+      "Seconds": 1200,
+      "Spend": 0,
+      "Tokens": 18000
+    },
+    "AllowedChecks": [
+      "lookup-existing",
+      "lookup-missing",
+      "read-compatibility"
+    ],
+    "AllowedFiles": [
+      "catalog.go",
+      "catalog_test.go",
+      "migrations/expand.sql"
+    ],
+    "LowRiskAuto": false
+  },
+  "Source": {
+    "ID": "github:catalog",
+    "Provider": "github",
+    "Project": "catalog",
+    "Scope": "example/catalog",
+    "Ready": "ready"
+  },
+  "Repository": {
+    "ID": "github:catalog",
+    "Provider": "github",
+    "Project": "catalog",
+    "Scope": "example/catalog",
+    "Ready": "ready"
+  },
+  "Review": {
+    "Base": "main",
+    "Reviewers": [
+      101
+    ],
+    "Mergers": [
+      102
+    ],
+    "Checks": [
+      {
+        "Name": "verify / checks",
+        "AppID": 103
+      }
+    ]
+  },
+  "Protocol": "app-server.v2",
+  "Model": "approved-model",
+  "Effort": "medium",
+  "Account": "pilot-alias",
+  "Worker": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "Checker": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "Build": "go-container",
+  "IssuerPolicy": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+  "Stage": {
+    "Project": "catalog",
+    "Version": "preview-v1",
+    "Target": "ecs-fargate",
+    "Environment": "staging",
+    "BuildProfile": "sha256:4444444444444444444444444444444444444444444444444444444444444444",
+    "DestinationHash": "sha256:5555555555555555555555555555555555555555555555555555555555555555",
+    "Registry": "registry.invalid/catalog",
+    "CostMicros": 0,
+    "CapMicros": 0,
+    "ObservationSeconds": 60,
+    "EvidenceAgeSeconds": 300,
+    "Required": [
+      "final-checks"
+    ]
+  }
+}

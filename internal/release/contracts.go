@@ -75,19 +75,37 @@ type Plan struct {
 	Release  string
 }
 
-func NewPlan(a Artifact, p Profile, final string) (Plan, error) {
+// Validate checks the target policy before a builder or agent is contacted.
+func (p Profile) Validate() error {
+	if !domain.Digest(p.BuildProfile) || p.Registry == "" || len(p.Required) == 0 || !slices.Contains([]string{"fixture", "ecs-fargate", "lambda", "vercel"}, p.Target) || p.Production != (p.Environment == "production") {
+		return domain.ErrDenied
+	}
+	seen := map[string]bool{}
+	for _, id := range p.Required {
+		if !domain.ID(id) || seen[id] {
+			return domain.ErrInvalid
+		}
+		seen[id] = true
+	}
 	if !domain.ID(p.Project) || !domain.ID(p.Version) || !domain.Digest(p.Policy) || !slices.Contains([]string{"staging", "production"}, p.Environment) || p.Environment == "production" && !p.Production {
-		return Plan{}, domain.ErrDenied
+		return domain.ErrDenied
 	}
 	if p.Target != "fixture" {
 		if p.CostMicros == nil || p.CapMicros == nil || *p.CostMicros < 0 || *p.CapMicros < 0 || *p.CostMicros > *p.CapMicros {
-			return Plan{}, domain.ErrBudget
+			return domain.ErrBudget
 		}
 		if !domain.Digest(p.DestinationHash) || p.ObservationSeconds <= 0 || p.ObservationSeconds > 3600 || p.EvidenceAgeSeconds <= 0 || p.EvidenceAgeSeconds > 3600 {
-			return Plan{}, domain.ErrDenied
+			return domain.ErrDenied
 		}
 	} else if p.Environment != "staging" || p.Production || p.CostMicros != nil && *p.CostMicros != 0 || p.CapMicros != nil && *p.CapMicros != 0 {
-		return Plan{}, domain.ErrDenied
+		return domain.ErrDenied
+	}
+
+	return nil
+}
+func NewPlan(a Artifact, p Profile, final string) (Plan, error) {
+	if e := p.Validate(); e != nil {
+		return Plan{}, e
 	}
 	family := map[string][]string{"fixture": {"binary"}, "ecs-fargate": {"oci"}, "lambda": {"lambda_zip", "oci"}, "vercel": {"vercel_prebuilt"}}
 	if !slices.Contains(family[p.Target], a.Type) || p.Registry == "" || a.RegistryRef != p.Registry+"@"+a.Digest {
