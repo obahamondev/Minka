@@ -30,3 +30,7 @@ A policy change never adopts prior work. The controller fingerprints the source 
 Use the [acceptance map](../acceptance.md) and [first-session journey](ui.md#recorrido-de-acceso-y-operación) together. The application user ID is stable across sessions. A verified issuer and subject map to that ID only through explicit provisioning. Workspace membership and project scope are checked on every request. Owner and admin can configure, editors may propose work and viewers may read. Manual transitions additionally require the exact ticket creator. No membership overrides an execution gate.
 
 Store onboarding drafts with an optimistic version. A preview binds project, actor, policy, inputs and workflow revision. Confirmation uses a scoped idempotency key. Keep the intent durable while blocked. Never schedule from browser state alone.
+
+## Human design review
+
+Project binding includes a versioned architecture/data/functional review package per ticket and spec revision as defined in [design artifacts](design-artifacts.md). Read and export permissions use the workspace/project/ticket authorization boundary. Owners/editors may propose changes subject to the existing creator and approval policies; neither presentation nor summaries can grant execution authority. Confirmation binds the immutable manifest and its digest, not whatever happens to be currently displayed.
