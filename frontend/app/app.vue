@@ -108,9 +108,7 @@ const stage = ref(''),
   use3d = ref(true),
   allLogs = ref(false),
   detailTab = ref('summary')
-const loginName = ref(''),
-  loginPassword = ref(''),
-  newWorkspace = ref(''),
+const newWorkspace = ref(''),
   newProject = ref('')
 const ticketModal = ref<HTMLDialogElement | null>(null),
   reviewModal = ref<HTMLDialogElement | null>(null)
@@ -328,8 +326,6 @@ function expired() {
   client.clear()
   signInMethods.value = []
   newWorkspace.value = ''
-  loginName.value = ''
-  loginPassword.value = ''
   session.value = null
   workspace.value = ''
   project.value = ''
@@ -497,15 +493,22 @@ async function bootMember() {
     active.value = 'settings'
   } else openRevision()
 }
-async function login() {
+async function login(event: SubmitEvent) {
+  const form = event.currentTarget
+  if (!(form instanceof HTMLFormElement) || pending.value) return
+  const user = form.elements.namedItem('username')
+  const field = form.elements.namedItem('password')
+  if (!(user instanceof HTMLInputElement) || !(field instanceof HTMLInputElement)) return
   await act(async () => {
-    const pass = loginPassword.value
-    loginPassword.value = ''
-    session.value = await client.post<Session>(
+    // Submit the values actually filled by the user or password manager.
+    // Keep passwords out of Vue state and clear the field before waiting.
+    const sent = client.post<Session>(
       api + '/auth/login',
-      { name: loginName.value.trim().toLowerCase(), password: pass },
+      { name: user.value.trim().toLowerCase(), password: field.value },
       false,
     )
+    field.value = ''
+    session.value = await sent
     client.session = session.value
     await bootMember()
   })
@@ -1164,28 +1167,31 @@ onBeforeUnmount(() => {
       <div class="login-panel">
         <div class="login-brand">
           <img class="brand-large" :src="'/favicon.svg'" alt="" />
-          <div><strong>Minka</strong><small>AI-native software factory</small></div>
+          <div>
+            <strong>Minka</strong><small>{{ tr('AI software factory', 'Fábrica de software con IA') }}</small>
+          </div>
         </div>
         <h1>{{ tr('Welcome back', 'Bienvenido') }}</h1>
         <p class="muted">
           {{
             tr(
-              'Sign in to your private, governed software factory.',
-              'Ingresa a tu software factory privado y gobernado.',
+              'Sign in to review your projects and tickets.',
+              'Inicia sesión para revisar tus proyectos y tickets.',
             )
           }}
         </p>
-        <form class="stack" @submit.prevent="login">
+        <form class="stack" method="post" @submit.prevent="login">
           <label
             >{{ tr('Username', 'Usuario')
-            }}<input v-model="loginName" required autocomplete="username" /></label
+            }}<input
+              name="username"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+              autocomplete="username" /></label
           ><label
             >{{ tr('Password', 'Contraseña')
-            }}<input
-              v-model="loginPassword"
-              required
-              type="password"
-              autocomplete="current-password" /></label
+            }}<input name="password" required type="password" autocomplete="current-password" /></label
           ><Button variant="primary" type="submit" :disabled="pending"
             >{{ tr('Sign in', 'Iniciar sesión') }}<ArrowRight :size="16"
           /></Button>
@@ -1205,7 +1211,7 @@ onBeforeUnmount(() => {
           <Button size="sm" @click="lang = lang === 'en' ? 'es' : 'en'">{{
             lang === 'en' ? 'ES' : 'EN'
           }}</Button
-          ><Button size="sm" @click="changeTheme"
+          ><Button size="sm" :aria-label="tr('Change theme', 'Cambiar tema')" @click="changeTheme"
             ><Sun v-if="theme === 'dark'" :size="16" /><Moon v-else :size="16"
           /></Button>
         </div>
@@ -1213,8 +1219,8 @@ onBeforeUnmount(() => {
           <LockKeyhole :size="14" />
           {{
             tr(
-              'Accounts are provisioned by the installation operator.',
-              'Las cuentas son aprovisionadas por el operador.',
+              'The operator creates accounts for this installation.',
+              'El operador crea las cuentas de esta instalación.',
             )
           }}
         </div>
@@ -1222,9 +1228,14 @@ onBeforeUnmount(() => {
     </div>
     <template v-else>
       <aside class="sidebar" :inert="overlay">
+        <button type="button" class="skip-nav" @click="showHeading">
+          {{ tr('Skip to content', 'Saltar al contenido') }}
+        </button>
         <div class="brand">
           <img :src="'/favicon.svg'" alt="" />
-          <div><strong>Minka</strong><small>Software Factory</small></div>
+          <div>
+            <strong>Minka</strong><small>{{ tr('Software Factory', 'Fábrica de software') }}</small>
+          </div>
         </div>
         <div class="nav-label">{{ tr('CONTROL PLANE', 'PLANO DE CONTROL') }}</div>
         <nav :aria-label="tr('Main navigation', 'Navegación principal')">
@@ -1238,7 +1249,9 @@ onBeforeUnmount(() => {
             @click="go(n.id)"
           >
             <component :is="n.icon" :size="18" /><span>{{ n.label }}</span
-            ><span v-if="n.id === 'approvals' && pendingCount" class="nav-count">{{ pendingCount }}</span>
+            ><span v-if="n.id === 'approvals' && pendingCount" class="nav-count" aria-hidden="true">{{
+              pendingCount > 99 ? '99+' : pendingCount
+            }}</span>
           </button>
         </nav>
         <div class="sidebar-footer">
@@ -1332,13 +1345,13 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="error" class="alert danger" role="alert">
             <CircleAlert :size="18" /><span>{{ error }}</span
-            ><Button size="sm" variant="ghost" @click="error = ''" aria-label="Dismiss"
+            ><Button size="sm" variant="ghost" @click="error = ''" :aria-label="tr('Dismiss', 'Descartar')"
               ><X :size="16"
             /></Button>
           </div>
           <div v-if="notice" class="alert success" role="status">
             <Check :size="18" /><span>{{ notice }}</span
-            ><Button variant="ghost" size="sm" @click="notice = ''" aria-label="Dismiss"
+            ><Button variant="ghost" size="sm" @click="notice = ''" :aria-label="tr('Dismiss', 'Descartar')"
               ><X :size="16"
             /></Button>
           </div>
@@ -2384,7 +2397,7 @@ onBeforeUnmount(() => {
               : tr('Create a ticket', 'Crear un ticket')
           }}
         </h2>
-        <Button variant="ghost" size="sm" @click="closeTicketDialog" aria-label="Close"
+        <Button variant="ghost" size="sm" @click="closeTicketDialog" :aria-label="tr('Close', 'Cerrar')"
           ><X :size="18"
         /></Button>
       </div>
@@ -2481,7 +2494,7 @@ onBeforeUnmount(() => {
     >
       <div class="section-title">
         <h2 id="review-title">{{ tr('Review exact request', 'Revisar solicitud exacta') }}</h2>
-        <Button variant="ghost" size="sm" @click="reviewSelected = null" aria-label="Close"
+        <Button variant="ghost" size="sm" @click="reviewSelected = null" :aria-label="tr('Close', 'Cerrar')"
           ><X :size="18"
         /></Button>
       </div>

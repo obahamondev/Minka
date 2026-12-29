@@ -84,6 +84,8 @@ try {
   })
   await page.goto(origin, { waitUntil: 'domcontentloaded' })
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Change theme' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^$/ })).toHaveCount(0)
   await page.getByLabel('Username').fill('operator')
   await page.getByLabel('Password').fill(owner)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
@@ -435,12 +437,61 @@ try {
   })
   await expect(page.locator('.top-controls')).toContainText('Live', { timeout: 15000 })
   result.checks.push('Reload reconciles actual snapshot and live SSE connection without duplicate tickets')
+  // Verify reflow at a tablet width and the layout viewport equivalent of
+  // 1440 CSS px viewed at 200%. This does not simulate a screen reader.
+  async function layout(lang, theme) {
+    const initial = page.viewportSize()
+    await expect(page.locator('html')).toHaveAttribute('lang', lang)
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+    const skip = page.getByRole('button', {
+      name: lang === 'es' ? 'Saltar al contenido' : 'Skip to content',
+      exact: true,
+    })
+    await skip.focus()
+    await expect(skip).toBeInViewport()
+    await skip.press('Enter')
+    await expect(page.locator('main h1')).toBeFocused()
+    for (const [width, height] of [
+      [1440, 950],
+      [1024, 768],
+      [720, 475],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height })
+      await expect(page.locator('nav [aria-current="page"]')).toBeVisible()
+      await expect(page.locator('nav .nav-count')).toBeVisible()
+      await expect(page.locator('nav .nav-count')).toHaveText('1')
+      await expect(page.getByRole('button', { name: /^$/ })).toHaveCount(0)
+      const fit = await page.evaluate(async () => {
+        await document.fonts.ready
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+        const scope = document.documentElement
+        const controls = Array.from(
+          document.querySelectorAll('nav button,.top-controls button,.selectors select'),
+        )
+        return (
+          scope.scrollWidth <= scope.clientWidth + 1 &&
+          controls.every((el) => {
+            const b = el.getBoundingClientRect()
+            return b.width >= 24 && b.height >= 24 && b.left >= -1 && b.right <= scope.clientWidth + 1
+          })
+        )
+      })
+      if (!fit) throw Error('Control size or horizontal overflow at ' + width + ' px in ' + lang)
+    }
+    await page.setViewportSize(initial)
+  }
+  await layout('en', 'dark')
   await page.getByRole('button', { name: 'ES', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Resumen', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Cambiar tema' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await expect(page.locator('[data-connection="live"]')).toHaveText('En vivo')
   await expect(page.locator('.ticket-row').first()).toContainText('En cola')
+  await layout('es', 'light')
+  result.checks.push(
+    'Named controls, keyboard skip, approval count, reflow and navigation targets at 390, 720, 1024 and 1440 px in both languages',
+  )
   await page.screenshot({ path: join(out, 'minka-overview-es.png'), fullPage: true, animations: 'disabled' })
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.locator('.orbit-compact')).toBeVisible()

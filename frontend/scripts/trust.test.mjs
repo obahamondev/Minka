@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { readIndex, readReview, recordedDecision } from '../app/reviewQueue.ts'
 import { ref, nextTick } from 'vue'
 import { waitForProjection } from '../app/draftGate.ts'
@@ -718,4 +719,30 @@ test('Reconciliation notices require a successful scoped response and safe reque
     [path, key],
     [path, ''],
   ])
+})
+
+test('Core text, active navigation and input boundaries meet contrast thresholds in both themes', async () => {
+  const css = await readFile(new URL('../app/assets/main.css', import.meta.url), 'utf8')
+  const luminance = (hex) => {
+    const [r, g, b] = (hex.length === 3 ? hex.replace(/./g, (c) => c + c) : hex)
+      .match(/../g)
+      .map((pair) => parseInt(pair, 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    return r * 0.2126 + g * 0.7152 + b * 0.0722
+  }
+  for (const selector of [':root', "html[data-theme='light']"]) {
+    const body = css.split(selector + ' {')[1].split('}')[0]
+    const tokens = Object.fromEntries(
+      [...body.matchAll(/--([\w-]+): #([\da-f]{3}|[\da-f]{6});/g)].map(([, key, hex]) => [key, luminance(hex)]),
+    )
+    function contrast(a, b, min) {
+      const ratio = (Math.max(tokens[a], tokens[b]) + 0.05) / (Math.min(tokens[a], tokens[b]) + 0.05)
+      assert.ok(ratio >= min, selector + ' ' + a + ' on ' + b + ' = ' + ratio.toFixed(3))
+    }
+    for (const bg of ['bg', 'active', 'surface', 'input', 'card']) {
+      for (const fg of ['text', 'muted', 'brand', 'brand2', 'success', 'warn', 'danger'])
+        contrast(fg, bg, 4.5)
+      contrast('field', bg, 3)
+    }
+  }
 })
