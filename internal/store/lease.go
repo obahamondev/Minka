@@ -32,7 +32,7 @@ func (t *transaction) check(id, node string, epoch int64) (*Run, error) {
 func (t *transaction) wait(r *Run, n workflow.Node, kind string, watch *Watch) error {
 	subject := domain.Key(r.ID, n.ID, kind, r.Input(n), r.Version, r.Profile.Policy, r.Deadline)
 	if watch != nil {
-		if kind != "source_signal" || !watch.valid(n.ID) || r.Workflow.Mode == "fixture" || r.Workflow.Mode == "pilot" || n.Kind != "check" && n.ID != "merge" {
+		if kind != "source_signal" || !watch.valid(n.ID) || r.Workflow.Mode == "fixture" || r.Workflow.Mode == "pilot" || n.Kind != "check" && n.ID != "merge" && n.ID != "build" {
 			return domain.ErrDenied
 		}
 		subject = domain.Key(subject, *watch)
@@ -145,6 +145,9 @@ func (s *DB) Claim(ctx context.Context, id string, duration time.Duration) (*Lea
 		}
 		if revoked > 0 {
 			return t.stop(r, "revoked", "policy_revoked")
+		}
+		if r.Route == "rollback" && (t.now >= r.Deadline || r.Wait != nil && r.Wait.Expires <= t.now) {
+			return t.stop(r, "incident", "recovery_timeout")
 		}
 		if t.now >= r.Deadline {
 			return t.stop(r, "blocked", "deadline")
@@ -296,7 +299,10 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 			r.State = "prod_verified"
 		case "investigate":
 			r.State = "report_delivered"
-		case "rollback":
+		case "verify_rollback":
+			if r.Route != "rollback" || r.Workflow.Mode != "production" {
+				return domain.ErrDenied
+			}
 			r.State = "rolled_back"
 		}
 	case "split", "investigate", "reject", "duplicate":
@@ -311,7 +317,7 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 			r.State = "duplicate"
 		}
 	case "rollback":
-		if n.ID != "verify_production" || result.Manifest == "" {
+		if n.ID != "verify_production" || result.Manifest == "" || r.Workflow.Mode != "production" {
 			return domain.ErrInvalid
 		}
 		r.Route = "rollback"
@@ -342,7 +348,7 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 		rec.State = action
 		r.State = action
 	case "event":
-		if n.Kind != "check" && (n.ID != "merge" || result.Watch == nil) || !domain.ID(result.Reason) {
+		if n.Kind != "check" && ((n.ID != "merge" && n.ID != "build") || result.Watch == nil) || !domain.ID(result.Reason) {
 			return domain.ErrInvalid
 		}
 		if result.Watch != nil {

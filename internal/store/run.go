@@ -59,6 +59,16 @@ func (r *Run) pinned() bool {
 			return false
 		}
 	}
+	if r.Route == "rollback" {
+		if r.Workflow.Mode != "production" || r.Records["verify_production"].State != "succeeded" {
+			return false
+		}
+		for _, n := range r.Nodes() {
+			if rec := r.Records[n.ID]; rec.State == "succeeded" && (rec.Input != r.Input(n) || !domain.Digest(rec.Output)) {
+				return false
+			}
+		}
+	}
 	return r.Workflow.Validate() == nil && r.Profile.Valid() && r.Profile.Project == r.Item.Project && r.Pin == domain.Key(r.Workflow, r.Profile, r.Item) && r.ID == domain.Key(r.Item.Ref.Key(), r.Pin)
 }
 func (r *Run) Terminal() bool {
@@ -75,7 +85,7 @@ func (r *Run) Nodes() []workflow.Node {
 	case "split":
 		return []workflow.Node{{ID: "split_gate", Kind: "wait", Needs: []string{"triage"}}, {ID: "split", Kind: "broker", Needs: []string{"split_gate"}, Emits: "children.v1"}, {ID: "children", Kind: "wait", Needs: []string{"split"}}}
 	case "rollback":
-		return []workflow.Node{{ID: "rollback", Kind: "deploy", Needs: []string{"verify_production"}, Emits: "rollback.v1"}}
+		return []workflow.Node{{ID: "rollback", Kind: "deploy", Needs: []string{"verify_production"}, Emits: "rollback.v1", Environment: "production"}, {ID: "verify_rollback", Kind: "check", Needs: []string{"rollback"}, Emits: "verify_rollback.v1"}}
 	}
 	if r.Workflow.Mode != "production" {
 		return nodes[:15]

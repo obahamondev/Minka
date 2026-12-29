@@ -27,7 +27,12 @@ func CheckSet(required []string, sha string, checks []Check) error {
 		}
 		seen[c.ID] = true
 	}
+	expected := map[string]bool{}
 	for _, k := range required {
+		if expected[k] {
+			return domain.ErrInvalid
+		}
+		expected[k] = true
 		if !seen[k] {
 			return domain.ErrDenied
 		}
@@ -169,24 +174,34 @@ type Deployer interface {
 
 var ErrIncident = errors.New("incident: manual intervention required")
 
+// ValidateRecovery only evaluates the known-good and failed evidence. A
+// durable executor can park between restoring the target and rechecking it.
+func ValidateRecovery(current, prior Plan, failed, good Evidence, at time.Time) error {
+	p := current.Profile
+	if currentPlan, err := NewPlan(current.Artifact, p, current.Artifact.Source); err != nil || currentPlan.Release != current.Release {
+		return ErrIncident
+	}
+	if priorPlan, err := NewPlan(prior.Artifact, prior.Profile, prior.Artifact.Source); err != nil || priorPlan.Release != prior.Release {
+		return ErrIncident
+	}
+	now := at.Unix()
+	if failed.Observed < failed.Receipt.At || failed.Observed > now || now-failed.Observed > p.EvidenceAgeSeconds || failed.LiveSource != current.Artifact.Source || failed.LiveDigest != current.Artifact.Digest {
+		return ErrIncident
+	}
+	if failed.Ready && failed.Healthy && failed.Smoke && (failed.Monitor == nil || failed.Monitor.Healthy || !failed.Monitor.covers(failed.Receipt, p, failed.Observed)) {
+		return ErrIncident
+	}
+	if p.Environment != "production" || !p.Production || !p.PermitRollback || !p.SchemaCompatible || !failed.Receipt.Match(current) || failed.Valid(current) || !good.Valid(prior) || prior.Profile.Hash() != p.Hash() || prior.Release == current.Release || good.Observed > failed.Receipt.At {
+		return ErrIncident
+	}
+
+	return nil
+}
+
 // Recover is a single, gated rollback. A transport error never authorizes
 // another write. A known-good version must be verified again after restore.
 func Recover(ctx context.Context, d Deployer, current, prior Plan, failed, good Evidence) (Receipt, error) {
-	p := current.Profile
-	if currentPlan, err := NewPlan(current.Artifact, p, current.Artifact.Source); err != nil || currentPlan.Release != current.Release {
-		return Receipt{}, ErrIncident
-	}
-	if priorPlan, err := NewPlan(prior.Artifact, prior.Profile, prior.Artifact.Source); err != nil || priorPlan.Release != prior.Release {
-		return Receipt{}, ErrIncident
-	}
-	now := time.Now().Unix()
-	if failed.Observed < failed.Receipt.At || failed.Observed > now || now-failed.Observed > p.EvidenceAgeSeconds || failed.LiveSource != current.Artifact.Source || failed.LiveDigest != current.Artifact.Digest {
-		return Receipt{}, ErrIncident
-	}
-	if failed.Ready && failed.Healthy && failed.Smoke && (failed.Monitor == nil || failed.Monitor.Healthy || !failed.Monitor.covers(failed.Receipt, p, failed.Observed)) {
-		return Receipt{}, ErrIncident
-	}
-	if p.Environment != "production" || !p.Production || !p.PermitRollback || !p.SchemaCompatible || !failed.Receipt.Match(current) || failed.Valid(current) || !good.Valid(prior) || prior.Profile.Hash() != p.Hash() || prior.Release == current.Release || good.Observed > failed.Receipt.At {
+	if d == nil || ValidateRecovery(current, prior, failed, good, time.Now()) != nil {
 		return Receipt{}, ErrIncident
 	}
 	r, e := d.Rollback(ctx, failed.Receipt, good.Receipt, domain.Key("rollback", failed.Receipt.ID, good.Receipt.ID))

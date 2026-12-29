@@ -46,6 +46,8 @@ func (t *transaction) expire(r *Run) error {
 		r.State, r.Reason = "reconcile", "unknown_turn"
 	case effects > 0:
 		r.State, r.Reason = "reconcile", "unknown_effect"
+	case r.Route == "rollback" && r.Deadline <= t.now:
+		r.State, r.Reason = "incident", "recovery_timeout"
 	case r.Deadline <= t.now:
 		r.State, r.Reason = "blocked", "deadline"
 	default:
@@ -96,6 +98,8 @@ func (s *DB) Recover(ctx context.Context, limit int) ([]Expiry, error) {
 			switch {
 			case r.State == "running":
 				err = t.expire(r)
+			case r.Route == "rollback" && (r.Deadline <= t.now || r.Wait != nil && r.Wait.Expires <= t.now):
+				err = t.stop(r, "incident", "recovery_timeout")
 			case r.Deadline <= t.now:
 				err = t.stop(r, "blocked", "deadline")
 			case r.Wait != nil && r.Wait.Expires <= t.now:

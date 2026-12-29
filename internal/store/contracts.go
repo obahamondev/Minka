@@ -33,6 +33,7 @@ type Sessions interface {
 }
 type Operations interface {
 	BeginOperation(context.Context, Lease, string) (string, error)
+	CheckOperation(context.Context, Lease, string) error
 	Confirm(context.Context, Lease, string) error
 	Pending(context.Context, string) (Pending, error)
 	Resolve(context.Context, Pending, string) error

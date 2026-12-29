@@ -52,7 +52,8 @@ func (b *Broker) now() time.Time {
 
 var _ Deployer = (*Broker)(nil)
 
-func (b *Broker) find(p Plan) (Binding, error) {
+// Binding returns the unique trusted destination of a verified plan.
+func (b *Broker) Binding(p Plan) (Binding, error) {
 	var candidate Binding
 	found := false
 	for key, v := range b.Targets {
@@ -72,7 +73,7 @@ func (b *Broker) switchTo(ctx context.Context, p Plan, key, action string) (Rece
 	if !domain.Digest(key) || b.Driver == nil || b.Permit == nil {
 		return Receipt{}, domain.ErrDenied
 	}
-	v, e := b.find(p)
+	v, e := b.Binding(p)
 	if e != nil {
 		return Receipt{}, e
 	}

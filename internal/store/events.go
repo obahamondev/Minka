@@ -119,6 +119,39 @@ func (s *DB) Wake(ctx context.Context, id, subject, source, delivery string) err
 	})
 }
 
+// CheckOperation revalidates an already-journaled dispatch immediately
+// before a privileged driver runs. It grants nothing to a stale lease.
+func (s *DB) CheckOperation(ctx context.Context, l Lease, intent string) error {
+	if l.Run == nil || !domain.Digest(intent) {
+		return domain.ErrInvalid
+	}
+	return s.write(ctx, func(t *transaction) error {
+		r, e := t.check(l.Run.ID, l.Node.ID, l.Epoch)
+		if e != nil {
+			return e
+		}
+		if r.Records[l.Node.ID].Input != l.Input {
+			return domain.ErrStale
+		}
+		ok, e := t.granted(r, l.Node.ID)
+		if e != nil {
+			return e
+		}
+		if !ok {
+			return domain.ErrStale
+		}
+		var pending int
+		if e = t.row(`SELECT COUNT(*) FROM operations o JOIN cost_holds h ON h.op_key=o.op_key AND h.run_id=o.run_id
+   WHERE o.run_id=? AND o.node=? AND o.op_key=? AND o.intent=? AND o.state='started' AND h.settled IS NULL`, r.ID, l.Node.ID, l.Key(), intent).Scan(&pending); e != nil {
+			return e
+		}
+		if pending != 1 {
+			return domain.ErrStale
+		}
+		return nil
+	})
+}
+
 // BeginOperation is the last local fence before dispatch. A nonempty digest
 // is a previously confirmed receipt. Unknown writes must be inspected.
 func (s *DB) BeginOperation(ctx context.Context, l Lease, intent string) (string, error) {

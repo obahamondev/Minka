@@ -22,6 +22,12 @@ func setup() (Plan, Plan, Evidence, Grant) {
 	g := Grant{"operator", prod.Release, h, profile.Hash(), "production", h, domain.Key(v), 4}
 	return stage, prod, v, g
 }
+func TestUniqueChecks(t *testing.T) {
+	stage, _, _, _ := setup()
+	if CheckSet([]string{"ci", "ci"}, sha, stage.Artifact.Checks) == nil {
+		t.Fatal("duplicate check collapsed")
+	}
+}
 func TestEvidenceChronology(t *testing.T) {
 	stage, _, proof, _ := setup()
 	stage.Artifact.Checks[0].At = proof.Receipt.At + 1
