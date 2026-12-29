@@ -388,6 +388,12 @@ func (s *DB) Complete(ctx context.Context, l Lease, o Outcome) error {
 		if e = t.row("SELECT COUNT(*) FROM operations WHERE run_id=? AND state='started'", r.ID).Scan(&pending); e != nil {
 			return e
 		}
+		if pending == 0 && n.Kind == "deploy" && r.Workflow.Mode != "fixture" && o.Action == "ok" {
+			var proof string
+			if e = t.row("SELECT receipt FROM operations WHERE run_id=? AND node=? AND op_key=? AND state='confirmed'", r.ID, n.ID, l.Key()).Scan(&proof); e != nil || !domain.Digest(proof) {
+				return domain.ErrDenied
+			}
+		}
 		if pending > 0 {
 			o.Action = "reconcile"
 			o.Reason = "unknown_effect"

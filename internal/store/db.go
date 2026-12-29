@@ -224,5 +224,5 @@ func (t *transaction) save(r *Run, node, event string) error {
 	if e = t.exec("INSERT INTO state_events VALUES(?,?,?,?,?,?,?,?)", seq, r.ID, r.Version, node, r.Epoch, event, r.State, t.now); e != nil {
 		return e
 	}
-	return t.exec("INSERT INTO outbox(op_key,seq,target,state) VALUES(?,?,?,?)", domain.Key(r.ID, r.Version), seq, outboxTarget(r), "pending")
+	return t.exec("INSERT INTO outbox(op_key,seq,target,state) VALUES(?,?,?,?)", domain.Key(r.ID, r.Version), seq, outboxTarget(r, event), "pending")
 }
