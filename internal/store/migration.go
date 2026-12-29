@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -110,8 +111,13 @@ var transferTables = []struct{ name, columns string }{
 	{"tracker_bindings", "binding,policy_hash,cursor_value,epoch,expires,retry_at"},
 }
 
-func (t *transaction) copyTable(src *DB, table, cols string) error {
-	rows, e := src.db.QueryContext(t.ctx, "SELECT "+cols+" FROM "+table)
+type snapshotReader interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func (t *transaction) copyTable(src snapshotReader, table, cols string) error {
+	rows, e := src.QueryContext(t.ctx, "SELECT "+cols+" FROM "+table)
 	if e != nil {
 		return e
 	}
@@ -141,8 +147,15 @@ func (db *DB) importSnapshot(ctx context.Context, src *DB, origin string) error 
 	if src == nil || src.pg || db == src || !domain.Digest(origin) {
 		return domain.ErrDenied
 	}
+	return db.importView(ctx, src.db, origin)
+}
+
+// importView reads from one immutable database or a repeatable-read snapshot.
+// The converted state retains operation keys, grants, holds and the global
+// event sequence. A worker slot or outstanding poll forbids a cutover.
+func (db *DB) importView(ctx context.Context, src snapshotReader, origin string) error {
 	var seq, high, active int64
-	if e := src.db.QueryRowContext(ctx, `SELECT seq,(SELECT COALESCE(MAX(seq),0) FROM state_events),
+	if e := src.QueryRowContext(ctx, `SELECT seq,(SELECT COALESCE(MAX(seq),0) FROM state_events),
  (SELECT COUNT(*) FROM slots)+(SELECT COUNT(*) FROM tracker_bindings WHERE expires<>0)
  FROM controller_lock WHERE id=1`).Scan(&seq, &high, &active); e != nil || seq != high {
 		return domain.ErrCorrupt
@@ -173,6 +186,9 @@ func (db *DB) importSnapshot(ctx context.Context, src *DB, origin string) error 
 		if e := t.exec("UPDATE controller_lock SET seq=? WHERE id=1", seq); e != nil {
 			return e
 		}
+		if origin == "" {
+			return nil
+		}
 		return t.exec("INSERT INTO snapshot_import(id,origin) VALUES(1,?)", origin)
 	})
 }
@@ -184,7 +200,7 @@ func MigratePostgres(ctx context.Context, from, dest, expected, profile string) 
 	if dest == "" || !domain.Digest(expected) || profile == "" {
 		return empty, domain.ErrInvalid
 	}
-	abs, e := filepath.Abs(dest)
+	abs, e := outside(from, dest)
 	if e != nil {
 		return empty, e
 	}

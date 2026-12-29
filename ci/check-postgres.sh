@@ -66,6 +66,13 @@ read_target events | cmp "$base/ledger" -
 if migrate "$base/duplicate"; then exit 1; fi
 if "$cli" list -state "$base/converted"; then exit 1; fi
 read_target cancel
+"$cli" backup -state "$base/converted" -postgres "$base/tls.profile" -out "$base/return" > "$base/return-id"
+"$cli" restore -from "$base/return" -out "$base/recovered" -digest "$(jq -er .ID "$base/return-id")" > /dev/null
+read_target events > "$base/after-pg"
+"$cli" events -state "$base/recovered" -id "$id" | cmp "$base/after-pg" -
+read_target audit > "$base/after-audit"
+"$cli" audit -state "$base/recovered" -id "$id" | cmp "$base/after-audit" -
+echo 'PostgreSQL backup restored in SQLite with all post-migration changes'
 read_target audit | jq -e '.State=="canceled" and .Events==4 and .Manifests==1'
 "$cli" audit -state "$base/live" -id "$id" | cmp "$base/before" -
 echo 'PostgreSQL migration verified with identical original audit and event history'

@@ -24,13 +24,61 @@ type BackupReceipt struct {
 	Database, Objects, Effects, ID string
 }
 
+func outside(from, dest string) (string, error) {
+	if from == "" || dest == "" {
+		return "", domain.ErrInvalid
+	}
+	src, e := filepath.Abs(from)
+	if e != nil {
+		return "", e
+	}
+	src, e = filepath.EvalSymlinks(src)
+	if e != nil {
+		return "", e
+	}
+	abs, e := filepath.Abs(dest)
+	if e != nil {
+		return "", e
+	}
+	parent, e := filepath.EvalSymlinks(filepath.Dir(abs))
+	if e != nil {
+		return "", e
+	}
+	resolved := filepath.Join(parent, filepath.Base(abs))
+	if rel, e := filepath.Rel(src, resolved); e != nil || rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", domain.ErrDenied
+	}
+	return resolved, nil
+}
+
+// A portable export uses a single snapshot, so a changing outbox cannot be
+// mixed with events from another database version. Never read TLS material.
+func (s *DB) exportView(ctx context.Context, path string) error {
+	tx, e := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if e != nil {
+		return e
+	}
+	defer tx.Rollback()
+	dst, e := SQLite(ctx, path)
+	if e != nil {
+		return e
+	}
+	if e = dst.importView(ctx, tx, ""); e != nil {
+		dst.Close()
+		return e
+	}
+	if e = dst.Close(); e != nil {
+		return e
+	}
+	return tx.Commit()
+}
 func safeFile(path string) (*os.File, error) {
 	f, e := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if e != nil {
 		return nil, e
 	}
 	st, e := f.Stat()
-	if e != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Nlink != 1 {
+	if e != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Nlink != 1 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
 		f.Close()
 		return nil, domain.ErrCorrupt
 	}
@@ -201,7 +249,7 @@ func Restore(ctx context.Context, from, dest, expected string) (BackupReceipt, e
 	if dest == "" || !domain.Digest(expected) {
 		return empty, domain.ErrInvalid
 	}
-	abs, e := filepath.Abs(dest)
+	abs, e := outside(from, dest)
 	if e != nil {
 		return empty, e
 	}

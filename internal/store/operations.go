@@ -133,14 +133,11 @@ func (s *DB) List(ctx context.Context) ([]string, error) {
 	return ids, rows.Err()
 }
 
-// BackupLocal writes a consistent SQLite snapshot before copying immutable
+// BackupLocal writes a portable SQLite snapshot before copying immutable
 // blobs. It never overwrites a prior backup. A final marker identifies a
 // complete copy. No live worker workspace is included.
 func (s *DB) BackupLocal(ctx context.Context, dir, dest string) error {
-	if s.pg {
-		return domain.ErrDenied
-	}
-	abs, e := filepath.Abs(dest)
+	abs, e := outside(dir, dest)
 	if e != nil {
 		return e
 	}
@@ -148,7 +145,12 @@ func (s *DB) BackupLocal(ctx context.Context, dir, dest string) error {
 		return e
 	}
 	target := filepath.Join(abs, "state.sqlite")
-	if _, e = s.db.ExecContext(ctx, "VACUUM INTO ?", target); e != nil {
+	if s.pg {
+		e = s.exportView(ctx, target)
+	} else {
+		_, e = s.db.ExecContext(ctx, "VACUUM INTO ?", target)
+	}
+	if e != nil {
 		return e
 	}
 	if e = os.Chmod(target, 0600); e != nil {
@@ -157,5 +159,8 @@ func (s *DB) BackupLocal(ctx context.Context, dir, dest string) error {
 	if e = copyObjects(ctx, dir, abs); e != nil {
 		return e
 	}
-	return sealBackup(ctx, abs)
+	if e = sealBackup(ctx, abs); e != nil {
+		return e
+	}
+	return syncDir(filepath.Dir(abs))
 }
