@@ -22,6 +22,7 @@ type Role struct {
 	Schema      json.RawMessage
 }
 type AgentPolicy struct {
+	Workspace              string `json:",omitempty"`
 	Model, Effort, Account string
 	Worker                 string `json:",omitempty"`
 	RunnerDigest           string `json:",omitempty"`
@@ -49,6 +50,11 @@ func (a *AgentExecutor) Execute(ctx context.Context, s *Step) error {
 	role, ok := p.Roles[s.Node.ID]
 	if !ok || role.Instruction == "" || a.Runtime == nil || a.DB == nil || a.Runtime.Name() != s.Node.Provider || s.Node.Context != "fresh" || s.Run.Profile.Policy != domain.Key(p) || p.Project.Project != s.Run.Item.Project || p.Project.Base != s.Run.Profile.Base {
 		return domain.ErrDenied
+	}
+	if s.Node.ID == "implement" {
+		if e := p.CheckSpec(s.Run, s.Inputs["spec"], true); e != nil {
+			return e
+		}
 	}
 	scope := agent.Scope{Run: s.Run.ID, Role: s.Node.ID, Epoch: s.Epoch, Input: s.Input, Policy: s.Run.Profile.Policy, Workspace: domain.Key(s.Run.ID, s.Node.ID, s.Epoch), Model: p.Model, Effort: p.Effort, Account: p.Account}
 	if !scope.Valid() {
@@ -186,7 +192,8 @@ func (a *AgentExecutor) Execute(ctx context.Context, s *Step) error {
 		if e != nil {
 			return e
 		}
-		return plan.Write(s.Output)
+		_, e = plan.WriteReview(s.Output, p.ReviewScope(s.Run.Item))
+		return e
 	case "investigate":
 		s.Output["report.json"] = result.Output
 	case "qa_plan":
@@ -258,6 +265,9 @@ func (a *AgentExecutor) validate(s *Step, raw []byte) error {
 		}
 		if v.Revision != s.Run.Item.Revision || v.Build != s.Run.Profile.Build || v.Target != s.Run.Profile.Target || domain.Key(v.Budget) != domain.Key(s.Run.Workflow.Defaults.Budget) {
 			return domain.ErrStale
+		}
+		if e := v.CheckReview(); e != nil {
+			return e
 		}
 		_, e := v.Assess(a.Policy.Project)
 		return e

@@ -16,6 +16,7 @@ import (
 // Project is non-secret configuration reviewed outside a ticket. Compile
 // returns a static fingerprint and never probes or provisions a service.
 type Project struct {
+	Workspace                                         string `json:",omitempty"`
 	Policy                                            phase.Policy
 	Source, Repository                                tracker.Binding
 	Review                                            tracker.ReviewPolicy
@@ -64,6 +65,9 @@ func (p Project) compile(w workflow.Workflow) (binding, error) {
 	if e != nil || domain.Sensitive(raw) {
 		return invalid("sensitive settings")
 	}
+	if p.Workspace != "" && !domain.ID(p.Workspace) {
+		return invalid("workspace")
+	}
 	k := p.Policy
 	if !domain.ID(k.Project) || !domain.SHA(k.Base) || len(k.AllowedFiles) == 0 || len(k.AllowedChecks) == 0 || !unique(k.AllowedFiles, phase.SafePath) || !unique(k.AllowedChecks, domain.ID) || !domain.ID(p.Build) {
 		return invalid("scope")
@@ -99,7 +103,7 @@ func (p Project) compile(w workflow.Workflow) (binding, error) {
 	if e != nil {
 		return zero, e
 	}
-	policy := AgentPolicy{Model: p.Model, Effort: p.Effort, Account: p.Account, Worker: p.Worker, RunnerDigest: p.Checker, Project: k, Roles: roles, Integration: domain.Key(w.Provider, p.Protocol, p.Source, p.Repository, p.Review)}
+	policy := AgentPolicy{Workspace: p.Workspace, Model: p.Model, Effort: p.Effort, Account: p.Account, Worker: p.Worker, RunnerDigest: p.Checker, Project: k, Roles: roles, Integration: domain.Key(w.Provider, p.Protocol, p.Source, p.Repository, p.Review)}
 	pin := domain.Key(policy)
 	config := DeliveryPolicy{Stage: p.Stage, Build: p.Build, IssuerPolicy: p.IssuerPolicy, Binding: p.Repository.ID, Scope: domain.Key(p.Repository)}
 	targets := []*release.Profile{&config.Stage}

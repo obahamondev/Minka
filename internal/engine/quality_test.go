@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/obahamondev/Minka/internal/agent"
+	"github.com/obahamondev/Minka/internal/design"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/phase"
 	"github.com/obahamondev/Minka/internal/store"
@@ -84,13 +85,16 @@ func TestScopedRework(t *testing.T) {
 			seed.Item.Native = "802"
 			seed.Workflow.Mode = "preview"
 			cfg := AgentPolicy{Model: "stub", Effort: "low", Account: "test", RunnerDigest: domain.Key("runner"), Roles: map[string]Role{"implement": {Instruction: "Apply findings", Schema: json.RawMessage(`{"type":"object"}`)}}, Project: phase.Policy{Project: seed.Item.Project, Base: seed.Profile.Base, AllowedFiles: []string{"main.go"}}}
+			cfg.Project.Target = "local"
+			cfg.Project.Budget = seed.Workflow.Defaults.Budget
+			cfg.Project.AllowedChecks = []string{"http"}
 			seed.Profile.Policy = domain.Key(cfg)
 			adm, e := c.State.Admit(ctx, seed.Item, "new", seed.Workflow, seed.Profile)
 			if e != nil {
 				t.Fatal(e)
 			}
 			c.Refresh = func(context.Context, *store.Run) error { return nil }
-			criteria := []phase.Criterion{{ID: "AC1", Check: "http", Expected: "healthy"}}
+			criteria := []phase.Criterion{{ID: "AC1", Input: "GET /health", Environment: "local", Check: "http", Expected: "healthy"}}
 			head := strings.Repeat("d", 40)
 			makeCandidate := func(s *Step, sha, patch string) error {
 				s.Output["candidate.patch"] = []byte(patch)
@@ -123,10 +127,18 @@ func TestScopedRework(t *testing.T) {
 				}
 				switch s.Node.ID {
 				case "spec":
-					s.Output["spec.md"] = []byte("contract")
-					s.Output["architecture.json"] = []byte("{}")
-					s.Output["delivery-plan.json"] = []byte("{}")
-					return s.Output.JSON("acceptance.json", criteria)
+					ids := []string{"AC1"}
+					d := phase.Design{Project: s.Run.Item.Project, Revision: s.Run.Item.Revision, Base: s.Run.Profile.Base, Requirement: "Readiness check", Outcome: "Status signal", Risk: "low", Rollout: "Local", Rollback: "Discard", Runtime: "go", Artifact: "binary", Build: s.Run.Profile.Build, Target: "local", Staging: "local", Data: "none", Security: "Loopback", Availability: "Local", Decision: "One process", Migration: "none", Alternatives: []string{"Proxy"}, NonGoals: []string{"Deployment"}, Interfaces: []string{"GET /health"}, Criteria: criteria, Tasks: []phase.Task{{ID: "implement", Files: []string{"main.go"}, Criteria: ids}}, Budget: cfg.Project.Budget, Review: design.Model{
+						Schema: design.Schema, Stateless: true, Stores: []design.Store{}, Questions: []design.Question{},
+						Architecture: design.Graph{Nodes: []design.Node{{ID: "readiness", Kind: "api", Tech: "go", Label: "Readiness", Purpose: "Return the local readiness result", Boundary: "Loopback", Status: "planned", Requirements: ids, Sources: []string{"requirement"}}}, Edges: []design.Edge{}},
+						Overview:     design.Overview{Summary: "A probe can check the local process.", Actors: []string{"Probe"}, Journeys: []design.Journey{{ID: "check", Actor: "Probe", Capability: "Check readiness", Input: "HTTP request", Output: "HTTP response", Requirements: ids, Nodes: []string{"readiness"}}}},
+					}}
+					plan, e := d.Compile(cfg.Project)
+					if e != nil {
+						return e
+					}
+					_, e = plan.WriteReview(s.Output, cfg.ReviewScope(s.Run.Item))
+					return e
 				case "implement":
 					if s.Run.Findings != "" {
 						return a.Execute(ctx, s)

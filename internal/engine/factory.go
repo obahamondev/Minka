@@ -37,6 +37,7 @@ type Services struct {
 }
 
 type Factory struct {
+	policy          AgentPolicy
 	controller      Controller
 	intake, signals tracker.Intake
 	scope, graph    string
@@ -79,7 +80,7 @@ func (p Project) Bind(w workflow.Workflow, ops Services) (*Factory, error) {
 	}
 	ops.Repository.Binding = p.Repository
 	intake := tracker.Intake{Adapter: ops.Tickets, State: ops.State, Profile: b.profile, Workflow: w}
-	f := &Factory{intake: intake, signals: intake, scope: domain.Key(from), graph: w.Hash(), verify: ops.VerifyDecision}
+	f := &Factory{policy: b.policy, intake: intake, signals: intake, scope: domain.Key(from), graph: w.Hash(), verify: ops.VerifyDecision}
 	f.signals.Adapter = ops.Repository
 	core := executorFunc(func(ctx context.Context, s *Step) error {
 		switch s.Node.ID {
@@ -118,6 +119,11 @@ func (p Project) Bind(w workflow.Workflow, ops Services) (*Factory, error) {
 			if s.Node.Kind == "agent" {
 				if ops.Runtime.Capabilities() != caps {
 					return domain.ErrDenied
+				}
+				if s.Node.ID == "implement" {
+					if e := b.policy.CheckSpec(s.Run, s.Inputs["spec"], true); e != nil {
+						return e
+					}
 				}
 				if e := ops.PermitTurn(ctx, s.Lease); e != nil {
 					return e
@@ -179,8 +185,14 @@ func (f *Factory) Decide(ctx context.Context, d store.Decision) error {
 	if e = f.controller.Refresh(ctx, r); e != nil {
 		return e
 	}
-	if _, e = f.controller.Read(ctx, r); e != nil {
+	in, e := f.controller.Read(ctx, r)
+	if e != nil {
 		return e
+	}
+	if d.Allow && r.Wait.Node == "spec_gate" {
+		if e = f.policy.CheckSpec(r, in["spec"], false); e != nil {
+			return e
+		}
 	}
 	if e = f.verify(ctx, d, *r.Wait); e != nil {
 		return e
