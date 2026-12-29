@@ -21,9 +21,11 @@ import (
 	"github.com/obahamondev/Minka/internal/release"
 )
 
-const help = `minka-catalog contract | prepare | spec | inspect | approve | implement | receipt | verify-release
+const help = `minka-catalog contract | prepare | spec | inspect | approve | implement | receipt | verify-release | check-smoke
 Use contract for local policy inspection. Use verify-release -sha SHA -digest DIGEST
-with a reviewed inventory on stdin to recheck public Actions. The remaining commands
+with a reviewed inventory on stdin to recheck public Actions.
+Use check-smoke -sha SHA -inventory FILE -digest DIGEST -artifact DIGEST -run ID
+with the HTTP receipt on stdin for offline consistency only. The remaining commands
 require -pilot-state and -state. Use -h after a command for its exact flags.
 Build from a clean reviewed checkout with -buildvcs=true. This CLI cannot deploy.`
 
@@ -57,6 +59,9 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	cmd := args[0]
+	if cmd == "check-smoke" {
+		return checkSmoke(args[1:], os.Stdin)
+	}
 	if cmd == "verify-release" {
 		f := flag.NewFlagSet(cmd, flag.ContinueOnError)
 		f.SetOutput(io.Discard)

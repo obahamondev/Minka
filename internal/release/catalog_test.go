@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/obahamondev/Minka/internal/catalogwork"
 	"github.com/obahamondev/Minka/internal/domain"
 )
 
@@ -60,5 +61,70 @@ func TestCatalogSmokeRequiresFullIndependentCheckSet(t *testing.T) {
 	raw, _ = json.Marshal(v)
 	if _, err := ValidateCatalogSmoke(raw, b, now); err == nil {
 		t.Fatal("invalid second login counted as isolation")
+	}
+}
+
+func TestCatalogHTTPReviewBindsAssetsAndPrivateBytes(t *testing.T) {
+	base, source := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	d := domain.Key("synthetic fixture")
+	files := catalogwork.Digests(catalogwork.Infrastructure())
+	for _, name := range catalogwork.Paths() {
+		if files[name] == "" {
+			files[name] = domain.Key("test", name)
+		}
+	}
+	m, e := inventory(base, source, d, d, d, 1, 1, files)
+	if e != nil {
+		t.Fatal(e)
+	}
+	review, _ := json.Marshal(m)
+	at := time.Now().UTC().Truncate(time.Second)
+	build := CatalogBuild{Version: 1, Team: CatalogVercelTeam, Project: CatalogVercelProject, Supabase: CatalogSupabaseRef, Source: source, Digest: d, Spec: d, Manifest: domain.Hash(review), Run: "1"}
+	no := false
+	v := CatalogSmoke{CatalogBuild: build, Profile: CatalogHTTPProfile, Deployment: "dpl_unit", URL: "https://synthetic.vercel.app", Target: "staging", State: "READY", TrafficPromoted: &no, Verified: at.Add(-time.Minute), SmokeState: "passed", SyntheticItem: "unit", Finished: at}
+	// Structural input only. No host, credentials, Actions job or deployment.
+	for i, id := range catalogHTTPOrder {
+		proof := domain.Key("assertion", id)
+		if i < 3 {
+			proof = files[m.Frontend[i]]
+		}
+		if id == "owner-storage-after-denials" {
+			proof = domain.Key("assertion", "owner-storage-fetch")
+		}
+		status := 200
+		if strings.HasPrefix(id, "other-owner-") && id != "other-owner-list" {
+			status = 403
+		}
+		if strings.HasPrefix(id, "anonymous-") {
+			status = 401
+		}
+		v.Checks = append(v.Checks, CatalogHTTPCheck{ID: id, Status: status, Proof: proof, At: at})
+	}
+	raw, _ := json.Marshal(v)
+	if _, e := ValidateCatalogReleaseSmoke(raw, review, base, build, at); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := ValidateCatalogReleaseSmoke(raw, append(review, '\n'), base, build, at); e == nil {
+		t.Fatal("unreviewed inventory")
+	}
+	for name, change := range map[string]func(*CatalogSmoke){
+		"profile":              func(v *CatalogSmoke) { v.Profile = "catalog.http.v3" },
+		"legacy":               func(v *CatalogSmoke) { v.Profile = "" },
+		"unreviewed script":    func(v *CatalogSmoke) { v.Checks[1].Proof = domain.Key("different script") },
+		"missing stylesheet":   func(v *CatalogSmoke) { v.Checks = append(v.Checks[:2], v.Checks[3:]...) },
+		"reordered checks":     func(v *CatalogSmoke) { v.Checks[7], v.Checks[8] = v.Checks[8], v.Checks[7] },
+		"changed bytes":        func(v *CatalogSmoke) { v.Checks[24].Proof = d },
+		"invalid second login": func(v *CatalogSmoke) { v.Checks[22].Status = 401 },
+		"unprotected upload":   func(v *CatalogSmoke) { v.Checks[23].Status = 201 },
+	} {
+		var changed CatalogSmoke
+		if json.Unmarshal(raw, &changed) != nil {
+			t.Fatal("decode")
+		}
+		change(&changed)
+		bad, _ := json.Marshal(changed)
+		if _, e = ValidateCatalogReleaseSmoke(bad, review, base, build, at); e == nil {
+			t.Error(name)
+		}
 	}
 }

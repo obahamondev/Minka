@@ -70,6 +70,7 @@ type CatalogHTTPCheck struct {
 
 type CatalogSmoke struct {
 	CatalogBuild
+	Profile         string             `json:"smoke_contract,omitempty"`
 	Deployment      string             `json:"deployment_id"`
 	URL             string             `json:"url"`
 	Target          string             `json:"target"`
@@ -107,18 +108,67 @@ func ValidateCatalogSmoke(raw []byte, expected CatalogBuild, now time.Time) (Cat
 		"owner-storage-upload": {200, 201}, "owner-storage-fetch": {200},
 		"other-owner-storage": {403, 404}, "anonymous-storage": {401, 403, 404},
 	}
-	seen := map[string]bool{}
+	if s.Profile != "" {
+		if s.Profile != CatalogHTTPProfile || len(s.Checks) != len(catalogHTTPOrder) {
+			return CatalogSmoke{}, domain.ErrDenied
+		}
+		for _, id := range []string{"frontend-script", "frontend-style", "login-page", "owner-storage-after-denials"} {
+			required[id] = []int{200}
+		}
+		for _, id := range []string{"anonymous-list", "anonymous-read", "anonymous-upload"} {
+			required[id] = []int{401, 403, 404}
+		}
+		required["other-owner-upload"] = []int{403, 404}
+	}
+	seen := map[string]string{}
 	cursor := s.Verified
-	for _, c := range s.Checks {
+	for i, c := range s.Checks {
+		if s.Profile == CatalogHTTPProfile && (c.ID != catalogHTTPOrder[i] || (c.ID == "owner-storage-after-denials" && c.Proof != seen["owner-storage-fetch"])) {
+			return CatalogSmoke{}, domain.ErrDenied
+		}
 		allowed, ok := required[c.ID]
-		if !ok || seen[c.ID] || !slices.Contains(allowed, c.Status) || !domain.Digest(c.Proof) || c.At.Before(cursor) || c.At.After(s.Finished) {
+		if !ok || seen[c.ID] != "" || !slices.Contains(allowed, c.Status) || !domain.Digest(c.Proof) || c.At.Before(cursor) || c.At.After(s.Finished) {
 			return CatalogSmoke{}, domain.ErrDenied
 		}
 		cursor = c.At
-		seen[c.ID] = true
+		seen[c.ID] = c.Proof
 	}
 	if len(seen) != len(required) {
 		return CatalogSmoke{}, domain.ErrDenied
+	}
+	return s, nil
+}
+
+// Receipts without a smoke profile are historical, structural v1 records.
+// The release path always requires the ordered v2 profile and the separately
+// reviewed manifest. No v1 receipt is upgraded by inference.
+const CatalogHTTPProfile = "catalog.http.v2"
+
+var catalogHTTPOrder = [...]string{
+	"frontend", "frontend-script", "frontend-style", "login-page", "ready",
+	"anonymous-list", "owner-list", "anonymous-create", "owner-create", "owner-read",
+	"owner-update", "owner-reload", "other-owner-list", "anonymous-read", "other-owner-read",
+	"other-owner-update", "anonymous-update", "owner-after-denials", "owner-storage-upload",
+	"owner-storage-fetch", "other-owner-storage", "anonymous-storage", "other-owner-upload",
+	"anonymous-upload", "owner-storage-after-denials",
+}
+
+// ValidateCatalogReleaseSmoke ties HTTP evidence to the exact public bytes
+// from the reviewed source. The caller must independently authenticate the
+// control revision, build provenance, staged deployment and hosted job.
+func ValidateCatalogReleaseSmoke(raw, review []byte, controller string, expected CatalogBuild, now time.Time) (CatalogSmoke, error) {
+	s, e := ValidateCatalogSmoke(raw, expected, now)
+	if e != nil || s.Profile != CatalogHTTPProfile {
+		return CatalogSmoke{}, domain.ErrDenied
+	}
+	inv, e := parseCatalog(review, expected.Manifest, controller, expected.Source)
+	if e != nil || inv.Spec != expected.Spec {
+		return CatalogSmoke{}, domain.ErrStale
+	}
+	for i, path := range inv.Frontend {
+		if s.Checks[i].Proof != inv.Files[path] {
+			return CatalogSmoke{}, domain.ErrStale
+		}
 	}
 	return s, nil
 }
