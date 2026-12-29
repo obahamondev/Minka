@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { safeReview, authorizationTarget, issueURL } from '../app/api.ts'
+import { safeReview, authorizationTarget, issueURL, receiptLinks } from '../app/api.ts'
 
 const origin = 'https://console.example'
 const endpoints = {
@@ -82,4 +82,31 @@ test('Tracker receipts deep-link only to the approved provider, tenant and issue
     ])
       assert.equal(issueURL(other, provider, scope, number, tenant), '')
   }
+})
+
+test('A CI link set is indivisible and stays on one authorized candidate run', () => {
+  const root = 'https://github.com/obahamondev/Minka/'
+  const run = root + 'actions/runs/9/'
+  const c = 'a'.repeat(40)
+  const observation = {
+    source: 'operator_observation',
+    ci: 'verified',
+    passed: 3,
+    receipt_digest: 'sha256:' + 'c'.repeat(64),
+    candidate_sha: c,
+    commit_url: root + 'commit/' + c,
+    actions_url: run + 'attempts/2',
+    build_url: run + 'job/11',
+    qa_url: run + 'job/12',
+  }
+  assert.equal(receiptLinks(observation)?.Build, observation.build_url)
+  for (const patch of [
+    { candidate_sha: 'b'.repeat(40) },
+    { ci: 'unverified' },
+    { qa_url: observation.build_url },
+    { build_url: root + 'actions/runs/1/job/11' },
+    { actions_url: run + 'attempts/1?other' },
+    { receipt_digest: null },
+  ])
+    assert.equal(receiptLinks({ ...observation, ...patch }), null)
 })

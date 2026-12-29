@@ -145,3 +145,28 @@ export function issueURL(
     return target
   return ''
 }
+
+// The read-only pilot receipt names one exact candidate, one workflow
+// attempt and two independent jobs. Suppress partial or mixed-run links.
+export function receiptLinks(value?: Record<string, any> | null) {
+  if (
+    !value ||
+    value.ci !== 'verified' ||
+    value.source !== 'operator_observation' ||
+    value.passed !== 3 ||
+    !/^sha256:[a-f0-9]{64}$/.test(value.receipt_digest) ||
+    !/^[a-f0-9]{40}$/.test(value.candidate_sha)
+  )
+    return null
+  const root = 'https://github.com/obahamondev/Minka/'
+  const run =
+    /^https:\/\/github\.com\/obahamondev\/Minka\/actions\/runs\/([1-9]\d*)\/attempts\/[1-9]\d*$/.exec(
+      value.actions_url,
+    )
+  if (!run || value.commit_url !== root + 'commit/' + value.candidate_sha) return null
+  const jobs = root + 'actions/runs/' + run[1] + '/job/'
+  const valid = (u: unknown) =>
+    typeof u === 'string' && u.startsWith(jobs) && /^[1-9]\d*$/.test(u.slice(jobs.length))
+  if (!valid(value.build_url) || !valid(value.qa_url) || value.build_url === value.qa_url) return null
+  return { Commit: value.commit_url, Actions: value.actions_url, Build: value.build_url, QA: value.qa_url }
+}

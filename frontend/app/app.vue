@@ -26,6 +26,8 @@ import {
   ExternalLink,
   Layers3,
 } from 'lucide-vue-next'
+import ExecutionEvidence from './components/ExecutionEvidence.vue'
+import ProjectTimeline from './components/ProjectTimeline.vue'
 import BindingSelect from './components/BindingSelect.vue'
 import TrackerSync from './components/TrackerSync.vue'
 import IssueDelivery from './components/IssueDelivery.vue'
@@ -177,7 +179,8 @@ const canPreview = computed(
       (onboarding.value.connection?.create_configured && onboarding.value.connection?.status === 'verified')),
 )
 const val = (v: any) => (v === null || v === undefined || v === '' ? tr('N/A', 'N/D') : String(v))
-const usd = (v: any) => (v === null || v === undefined ? tr('N/A', 'N/D') : `$${Number(v).toFixed(6)}`)
+const usd = (v: any) =>
+  v === null || v === undefined ? tr('Not measured', 'Sin medir') : `${Number(v).toFixed(6)}`
 const date = (v: any) =>
   v ? new Date(Number(v) * 1000).toLocaleString(lang.value === 'en' ? 'en-US' : 'es-PE') : tr('N/A', 'N/D')
 const tone = (v: any) =>
@@ -644,7 +647,15 @@ function openStream(cursor: string) {
     }
   }
 }
+function inspectTicket(id: string, revision?: number) {
+  if (!['board', 'overview'].includes(active.value)) active.value = 'board'
+  void loadDetail(id, revision)
+}
 async function loadDetail(id: string, revision?: number, open = true) {
+  if (!id) {
+    closeDetail()
+    return
+  }
   const token = ++detailGen,
     scope = base.value
   if (open) {
@@ -666,7 +677,13 @@ async function loadDetail(id: string, revision?: number, open = true) {
     revisions.value = h.revisions
     selectedRevision.value = revision
     activity.value = null
-    if (d.activity && String(d.activity).startsWith(scope + '/tickets/' + enc(id) + '/activity')) {
+    if (
+      d.activity &&
+      [
+        scope + '/tickets/' + enc(id) + '/activity',
+        scope + '/tickets/' + enc(id) + '/activity?revision=' + d.ticket.scope.revision,
+      ].includes(d.activity)
+    ) {
       try {
         const a = await client.get<Obj>(d.activity)
         if (token === detailGen && scope === base.value) activity.value = a
@@ -1310,7 +1327,7 @@ onBeforeUnmount(() => {
               :writable="canEdit"
               @fail="fail"
               @refresh="refreshConnection"
-              @open="loadDetail"
+              @open="inspectTicket"
             />
             <IdentityLinks
               :client="client"
@@ -1492,6 +1509,18 @@ onBeforeUnmount(() => {
                 </p></Card
               ></template
             >
+            <ProjectTimeline
+              v-if="active === 'monitoring'"
+              :key="base"
+              :base="base"
+              :client="client"
+              :fresh="snapshotFresh"
+              :snapshot="snapshot"
+              :lang="lang"
+              :labels="stageLabels"
+              @open="inspectTicket"
+              @fail="fail"
+            />
             <template v-if="active === 'guardrails'"
               ><Card
                 ><div class="section-title">
@@ -1550,52 +1579,8 @@ onBeforeUnmount(() => {
                 <h2>{{ tr('Authorized attempt evidence', 'Evidencia autorizada de intentos') }}</h2>
                 <Badge>{{ val(activity?.source) }}</Badge>
               </div>
-              <p class="muted">
-                {{
-                  tr(
-                    'The API exposes bounded event metadata and receipts, not private prompts or raw transcripts.',
-                    'La API expone metadatos y recibos acotados, no prompts privados ni transcripciones crudas.',
-                  )
-                }}
-              </p>
-              <div v-if="!activity?.attempts?.length" class="empty">
-                {{
-                  tr(
-                    'No recorded agent attempts for this revision.',
-                    'No hay intentos de agentes registrados para esta revisión.',
-                  )
-                }}
-              </div>
-              <div v-for="a in activity?.attempts || []" :key="a.node + '-' + a.attempt" class="attempt">
-                <div class="section-title">
-                  <strong>{{ a.node }} · #{{ a.attempt }}</strong
-                  ><Badge :tone="tone(a.state)">{{ a.state }}</Badge>
-                </div>
-                <p class="muted">
-                  {{ a.provider || tr('No provider', 'Sin proveedor') }} · {{ date(a.started) }} ·
-                  {{ tr('Turn observed', 'Turno observado') }}:
-                  {{ a.turn_observed ? tr('Yes', 'Sí') : tr('No', 'No') }}
-                </p>
-                <div class="property-grid">
-                  <div>
-                    <small>{{ tr('Tokens (cumulative checkpoint)', 'Tokens (checkpoint acumulado)') }}</small
-                    ><strong>{{ val(a.usage?.tokens) }}</strong>
-                  </div>
-                  <div>
-                    <small>{{ tr('Wall ms', 'Tiempo ms') }}</small
-                    ><strong>{{ val(a.wall_ms) }}</strong>
-                  </div>
-                  <div>
-                    <small>{{ tr('Tool requests', 'Solicitudes de herramientas') }}</small
-                    ><strong>{{ val(a.tool_requests) }}</strong>
-                  </div>
-                  <div>
-                    <small>{{ tr('Input digest', 'Digest de entrada') }}</small
-                    ><strong class="mono break">{{ a.input_digest }}</strong>
-                  </div>
-                </div>
-              </div></Card
-            >
+              <ExecutionEvidence :detail="detail" :activity="activity" :lang="lang" thread-view />
+            </Card>
             <Card v-if="active === 'monitoring'"
               ><div class="section-title">
                 <h2>{{ tr('Ticket-wide measured usage', 'Consumo medido del ticket') }}</h2>
@@ -1604,7 +1589,7 @@ onBeforeUnmount(() => {
               <div class="metric-grid compact">
                 <Card
                   ><small>{{ tr('Observed tokens', 'Tokens observados') }}</small
-                  ><strong class="metric">{{ val(usage.tokens) }}</strong></Card
+                  ><strong class="metric">{{ usage.tokens ?? tr('Not measured', 'Sin medir') }}</strong></Card
                 ><Card
                   ><small>{{ tr('Settled USD', 'USD liquidados') }}</small
                   ><strong class="metric word">{{ usd(usage.settled_usd) }}</strong></Card
@@ -1791,7 +1776,7 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <small>{{ tr('Model tokens', 'Tokens del modelo') }}</small
-              ><strong>{{ val(usage.tokens) }}</strong>
+              ><strong>{{ usage.tokens ?? tr('Not measured', 'Sin medir') }}</strong>
             </div>
             <div>
               <small>{{ tr('Settled cost', 'Costo liquidado') }}</small
@@ -1799,7 +1784,7 @@ onBeforeUnmount(() => {
             </div>
             <div>
               <small>ETA</small
-              ><strong>{{ detail.eta ? JSON.stringify(detail.eta) : tr('N/A', 'N/D') }}</strong>
+              ><strong>{{ detail.eta ? JSON.stringify(detail.eta) : tr('Unknown', 'Desconocida') }}</strong>
             </div>
             <div>
               <small>{{ tr('Worker', 'Worker') }}</small
@@ -1810,6 +1795,7 @@ onBeforeUnmount(() => {
               }}</strong>
             </div>
           </div>
+          <ExecutionEvidence :detail="detail" :activity="activity" :lang="lang" />
           <IssueDelivery
             v-if="detail.tracker_sync"
             :key="base + selection"
