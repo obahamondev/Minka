@@ -1,5 +1,23 @@
 [
   [
+    "entry",
+    "Start",
+    "Inicio",
+    "Choose which evidence to inspect",
+    "Elige la evidencia que quieres consultar",
+    "PILOT-42 is a separate recorded model run. The private console in the following screens uses temporary accounts and synthetic tickets. Signing in grants no tracker or worker privileges.",
+    "PILOT-42 muestra una ejecución registrada del modelo. Las capturas siguientes corresponden a una consola privada con cuentas temporales y tickets sintéticos. Iniciar sesión no concede permisos sobre el tracker ni el worker."
+  ],
+  [
+    "onboarding",
+    "First session",
+    "Primera sesión",
+    "Start in a private workspace",
+    "Empieza en un espacio privado",
+    "The operator signs in and chooses a workspace, project and policy. The browser resumes from server state, even after losing a response. This project keeps tickets local.",
+    "El operador inicia sesión y elige espacio, proyecto y política. El navegador recupera el estado del servidor aunque se pierda una respuesta. Este proyecto conserva los tickets de forma local."
+  ],
+  [
     "overview",
     "Overview",
     "Resumen",
@@ -142,5 +160,14 @@
     "Revisar las siete etapas en móvil",
     "The stage list fits a 390-pixel viewport. The browser verifies all seven sections against the same authenticated API.",
     "La lista se adapta a una ventana de 390 píxeles. El navegador verifica las siete secciones con la misma API autenticada."
+  ],
+  [
+    "entry-mobile-es",
+    "Mobile sign-in",
+    "Acceso móvil",
+    "The same boundary on mobile",
+    "Los mismos permisos en el móvil",
+    "The recorded pilot opens without an account. Access to private work still requires sign-in. This browser test covers both themes, translated controls and the keyboard.",
+    "El piloto registrado se abre sin cuenta. El trabajo privado requiere autenticación. La prueba cubre ambos temas, controles traducidos y navegación por teclado."
   ]
 ]

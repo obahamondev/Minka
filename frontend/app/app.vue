@@ -59,6 +59,7 @@ import TicketPages from './components/TicketPages.vue'
 import StageBoard from './components/StageBoard.vue'
 import InfinityGraph from './components/InfinityGraph.vue'
 import PilotLink from './components/PilotLink.vue'
+import EntryPilot from './components/EntryPilot.vue'
 import Button from './components/ui/button/Button.vue'
 import Card from './components/ui/card/Card.vue'
 import Badge from './components/ui/badge/Badge.vue'
@@ -85,6 +86,28 @@ const client = new Client(),
   caps = ref<Obj>({}),
   session = ref<Session | null>(null),
   initialized = ref(false)
+const entryIssue = ref<'credentials' | 'limit' | 'connection' | ''>('')
+const issueText = computed(() => {
+  switch (entryIssue.value) {
+    case 'credentials':
+      return tr(
+        'Check your username and password and try again.',
+        'Revisa tu usuario y contraseña e inténtalo de nuevo.',
+      )
+    case 'limit':
+      return tr(
+        'Sign-in is temporarily limited. Wait before trying again.',
+        'El acceso está limitado temporalmente. Espera antes de volver a intentarlo.',
+      )
+    case 'connection':
+      return tr(
+        'The private console is unavailable. You can still review the recorded pilot.',
+        'La consola privada no está disponible. Aún puedes consultar el piloto registrado.',
+      )
+    default:
+      return ''
+  }
+})
 const signInMethods = ref<Provider[]>([])
 const workspaceList = ref<Workspace[]>([]),
   projectList = ref<Project[]>([]),
@@ -428,14 +451,19 @@ async function restoreDraft(o: Obj) {
   else active.value = 'settings'
 }
 async function bootstrap() {
+  initialized.value = false
+  entryIssue.value = ''
+  clearError()
   try {
     caps.value = await client.get<Obj>(api + '/capabilities')
     session.value = await client.get<Session>(api + '/session')
     client.session = session.value
     await bootMember()
   } catch (e) {
-    if (!(e instanceof ApiError && e.status === 401)) fail(e)
-    else expired()
+    if (e instanceof ApiError && e.status === 401 && caps.value.authentication?.includes('password'))
+      expired()
+    else if (!session.value) entryIssue.value = 'connection'
+    else fail(e)
   } finally {
     initialized.value = true
   }
@@ -512,6 +540,7 @@ async function login(event: SubmitEvent) {
   const user = form.elements.namedItem('username')
   const field = form.elements.namedItem('password')
   if (!(user instanceof HTMLInputElement) || !(field instanceof HTMLInputElement)) return
+  entryIssue.value = ''
   await act(async () => {
     // Submit the values actually filled by the user or password manager.
     // Keep passwords out of Vue state and clear the field before waiting.
@@ -521,7 +550,17 @@ async function login(event: SubmitEvent) {
       false,
     )
     field.value = ''
-    session.value = await sent
+    try {
+      session.value = await sent
+    } catch (e) {
+      // Keep the message identical for an unknown name and a bad password.
+      if (e instanceof ApiError && [401, 429].includes(e.status)) {
+        entryIssue.value = e.status === 401 ? 'credentials' : 'limit'
+        field.focus()
+        return
+      }
+      throw e
+    }
     client.session = session.value
     await bootMember()
   })
@@ -1158,7 +1197,11 @@ watch([theme, lang], () => {
   if (import.meta.client) {
     document.documentElement.dataset.theme = theme.value
     document.documentElement.lang = lang.value
-    localStorage.setItem('minka.preferences', JSON.stringify({ theme: theme.value, lang: lang.value }))
+    try {
+      localStorage.setItem('minka.preferences', JSON.stringify({ theme: theme.value, lang: lang.value }))
+    } catch {
+      // The current language and contrast must work with storage disabled.
+    }
   }
 })
 onMounted(() => {
@@ -1168,6 +1211,7 @@ onMounted(() => {
     if (['en', 'es'].includes(p.lang)) lang.value = p.lang
   } catch {}
   document.documentElement.dataset.theme = theme.value
+  document.documentElement.lang = lang.value
   window.addEventListener('hashchange', openRevision)
   void bootstrap()
   sessionTimer = setInterval(() => {
@@ -1202,75 +1246,108 @@ onBeforeUnmount(() => {
 <template>
   <div class="app-shell">
     <div v-if="!initialized" class="login-shell">
-      <div class="login-panel">
-        <img class="brand-large" :src="'/favicon.svg'" alt="Minka" />
+      <div class="login-panel" role="status" aria-busy="true">
+        <img class="brand-large" src="/favicon.svg" alt="" />
         <h1>Minka</h1>
         <p>{{ tr('Connecting to the control plane…', 'Conectando con el plano de control…') }}</p>
       </div>
     </div>
-    <div v-else-if="!session" class="login-shell">
-      <div class="login-panel">
+    <div v-else-if="!session" class="login-shell entry-shell">
+      <header class="entry-bar">
         <div class="login-brand">
-          <img class="brand-large" :src="'/favicon.svg'" alt="" />
+          <img class="brand-large" src="/favicon.svg" alt="" />
           <div>
             <strong>Minka</strong><small>{{ tr('AI software factory', 'Fábrica de software con IA') }}</small>
           </div>
         </div>
-        <h1>{{ tr('Welcome back', 'Bienvenido') }}</h1>
-        <p class="muted">
-          {{
-            tr(
-              'Sign in to review your projects and tickets.',
-              'Inicia sesión para revisar tus proyectos y tickets.',
-            )
-          }}
-        </p>
-        <form class="stack" method="post" @submit.prevent="login">
-          <label
-            >{{ tr('Username', 'Usuario')
-            }}<input
-              name="username"
-              autocapitalize="none"
-              spellcheck="false"
-              required
-              autocomplete="username" /></label
-          ><label
-            >{{ tr('Password', 'Contraseña')
-            }}<input name="password" required type="password" autocomplete="current-password" /></label
-          ><Button variant="primary" type="submit" :disabled="pending"
-            >{{ tr('Sign in', 'Iniciar sesión') }}<ArrowRight :size="16"
-          /></Button>
-        </form>
-        <div v-if="(caps.authentication || []).filter((p: string) => p !== 'password').length" class="oauth">
-          <span class="muted">{{ tr('Or use an approved identity', 'O usa una identidad aprobada') }}</span
-          ><Button
-            v-for="p in caps.authentication.filter((p: string) => p !== 'password')"
-            :key="p"
-            :disabled="pending"
-            @click="oauth(p)"
-            >{{ p }}</Button
-          >
-        </div>
-        <div v-if="error" class="alert danger" role="alert">{{ error }}</div>
-        <PilotLink :lang="lang" :theme="theme" />
         <div class="session-tools">
-          <Button size="sm" @click="lang = lang === 'en' ? 'es' : 'en'">{{
-            lang === 'en' ? 'ES' : 'EN'
-          }}</Button
-          ><Button size="sm" :aria-label="tr('Change theme', 'Cambiar tema')" @click="changeTheme"
+          <Button
+            size="sm"
+            :aria-label="tr('Switch to Spanish', 'Cambiar a inglés')"
+            @click="lang = lang === 'en' ? 'es' : 'en'"
+            >{{ lang === 'en' ? 'ES' : 'EN' }}</Button
+          >
+          <Button size="sm" :aria-label="tr('Change theme', 'Cambiar tema')" @click="changeTheme"
             ><Sun v-if="theme === 'dark'" :size="16" /><Moon v-else :size="16"
           /></Button>
         </div>
-        <div class="login-note">
-          <LockKeyhole :size="14" />
-          {{
-            tr(
-              'The operator creates accounts for this installation.',
-              'El operador crea las cuentas de esta instalación.',
-            )
-          }}
-        </div>
-      </div>
+      </header>
+      <main class="entry-body">
+        <EntryPilot :lang="lang" :theme="theme" />
+        <section class="login-panel" aria-labelledby="login-title">
+          <div class="entry-console-label">
+            <LockKeyhole :size="15" aria-hidden="true" />{{ tr('Private console', 'Consola privada') }}
+          </div>
+          <h2 id="login-title">{{ tr('Welcome back', 'Bienvenido') }}</h2>
+          <div v-if="entryIssue === 'connection'" class="entry-issue">
+            <p role="alert">{{ issueText }}</p>
+            <Button @click="bootstrap">{{ tr('Retry connection', 'Reintentar conexión') }}</Button>
+          </div>
+          <template v-else>
+            <p class="muted">
+              {{
+                tr(
+                  'Sign in to review your projects and tickets.',
+                  'Inicia sesión para revisar tus proyectos y tickets.',
+                )
+              }}
+            </p>
+            <form
+              class="stack"
+              method="post"
+              :aria-busy="pending"
+              @submit.prevent="login"
+              @input="entryIssue = ''"
+            >
+              <label
+                >{{ tr('Username', 'Usuario')
+                }}<input
+                  name="username"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  required
+                  autocomplete="username" /></label
+              ><label
+                >{{ tr('Password', 'Contraseña')
+                }}<input
+                  name="password"
+                  required
+                  type="password"
+                  autocomplete="current-password"
+                  :aria-describedby="issueText ? 'entry-message' : undefined" /></label
+              ><Button variant="primary" type="submit" :disabled="pending">
+                {{ pending ? tr('Signing in…', 'Accediendo…') : tr('Sign in', 'Iniciar sesión')
+                }}<ArrowRight :size="16" />
+              </Button>
+              <div v-if="issueText" id="entry-message" class="alert danger" role="alert">{{ issueText }}</div>
+            </form>
+            <div
+              v-if="(caps.authentication || []).filter((p: string) => p !== 'password').length"
+              class="oauth"
+            >
+              <span class="muted">{{
+                tr('Or use an approved identity', 'O usa una identidad aprobada')
+              }}</span
+              ><Button
+                v-for="p in caps.authentication.filter((p: string) => p !== 'password')"
+                :key="p"
+                :disabled="pending"
+                @click="oauth(p)"
+                >{{ p }}</Button
+              >
+            </div>
+            <div v-if="error" class="alert danger" role="alert">{{ error }}</div>
+            <p class="login-note">
+              {{
+                tr(
+                  'Ask the operator for an account. Connecting a tracker requires separate permission.',
+                  'Solicita una cuenta al operador. Conectar un gestor de tickets requiere un permiso adicional.',
+                )
+              }}
+            </p>
+          </template>
+        </section>
+      </main>
     </div>
     <template v-else>
       <aside class="sidebar" :inert="overlay">
@@ -1349,8 +1426,15 @@ onBeforeUnmount(() => {
             :aria-busy="busyRead"
             :data-sequence="snapshotFresh ? snapshot?.sequence : undefined"
           >
-            <Badge :tone="tone(streamState)" :data-connection="streamState" role="status"
-              ><span class="status-dot" />{{ wording(streamState) }}</Badge
+            <span class="stream-indicator"
+              ><span>{{ tr('Updates', 'Eventos') }}</span>
+              <Badge
+                :tone="tone(streamState)"
+                :data-connection="streamState"
+                role="status"
+                :aria-label="tr('Project updates', 'Actualizaciones del proyecto')"
+                ><span class="status-dot" />{{ wording(streamState) }}</Badge
+              > </span
             ><Button
               variant="ghost"
               size="sm"

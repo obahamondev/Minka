@@ -9,6 +9,7 @@ import { createHash, randomBytes, X509Certificate } from 'node:crypto'
 import { request } from 'node:https'
 import { chromium, expect } from '@playwright/test'
 import { checkPilot, checkPilotDialog } from './verify-pilot.mjs'
+import { checkEntry, checkRejectedLogin } from './verify-entry.mjs'
 import { verifyTour } from './guide/export.mjs'
 const bin = resolve(process.env.MINKA_BINARY || '../bin/minka')
 const root = await mkdtemp(join(tmpdir(), 'minka-ui-test-'))
@@ -84,18 +85,22 @@ try {
   page.on('console', (e) => {
     if (/refused to|Content Security Policy/i.test(e.text())) messages.push('csp: ' + e.text())
   })
-  await page.goto(origin, { waitUntil: 'domcontentloaded' })
-  await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
+  await checkEntry(page, origin, out, result.checks)
   await expect(page.getByRole('button', { name: 'Change theme' })).toBeVisible()
   await expect(page.getByRole('button', { name: /^$/ })).toHaveCount(0)
   await checkPilotDialog(page)
   result.checks.push('Read-only historical example rejects a changed copy and returns focus without writing')
+  await checkRejectedLogin(page, origin, pw())
+  result.checks.push(
+    'Rejected local sign-in clears the password, keeps credentials out of the view and restores focus',
+  )
   await page.getByLabel('Username').fill('operator')
   await page.getByLabel('Password').fill(owner)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   const setup = page.getByTestId('setup-journey')
   await expect(setup).toHaveAttribute('data-step', 'create_or_select_workspace')
+  await page.screenshot({ path: join(out, 'minka-onboarding.png'), animations: 'disabled' })
   await setup.getByRole('button', { name: 'Choose workspace' }).click()
   await expect(page.getByLabel('Workspace name')).toBeFocused()
   result.checks.push('Packaged SPA login against Go session API')

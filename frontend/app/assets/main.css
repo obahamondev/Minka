@@ -928,6 +928,157 @@ th {
 .login-panel .button-primary {
   width: 100%;
 }
+.stream-indicator {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.login-shell.entry-shell {
+  grid-template-columns: minmax(0, 1100px);
+  place-content: center;
+  gap: clamp(22px, 5vh, 58px);
+  padding: clamp(25px, 5vw, 72px);
+  background:
+    radial-gradient(
+      ellipse 66% 65% at 15% 20%,
+      color-mix(in srgb, var(--brand) 7%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      ellipse 45% 80% at 87% 68%,
+      color-mix(in srgb, var(--brand2) 9%, transparent),
+      transparent
+    ),
+    var(--bg);
+}
+.entry-bar,
+.entry-body {
+  width: 100%;
+  min-width: 0;
+}
+.entry-bar,
+.entry-bar .login-brand,
+.entry-console-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.entry-bar {
+  justify-content: space-between;
+}
+.entry-bar .login-brand,
+.entry-bar .session-tools {
+  margin: 0;
+}
+.entry-bar .brand-large {
+  width: 49px;
+  height: 49px;
+}
+.entry-bar .session-tools {
+  flex-wrap: nowrap;
+}
+.entry-bar .session-tools button {
+  min-width: 40px;
+  min-height: 40px;
+}
+.entry-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.28fr) minmax(330px, 1fr);
+  align-items: center;
+  gap: clamp(30px, 6vw, 98px);
+}
+.entry-body .login-panel {
+  justify-self: end;
+  min-width: 0;
+}
+.entry-console-label {
+  color: var(--muted);
+  letter-spacing: 0.075em;
+  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 700;
+}
+.entry-body .login-panel h2 {
+  font-size: 28px;
+  line-height: 1.2;
+  margin: 14px 0 8px;
+  letter-spacing: -0.03em;
+}
+.entry-body .login-note {
+  font-size: 12px;
+  margin: 18px 0 0;
+}
+.entry-body .login-panel .stack {
+  gap: 17px;
+  margin: 23px 0 0;
+}
+.entry-body .login-panel :is(input, .button-primary) {
+  min-height: 46px;
+}
+.entry-body .login-panel .button-primary {
+  margin-top: 4px;
+}
+.entry-body .login-panel .button-primary:focus-visible {
+  outline-offset: 4px;
+}
+.entry-issue {
+  margin-top: 16px;
+}
+.entry-issue p {
+  margin: 0;
+}
+.entry-issue .button {
+  margin-top: 12px;
+}
+@media (min-width: 860px) and (max-height: 760px) {
+  .login-shell.entry-shell {
+    padding-block: 24px;
+    gap: 24px;
+  }
+}
+@media (max-width: 859px) {
+  .login-shell.entry-shell {
+    grid-template-columns: minmax(0, 510px);
+    padding: 20px clamp(16px, 5vw, 32px) 30px;
+    gap: 24px;
+  }
+  .entry-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+  .entry-body .login-panel {
+    width: 100%;
+    padding: 23px;
+  }
+  .entry-bar .brand-large {
+    width: 38px;
+    height: 38px;
+  }
+  .entry-bar .login-brand small {
+    display: none;
+  }
+  .entry-body .login-panel h2 {
+    font-size: 24px;
+  }
+  .entry-body .login-panel input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 400px) {
+  .entry-bar .login-brand strong {
+    font-size: 21px;
+  }
+  .entry-body .login-panel {
+    padding: 19px;
+  }
+  .entry-body .login-panel .stack {
+    gap: 12px;
+    margin-top: 15px;
+  }
+}
+
 .compact {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }

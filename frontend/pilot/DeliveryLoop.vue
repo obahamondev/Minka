@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
+// An entry preview and the full-screen review can share one document.
+const prefix = useId()
 defineProps<{ lang: 'en' | 'es' }>()
 const p = (n: number) => {
   const a = (-0.36 + (2 * n) / 7) * Math.PI
@@ -32,57 +34,57 @@ const nodes = computed(() =>
   <div class="weave">
     <svg class="weave-art" viewBox="0 0 672 202" aria-hidden="true" focusable="false">
       <defs>
-        <linearGradient id="weave-ink" gradientUnits="userSpaceOnUse" x1="94" x2="578" y1="35" y2="52">
+        <linearGradient :id="prefix + '-ink'" gradientUnits="userSpaceOnUse" x1="94" x2="578" y1="35" y2="52">
           <stop offset="0" stop-color="#0cbcac" />
           <stop offset=".29" stop-color="#41dec7" />
           <stop offset=".54" stop-color="#228ae6" />
           <stop offset=".78" stop-color="#6651eb" />
           <stop offset="1" stop-color="#ad82ff" />
         </linearGradient>
-        <path id="weave-path" :d="curve" />
-        <path id="weave-bridge" :d="front" />
+        <path :id="prefix + '-path'" :d="curve" />
+        <path :id="prefix + '-bridge'" :d="front" />
       </defs>
       <g fill="none" stroke-linejoin="round">
         <use
-          href="#weave-path"
+          :href="'#' + prefix + '-path'"
           transform="translate(0 8)"
           stroke="#060f22"
           stroke-opacity=".28"
           stroke-width="30"
         />
-        <use href="#weave-path" transform="translate(0 4)" stroke="#264695" stroke-width="26" />
-        <use href="#weave-path" stroke="url(#weave-ink)" stroke-width="26" />
+        <use :href="'#' + prefix + '-path'" transform="translate(0 4)" stroke="#264695" stroke-width="26" />
+        <use :href="'#' + prefix + '-path'" :stroke="'url(#' + prefix + '-ink)'" stroke-width="26" />
         <use
-          href="#weave-path"
+          :href="'#' + prefix + '-path'"
           transform="translate(0 -4)"
           stroke="white"
           stroke-opacity=".18"
           stroke-width="13"
         />
         <use
-          href="#weave-path"
+          :href="'#' + prefix + '-path'"
           transform="translate(0 -9)"
           stroke="white"
           stroke-opacity=".5"
           stroke-width="1.6"
         />
         <use
-          href="#weave-bridge"
+          :href="'#' + prefix + '-bridge'"
           transform="translate(0 6)"
           stroke="#11274c"
           stroke-opacity=".45"
           stroke-width="28"
         />
-        <use href="#weave-bridge" stroke="url(#weave-ink)" stroke-width="26" />
+        <use :href="'#' + prefix + '-bridge'" :stroke="'url(#' + prefix + '-ink)'" stroke-width="26" />
         <use
-          href="#weave-bridge"
+          :href="'#' + prefix + '-bridge'"
           transform="translate(0 -4)"
           stroke="white"
           stroke-opacity=".2"
           stroke-width="13"
         />
         <use
-          href="#weave-bridge"
+          :href="'#' + prefix + '-bridge'"
           transform="translate(0 -9)"
           stroke="white"
           stroke-opacity=".5"
