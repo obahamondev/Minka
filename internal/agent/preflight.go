@@ -46,6 +46,38 @@ func (w *wire) limits(v limits) error {
 	return nil
 }
 
+type CatalogPage struct {
+	Data []struct {
+		Model                     string
+		Hidden                    bool
+		SupportedReasoningEfforts []struct{ ReasoningEffort string }
+	}
+	NextCursor *string
+}
+
+func (page CatalogPage) Supports(model, effort string) bool {
+	for _, entry := range page.Data {
+		if !entry.Hidden && entry.Model == model {
+			for _, option := range entry.SupportedReasoningEfforts {
+				if option.ReasoningEffort == effort {
+					return true
+				}
+			}
+		}
+	}
+
+	return false
+}
+
+type AccountLimits struct {
+	OrdinaryUsageAllowed *bool
+	RateLimits           *limits
+}
+
+func (q AccountLimits) Included() bool {
+	return q.OrdinaryUsageAllowed != nil && *q.OrdinaryUsageAllowed && q.RateLimits != nil && new(wire).limits(*q.RateLimits) == nil
+}
+
 // inspect runs before thread/start, on an isolated and explicitly authorized
 // supervisor connection. This never starts a login or requests a token refresh.
 func (w *wire) inspect(ctx context.Context, model, effort string, report *Preflight) error {
@@ -74,26 +106,11 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 	report.ChatGPT = true
 	params := fields{"limit": 100, "includeHidden": false, "modelProvider": "openai"}
 	for i := 0; i < 4; i++ {
-		var page struct {
-			Data []struct {
-				Model                     string
-				Hidden                    bool
-				SupportedReasoningEfforts []struct{ ReasoningEffort string }
-			}
-			NextCursor *string
-		}
+		var page CatalogPage
 		if e := w.rpc(ctx, 11+i, "model/list", params, &page); e != nil {
 			return e
 		}
-		for _, entry := range page.Data {
-			if !entry.Hidden && entry.Model == model {
-				for _, option := range entry.SupportedReasoningEfforts {
-					if option.ReasoningEffort == effort {
-						report.ModelAndEffort = true
-					}
-				}
-			}
-		}
+		report.ModelAndEffort = page.Supports(model, effort)
 		if report.ModelAndEffort || page.NextCursor == nil || *page.NextCursor == "" {
 			break
 		}
@@ -105,10 +122,7 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 	if !report.ModelAndEffort {
 		return domain.ErrDenied
 	}
-	var state struct {
-		OrdinaryUsageAllowed *bool
-		RateLimits           *limits
-	}
+	var state AccountLimits
 	if e := w.rpc(ctx, 15, "account/rateLimits/read", fields{}, &state); e != nil {
 		return e
 	}

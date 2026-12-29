@@ -49,6 +49,13 @@ func TestLocalSupervisor(t *testing.T) {
 		t.Fatal(e)
 	}
 	p := Profile{Project: "demo", Socket: filepath.Join(dir, "worker.sock"), WorkDir: filepath.Join(dir, "workspace"), Model: "example", Effort: "medium", Account: "trial", WorkerDigest: domain.Key("image"), CheckerRoot: filepath.Join(dir, "go"), CheckerDigest: domain.Key("tools"), Toolchain: "go1.26.12"}
+	for _, socket := range []string{filepath.Join(p.CheckerRoot, "socket"), filepath.Join(p.WorkDir, "socket")} {
+		other := p
+		other.Socket = socket
+		if other.valid() {
+			t.Fatal("authority exposed to worker")
+		}
+	}
 	path := filepath.Join(dir, "worker.json")
 	raw, _ := json.Marshal(p)
 	if e := os.WriteFile(path, raw, 0600); e != nil {

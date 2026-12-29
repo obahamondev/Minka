@@ -15,6 +15,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -62,17 +63,27 @@ func Read(path string) (Profile, error) {
 		return v, domain.ErrDenied
 	}
 	defer file.Close()
+	info, e := file.Stat()
+	if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Nlink != 1 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return Profile{}, domain.ErrDenied
+	}
 	data, e := io.ReadAll(io.LimitReader(file, 16385))
-	if e != nil || len(data) > 16384 || domain.Sensitive(data) || domain.Strict(data, &v) != nil || !v.valid() {
+	if e != nil || len(data) > 16384 || domain.Sensitive(data) || domain.Strict(data, &v) != nil || !v.valid() || within(abs, v.WorkDir) || within(abs, v.CheckerRoot) {
 		return Profile{}, domain.ErrDenied
 	}
 	return v, nil
+}
+func within(path, base string) bool {
+	return path == base || strings.HasPrefix(path, base+string(filepath.Separator))
 }
 func (p Profile) valid() bool {
 	if !domain.ID(p.Project) || !domain.ID(p.Account) || !domain.ID(p.Model) || !domain.ID(p.Toolchain) || !domain.Digest(p.WorkerDigest) || !domain.Digest(p.CheckerDigest) || p.WorkerDigest == p.CheckerDigest {
 		return false
 	}
 	if p.Effort != "low" && p.Effort != "medium" && p.Effort != "high" {
+		return false
+	}
+	if within(p.Socket, p.WorkDir) || within(p.Socket, p.CheckerRoot) || within(p.WorkDir, p.CheckerRoot) || within(p.CheckerRoot, p.WorkDir) {
 		return false
 	}
 	for _, s := range []string{p.Socket, p.WorkDir, p.CheckerRoot} {
@@ -86,6 +97,7 @@ func (p Profile) valid() bool {
 // A supervisor receives a fixed action plus identity hashes. It must bind
 // approvals to an authenticated operator and a current policy on its side.
 type Request struct {
+	Issued                                                                                           int64
 	Protocol, Nonce, Action, Project, Account, Model, Effort, WorkerDigest, CheckerDigest, Toolchain string
 	Ticket, Policy                                                                                   string
 	Decision                                                                                         *store.Decision  `json:",omitempty"`
@@ -103,7 +115,9 @@ type conn struct {
 }
 
 func (c *conn) Read(p []byte) (int, error) { return c.reader.Read(p) }
-func peer(c *net.UnixConn) bool {
+
+// SamePeer enforces the service UID on both ends of the worker socket.
+func SamePeer(c *net.UnixConn) bool {
 	raw, e := c.SyscallConn()
 	if e != nil {
 		return false
@@ -120,6 +134,7 @@ func (p Profile) exchange(ctx context.Context, r Request) (Response, io.ReadWrit
 	if !p.valid() || !owned(filepath.Dir(p.Socket), os.ModeDir) || !owned(p.Socket, os.ModeSocket) {
 		return v, nil, ErrSupervisor
 	}
+	r.Issued = time.Now().Unix()
 	r.Protocol, r.Nonce, r.Project, r.Account, r.Model, r.Effort = Protocol, rand.Text(), p.Project, p.Account, p.Model, p.Effort
 	r.WorkerDigest, r.CheckerDigest, r.Toolchain = p.WorkerDigest, p.CheckerDigest, p.Toolchain
 	data, e := json.Marshal(r)
@@ -138,7 +153,7 @@ func (p Profile) exchange(ctx context.Context, r Request) (Response, io.ReadWrit
 		}
 	}()
 	unix, ok := link.(*net.UnixConn)
-	if !ok || !peer(unix) {
+	if !ok || !SamePeer(unix) {
 		return v, nil, ErrSupervisor
 	}
 	end := time.Now().Add(5 * time.Second)
