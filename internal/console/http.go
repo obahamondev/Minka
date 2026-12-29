@@ -105,6 +105,9 @@ func NewWithBindings(s *Store, origin string, providers Providers, bindings *Tra
 	c.mux.HandleFunc("POST "+api+"/auth/login", c.login)
 	c.mux.HandleFunc("POST "+api+"/auth/{provider}/start", c.start)
 	c.mux.HandleFunc("GET "+api+"/auth/{provider}/callback", c.callback)
+	c.mux.HandleFunc("GET "+api+"/auth/complete", func(w http.ResponseWriter, r *http.Request) {
+		respond(w, 200, object{"next": api + "/session"})
+	})
 	c.mux.HandleFunc("POST "+api+"/auth/renew", c.rotate)
 	c.mux.HandleFunc("POST "+api+"/auth/logout", c.rotate)
 	c.route("GET "+api+"/session", "", func(q *request) (any, error) { return q.who, nil })

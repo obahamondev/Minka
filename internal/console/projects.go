@@ -207,6 +207,9 @@ func grant(q *request) (any, error) {
 			}
 		}
 	}
+	if e := q.expireRequests(uid); e != nil {
+		return nil, e
+	}
 	return object{"workspace": q.w, "version": version, "user_id": uid, "role": v.Role, "projects": v.Projects}, nil
 }
 

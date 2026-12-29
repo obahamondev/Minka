@@ -198,8 +198,11 @@ func TestCredentialsAndCallback(t *testing.T) {
 	start = anon.request("POST", api+"/auth/google/start", object{}, "")
 	co = start.Result().Cookies()[0]
 	w = callback("google", co.Value)
-	if w.Code != 303 || strings.Contains(w.Header().Get("Location"), "code=") || callback("google", co.Value).Code != 401 || a.mock.calls != 2 {
+	if w.Code != 303 || w.Header().Get("Location") != api+"/auth/complete" || callback("google", co.Value).Code != 401 || a.mock.calls != 2 {
 		t.Fatal("replay or callback disclosure", w.Code)
+	}
+	if landing := anon.call(200, w.Header().Get("Location"), nil); landing["next"] != api+"/session" || len(landing) != 1 {
+		t.Fatal("cross-site return exposed session")
 	}
 	for _, v := range w.Result().Cookies() {
 		if v.Name == sid {
@@ -501,5 +504,37 @@ func TestSchemaAndExpiry(t *testing.T) {
 	}
 	if _, e := Open(t.Context(), a.root); e == nil {
 		t.Fatal("newer schema accepted")
+	}
+}
+
+func TestRevocationCancelsPendingReview(t *testing.T) {
+	a := setup(t)
+	owner := a.person("owner", true)
+	editor := a.person("editor", false)
+	w, p, base := owner.project()
+	cfg, d, _ := example(t)
+	owner.call(200, base+"/configure", object{"config": cfg, "expected_version": 0})
+	owner.grant(w, p, "editor", 0, editor)
+	preview := editor.call(200, base+"/tickets/preview", object{"expected_version": 1, "draft": d})
+	id := editor.call(200, base+"/tickets/confirm", object{"digest": preview["digest"]})["ticket"].(string)
+	url := base + "/tickets/" + id
+	scope := editor.call(200, url, nil)["ticket"].(map[string]any)
+	body := object{"revision": 1, "revision_digest": scope["revision_digest"], "message": "Use error codes", "restart_node": "spec", "justification": "Readability"}
+	ask := func() (string, object) {
+		req := editor.call(200, url+"/guidance", body)["request"].(map[string]any)
+		return base + "/inbox/" + req["id"].(string) + "/decision", object{"subject": req["subject"], "decision": "approve", "revision": 1, "reason": "Reviewed the request"}
+	}
+	route, decision := ask()
+	owner.grant(w, p, "viewer", 1, editor)
+	owner.grant(w, p, "editor", 2, editor)
+	owner.call(409, route, decision)
+	if current := owner.call(200, url, nil)["ticket"].(map[string]any); current["revision_digest"] != scope["revision_digest"] {
+		t.Fatal("stale proposal survived revocation")
+	}
+	route, decision = ask()
+	owner.call(200, route, decision)
+	history := owner.call(200, url+"/revisions", nil)["revisions"].([]any)
+	if len(history) != 2 || history[0].(map[string]any)["author"] != editor.id {
+		t.Fatal("reviewer claimed authorship")
 	}
 }

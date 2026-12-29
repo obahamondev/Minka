@@ -43,9 +43,10 @@ func (c *Server) completeLogin(w http.ResponseWriter, r *http.Request, uid, prio
 		return
 	}
 	cookie(w, sid, sess.token, sess.Expires, http.SameSiteStrictMode)
-	// Remove the authorization code from the location and browser history.
+	// The Strict session cookie can be withheld along a cross-site redirect.
+	// Land on a clean same-origin URL before asking for the session.
 	if r.Method == "GET" {
-		http.Redirect(w, r, api+"/session", http.StatusSeeOther)
+		http.Redirect(w, r, api+"/auth/complete", http.StatusSeeOther)
 		return
 	}
 	respond(w, 200, sess)
@@ -141,6 +142,10 @@ func (c *Server) start(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, object{"authorization_url": f.URL})
 }
 func (c *Server) callback(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "GET" {
+		fail(w, errUnauthenticated)
+		return
+	}
 	if !c.authAllowed(r) {
 		fail(w, errLimit)
 		return

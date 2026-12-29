@@ -154,7 +154,7 @@ func (q *request) addRevision(p Plan, rev int64, d Draft, approval string) error
 func (q *request) revision(p Plan, rev int64, d Draft, approval, state string) error {
 	raw, _ := json.Marshal(d)
 	digest := domain.Key("local.revision.v1", q.w, q.p, q.t, rev, p.Digest, d, approval)
-	if _, e := q.tx.Exec("INSERT INTO revisions VALUES(?,?,?,?,?,?,?,?,?)", q.w, q.p, q.t, rev, q.who.User.ID, raw, digest, q.now, approval); e != nil {
+	if _, e := q.tx.Exec("INSERT INTO revisions VALUES(?,?,?,?,(SELECT creator FROM tickets WHERE workspace=? AND project=? AND id=?),?,?,?,?)", q.w, q.p, q.t, rev, q.w, q.p, q.t, raw, digest, q.now, approval); e != nil {
 		return e
 	}
 	if _, e := q.tx.Exec("INSERT INTO admissions(workspace,project,ticket,revision,status,updated) VALUES(?,?,?,?,?,?)", q.w, q.p, q.t, rev, state, q.now); e != nil {

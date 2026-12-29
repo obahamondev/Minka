@@ -309,3 +309,44 @@ func decide(q *request) (any, error) {
 	}
 	return next, nil
 }
+
+// A later role grant must not revive an old request to change the project.
+// Keep the immutable proposal and its last status available for audit.
+func (q *request) expireRequests(uid string) error {
+	rows, e := q.tx.Query(`UPDATE inbox SET status='superseded' WHERE workspace=? AND author=? AND status='pending'
+ AND NOT EXISTS (SELECT 1 FROM members m LEFT JOIN project_members x
+ ON x.workspace=m.workspace AND x.project=inbox.project AND x.user_id=m.user_id
+ WHERE m.workspace=inbox.workspace AND m.user_id=inbox.author AND (m.role IN ('owner','admin') OR x.role='editor'))
+ RETURNING project,ticket,revision,subject`, q.w, uid)
+	if e != nil {
+		return e
+	}
+	type removed struct {
+		project, ticket, subject string
+		rev                      int64
+	}
+	var affected []removed
+	for rows.Next() {
+		var r removed
+		if e = rows.Scan(&r.project, &r.ticket, &r.rev, &r.subject); e != nil {
+			rows.Close()
+			return e
+		}
+		affected = append(affected, r)
+	}
+	if e = rows.Err(); e != nil {
+		rows.Close()
+		return e
+	}
+	if e = rows.Close(); e != nil {
+		return e
+	}
+	for _, r := range affected {
+		event := *q
+		event.p, event.t = r.project, r.ticket
+		if e = event.emit(r.rev, "review_superseded", "spec", "author_revoked", r.subject); e != nil {
+			return e
+		}
+	}
+	return nil
+}
