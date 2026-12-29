@@ -248,10 +248,27 @@ async function request(confirm = false) {
     const value = await props.client.post<Obj>(at + (confirm ? '' : '/preview'), data)
     if (!live || endpoint.value !== at || ticket.value.revision_digest !== data.revision_digest) return
     if (confirm) {
-      if (value.request) {
-        emit('recorded')
+      const receipt = value.request
+      if (
+        !receipt?.id ||
+        receipt.status !== 'pending' ||
+        receipt.ticket !== ticket.value.scope.ticket ||
+        receipt.revision !== data.revision ||
+        receipt.author !== props.actor ||
+        value.next !== 'review_inbox' ||
+        value.execution_authorized !== false ||
+        (data.accepted &&
+          (receipt.proposal?.accepted !== true || receipt.proposal?.preview_digest !== data.preview_digest))
+      ) {
         invalidate()
+        error.value = tr(
+          'Unconfirmed request. Check the decision inbox before trying again.',
+          'Solicitud sin confirmar. Revisa la bandeja de decisiones antes de volver a intentarlo.',
+        )
+        return
       }
+      emit('recorded')
+      invalidate()
       return
     }
     if (JSON.stringify(data) !== JSON.stringify(body())) return
@@ -431,9 +448,13 @@ async function request(confirm = false) {
         )
       }}
     </p>
-    <template v-if="review && ['confirm_change', 'answer_question'].includes(review.next)">
+    <form
+      v-if="review && ['confirm_change', 'answer_question'].includes(review.next)"
+      class="stack"
+      @submit.prevent="request(true)"
+    >
       <label class="check-line">
-        <input type="checkbox" v-model="accepted" :disabled="pending" />
+        <input type="checkbox" v-model="accepted" :disabled="pending" required />
         {{
           review.next === 'confirm_change'
             ? tr(
@@ -443,10 +464,10 @@ async function request(confirm = false) {
             : tr('Send this question to the inbox.', 'Enviar esta pregunta a la bandeja.')
         }}
       </label>
-      <Button variant="primary" :disabled="!accepted || !eligible" @click="request(true)">{{
+      <Button type="submit" variant="primary" :disabled="!accepted || !eligible">{{
         tr('Send to inbox', 'Enviar a la bandeja')
       }}</Button>
-    </template>
+    </form>
   </div>
 </template>
 <style scoped>

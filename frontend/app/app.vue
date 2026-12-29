@@ -688,9 +688,14 @@ function openStream(cursor: string) {
         return
       }
       seq = e.sequence
+      // A mutation may have already fetched this revision before its SSE
+      // echo arrives. Advance the stream cursor without disabling an active
+      // review for an identical snapshot. A real sequence gap still resets.
+      if (snapshot.value && snapshot.value.sequence >= seq) return
       clearTimeout(refreshTimer)
       refreshTimer = setTimeout(() => {
-        if (scope === gen) void refreshSnapshot(false)
+        if (scope === gen && current === stream && (!snapshot.value || snapshot.value.sequence < seq))
+          void refreshSnapshot(false)
       }, 180)
     } catch {
       streamState.value = 'stale'

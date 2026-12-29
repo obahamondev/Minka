@@ -233,14 +233,34 @@ try {
   await page.screenshot({ path: join(out, 'minka-impact.png') })
   await change.getByLabel('Requested stage').selectOption('intake')
   await change.getByLabel('Scope of change').fill('Clarify the intake evidence')
-  await change.getByRole('button', { name: 'Preview impact' }).click()
+  const [previewResponse] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/transitions/preview') && r.request().method() === 'POST'),
+    change.getByRole('button', { name: 'Preview impact' }).click(),
+  ])
+  const stagePreview = await previewResponse.json()
+  if (!previewResponse.ok() || stagePreview.next !== 'confirm_change' || !stagePreview.preview_digest)
+    throw Error('No eligible intake preview')
   const submit = change.getByRole('button', { name: 'Send to inbox' })
   await expect(submit).toBeDisabled()
   const consent = change.getByRole('checkbox')
   await expect(consent).toBeVisible()
   await consent.check()
   await expect(submit).toBeEnabled()
-  await submit.click()
+  const [sent] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/transitions') && r.request().method() === 'POST', {
+      timeout: 10000,
+    }),
+    submit.click(),
+  ])
+  if (!sent.ok()) throw Error('Transition request rejected. HTTP ' + sent.status())
+  const acknowledged = await sent.json()
+  if (
+    sent.request().postDataJSON().preview_digest !== stagePreview.preview_digest ||
+    acknowledged.request?.proposal?.preview_digest !== stagePreview.preview_digest ||
+    acknowledged.request?.status !== 'pending' ||
+    acknowledged.execution_authorized !== false
+  )
+    throw Error('Wrong change acknowledgement or unexpected execution authority')
   await expect(page.getByRole('heading', { name: 'Decision inbox' })).toBeVisible()
   await page.locator('.ticket-row').first().click()
   await expect(page.getByRole('dialog').getByText('Impact review')).toBeVisible()
