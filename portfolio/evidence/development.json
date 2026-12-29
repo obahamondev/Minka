@@ -1,0 +1,25 @@
+{
+  "Repository": "obahamondev/Minka",
+  "Branch": "codex/core-fixture",
+  "SHA": "07dee294fedbe1abface93ee3295040b29800134",
+  "Workflow": ".github/workflows/development.yml",
+  "Conclusion": "success",
+  "URL": "https://github.com/obahamondev/Minka/actions/runs/52452866552/attempts/1",
+  "Proof": "sha256:7db80667394f263dfcfd5d39ba251a0cf579cceec55062cbecfade7b0d371344",
+  "Run": 52452866552,
+  "Attempt": 1,
+  "Job": 162262976455,
+  "Completed": "2026-12-29T05:02:32Z",
+  "Started": "2026-12-29T04:59:10Z",
+  "JobSeconds": 202,
+  "VerifiedSteps": [
+    "Bind to the invoking workflow commit",
+    "Verify locked sources, compile and run the required suite",
+    "Check SQLite and PostgreSQL contracts over verified TLS",
+    "Verify AWS adapter contracts and synthesize CDK offline",
+    "Check the offline operator image without a registry",
+    "Compile and test the isolated Go sandbox without credentials",
+    "Check the official offline Codex App Server without a turn",
+    "Report worker readiness without granting a session"
+  ]
+}
