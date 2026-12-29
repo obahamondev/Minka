@@ -4,7 +4,7 @@ Esta carpeta contiene el plano de control con la interfaz embebida. El ejecutabl
 
 ## Piloto portable de 90 segundos
 
-Abre `evidence/PILOT-42.html` y elige **ES**. También puedes crear otro archivo con `./bin/minka evidence -out PILOT-42.html`. La vista abre sin conexión. Las cifras provienen del piloto portable y la última pantalla compara el informe original con una copia alterada. El recibo no permite ejecutar el worker ni desplegar. El archivo `evidence/pilot-42.json` contiene el informe público saneado.
+Para ensayar en Mac basta el HTML descargado. En Finder elige **Abrir con** y selecciona el navegador. No necesitas instalar la aplicación ni ejecutar el binario para Linux. Si usas la carpeta del paquete, abre `evidence/PILOT-42.html` y elige **ES**. También puedes crear otro archivo con `./bin/minka evidence -out PILOT-42.html`. La vista abre sin conexión. Las cifras provienen del piloto portable y la última pantalla compara el informe original con una copia alterada. El recibo no permite ejecutar el worker ni desplegar. El archivo `evidence/pilot-42.json` contiene el informe público saneado.
 
 Una vez verificada la entrega, comprueba una copia del visor antes de abrirla con `./bin/minka evidence -verify-viewer-stdin < evidence/PILOT-42.html`. El comando compara todos los bytes con los del visor incluido en este binario y devuelve la revisión y dos huellas. No abre el documento ni requiere conexión. Un HTML de otra compilación puede diferir aunque documente el mismo piloto.
 
@@ -84,17 +84,20 @@ Los avisos en `notices` corresponden a las dependencias incluidas. Esta entrega 
 
 ## Adjuntar comprobantes de GitHub
 
-Al empaquetar en `codex/product-integration`, usa los identificadores de los flujos de integración, del navegador y nativo que correspondan a un mismo SHA. El primer identificador es obligatorio si se solicitan comprobantes. Añade primero el del navegador y, si está disponible, el de macOS. Algunos cambios no activan los tres flujos.
+Usa la rama exacta del commit revisado, `codex/readiness-review` o `codex/product-integration`. Si solicitas comprobantes, pasa primero el identificador de integración y luego el del navegador para ese mismo SHA. Añade el de macOS solo cuando haya finalizado correctamente en el mismo SHA. Una tarea cancelada antes de arrancar deja la ejecución nativa sin verificar.
 
 ```sh
-bash ci/package-operator.sh "$RUN_INTEGRATION" codex/product-integration "$RUN_BROWSER" "$RUN_MACOS"
+BRANCH=codex/readiness-review
+bash ci/package-operator.sh "$RUN_INTEGRATION" "$BRANCH" "$RUN_BROWSER"
 ```
 
-En el directorio del paquete se puede volver a consultar cada ejecución sin recompilar. Por ejemplo, para verificar la integración abre una terminal allí y usa el SHA del paquete.
+Si el paquete incluye el comprobante de integración, puedes consultar la ejecución sin recompilar. Abre una terminal en la carpeta del paquete. Lee el SHA del binario y la rama y el identificador del comprobante.
 
 ```sh
 SHA="$(jq -er .commit evidence/version.json)"
-./bin/minka ci -suite integration -repo obahamondev/Minka -sha "$SHA" -run "$RUN_INTEGRATION"
+BRANCH="$(jq -er .Branch evidence/integration.json)"
+RUN_INTEGRATION="$(jq -er .Run evidence/integration.json)"
+./bin/minka ci -suite integration -repo obahamondev/Minka -branch "$BRANCH" -sha "$SHA" -run "$RUN_INTEGRATION"
 ```
 
 La CLI coteja el repositorio público, el SHA, la rama, el evento de publicación, el último intento, los trabajos y el orden de los pasos exigidos. Compara los archivos de entrada del flujo con los del binario. Un intento posterior durante la consulta invalida el resultado. Cada comprobante identifica las entradas revisadas y enlaza los trabajos. Los controles opcionales de la rama original se verifican por separado con `-protocol`.

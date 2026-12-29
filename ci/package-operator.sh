@@ -108,7 +108,11 @@ if (( $# >= 2 )); then
 fi
 
 install -m 0600 testdata/catalog-{ticket,design,policy}.json "$out/testdata/"
-install -m 0600 docs/operator-kit.es.md "$out/LEEME.md"
+# Hand off links to the exact tree in version.json, even on a review branch.
+sed -e "s|github[.]com/obahamondev/Minka/blob/codex/product-integration|github.com/obahamondev/Minka/blob/$head|g" \
+    -e "s|github[.]com/obahamondev/Minka/tree/codex/product-integration|github.com/obahamondev/Minka/tree/$head|g" \
+    docs/operator-kit.es.md > "$out/LEEME.md"
+grep -Fq "github.com/obahamondev/Minka/tree/$head" "$out/LEEME.md"
 install -m 0600 internal/design/icons/NOTICE.md "$out/notices/html5.md"
 install -m 0600 "$(go env GOROOT)/LICENSE" "$out/notices/Go.txt"
 if [[ "$host" == linux-amd64 ]]; then
