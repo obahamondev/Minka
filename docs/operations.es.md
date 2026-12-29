@@ -80,6 +80,20 @@ minka request-changes -state "$STATE" -id "$RUN" -subject "$SUBJECT" -feedback "
 
 `minka recover -state "$STATE"` ejecuta una sola pasada de hasta 100 vencimientos. Libera intentos abandonados, retiene efectos inciertos, vuelve a poner en cola las inspecciones pendientes y bloquea esperas caducadas. No inicia modelos ni aprueba tareas. `tick` procesa como máximo un nodo elegible del ejemplo. `cancel -id "$RUN"` detiene un ticket. La operación administrativa `revoke -policy-digest "$POLICY"` revoca esa política para todas las ejecuciones del directorio. Requiere decidir explícitamente el alcance porque también impide futuras asignaciones bajo ese hash.
 
+## Smoke de la consola de admisión
+
+La revisión se toma de un binario limpio con la UI compilada en el mismo commit. Este comando hace seis GET sin sesión, cookies ni credenciales. Úsalo solo contra una instalación autorizada. No sigue redirecciones. Para una prueba local usa el certificado público creado por esa instalación.
+
+```sh
+SHA="$(minka version | jq -er 'select(.modified == false) | .commit')"
+minka service-check -origin https://127.0.0.1:8443 -commit "$SHA" \
+  -loopback-cert "$CONTROL/loopback.crt"
+```
+
+Para staging aprobado usa `minka service-check -origin "$ORIGIN" -commit "$SHA"` con un certificado de servidor de confianza. El archivo de loopback se rechaza fuera de 127.0.0.1. Se validan TLS 1.3, nombre, cadena, vigencia, continuidad del certificado, salud, readiness de admisión, capacidades, workflow, 401 anónimo, política CSP, índice y puntero de build. Se rechazan el caché del puntero, una versión de UI distinta y una restauración con la confianza local anterior.
+
+El resultado prueba la superficie HTTP observada. Para acreditar el ejecutable remoto falta conciliar la imagen instalada con la evidencia de release independiente. El indicador de escrituras solo describe la configuración del servidor. El comando no autoriza tráfico, agentes, publicaciones, migraciones ni despliegues.
+
 ## Ventana de servicio y trazas locales
 
 El operador puede tomar una muestra acotada con un binario de revisión limpia. Reserva un directorio de observación local 0700 separado de las copias, el estado y las credenciales. `-observe` crea un archivo nuevo 0600. La consola funciona con la opción desactivada por defecto. No se añade un endpoint de métricas.

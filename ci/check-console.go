@@ -118,14 +118,22 @@ func main() {
 	}
 	post := func(path string, body any) obj { return jsonObject(request(path, body, rand.Text(), 200)) }
 	get := func(path string) obj { return jsonObject(request(path, nil, "", 200)) }
-	ready := get("/readyz")
-	check(get("/healthz")["status"] == "ok" && ready["control_plane"] == true && ready["worker"] == false, "readiness")
 	const api = "/api/v1"
-	caps := get(api + "/capabilities")
-	check(caps["ui"] == ready["ui"] && caps["worker"] == false && caps["production"] == false, "capability mismatch")
 	uiVerified := false
-	if *requireUI {
-		check(ready["ui"] == true, "missing embedded UI")
+	var intake obj
+	publicCheck := func() *exec.Cmd {
+		return cmd("service-check", "-origin", base, "-commit", v["commit"].(string), "-loopback-cert", "control/loopback.crt")
+	}
+	if !*requireUI {
+		ready := get("/readyz")
+		check(get("/healthz")["status"] == "ok" && ready["control_plane"] == true && ready["worker"] == false, "readiness")
+		caps := get(api + "/capabilities")
+		check(caps["ui"] == ready["ui"] && caps["worker"] == false && caps["production"] == false, "capability mismatch")
+	} else {
+		raw, err := publicCheck().Output()
+		must(err)
+		intake = jsonObject(raw)
+		check(intake["verifier_sha"] == v["commit"] && intake["ui_commit"] == v["commit"] && intake["execution"] == "intake_only" && intake["anonymous_session"] == float64(401) && intake["tls"] == "1.3" && intake["release_authorized"] == false && intake["remote_executable_verified"] == false, "unverified intake service")
 		resp, e := client.Get(base + "/")
 		must(e)
 		defer resp.Body.Close()
@@ -321,6 +329,11 @@ func main() {
 	roots := x509.NewCertPool()
 	leaf := read(filepath.Join(dir, "recovered", "loopback.crt"))
 	check(!bytes.Equal(leaf, read(filepath.Join(dir, "control", "loopback.crt"))) && roots.AppendCertsFromPEM(leaf), "TLS key reused")
+	if *requireUI {
+		stale, err := publicCheck().Output()
+		failed, ok := err.(*exec.ExitError)
+		check(ok && failed.ExitCode() == 1 && len(stale) == 0 && bytes.Contains(failed.Stderr, []byte("TLS verification failed")), "old trust anchor accepted at restored origin")
+	}
 	nextTransport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots}}
 	defer nextTransport.CloseIdleConnections()
 	client.Transport = nextTransport
@@ -332,5 +345,5 @@ func main() {
 	post(api+"/auth/logout", obj{})
 	must(reader.Process.Signal(os.Interrupt))
 	must(reader.Wait())
-	fmt.Println(string(data(obj{"local_as_provider_refused": true, "http_sample": summary, "otlp_redaction_checked": true, "snapshot_digest": pin, "restored_session": 401, "restored_same_design_and_run": true, "operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "archive_digest": digest(zipData), "archive_verified": true, "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "retired_session": 401, "revoked_session": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
+	fmt.Println(string(data(obj{"intake_smoke": intake, "old_tls_refused": *requireUI, "local_as_provider_refused": true, "http_sample": summary, "otlp_redaction_checked": true, "snapshot_digest": pin, "restored_session": 401, "restored_same_design_and_run": true, "operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "archive_digest": digest(zipData), "archive_verified": true, "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "retired_session": 401, "revoked_session": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
 }

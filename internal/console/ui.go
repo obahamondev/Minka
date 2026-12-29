@@ -96,6 +96,9 @@ func (c *Server) consoleAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	contentType := mime.TypeByExtension(ext)
+	if ext == ".json" {
+		contentType = "application/json"
+	}
 	if ext == ".js" || ext == ".mjs" {
 		contentType = "text/javascript; charset=utf-8"
 	}
@@ -103,6 +106,9 @@ func (c *Server) consoleAsset(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/octet-stream"
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Header().Set("Cache-Control", "public, max-age=3600")
+	// A rollout or rollback must change the build pointer immediately.
+	if name != "_minka/builds/latest.json" && name != "_minka/notices.json" {
+		w.Header().Set("Cache-Control", "public, max-age=3600")
+	}
 	_, _ = w.Write(raw)
 }

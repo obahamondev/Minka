@@ -55,6 +55,7 @@ minka user init|add -name USER -password-stdin [-state PRIVATE_DIR]
 minka user link -name USER -issuer ISSUER -subject-stdin [-state PRIVATE_DIR]
 minka user revoke -name USER [-state PRIVATE_DIR]
 minka serve [-state PRIVATE_DIR] [-listen 127.0.0.1:8443] [-login-providers FILE] [-observe NEW_FILE]
+minka service-check -origin HTTPS -commit SHA [-loopback-cert PUBLIC_LEAF.crt]
 minka access-evidence -state STOPPED -workspace ID -project ID -actor ID -digest SHA256 [-login PROVIDER] [-ticket ID -tracker-bindings DIR] < WINDOW
 minka service-report -commit SHA [-digest SHA256] [-otlp | -min-success N -p95-ms N -error-bps N] < WINDOW
 minka serve -binding FILE -base SHA [-state DIR]
