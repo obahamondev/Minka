@@ -42,6 +42,12 @@ func TestIsolation(t *testing.T) {
 	if e = os.Symlink(filepath.Join(b.dir, "src/x.go"), filepath.Join(a.dir, "src/z.go")); e != nil {
 		t.Fatal(e)
 	}
+	if e = os.Mkdir(filepath.Join(b.dir, ".codex"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = b.Changes(allowed); e == nil {
+		t.Fatal("foreign configuration directory accepted")
+	}
 	if _, e = a.Changes(allowed); e == nil {
 		t.Fatal("symlink accepted")
 	}

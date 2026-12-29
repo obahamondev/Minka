@@ -18,6 +18,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -81,6 +83,9 @@ func Prepare(parent string, scope agent.Scope, files map[string][]byte, allowed 
 	if e != nil {
 		return nil, e
 	}
+	if real, err := filepath.EvalSymlinks(abs); err != nil || real != abs || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return nil, domain.ErrDenied
+	}
 	dir := filepath.Join(abs, domain.Key(scope.Run, scope.Role, scope.Epoch)[7:])
 	if e = os.Mkdir(dir, 0700); e != nil {
 		return nil, e
@@ -105,20 +110,43 @@ func Prepare(parent string, scope agent.Scope, files map[string][]byte, allowed 
 func (c *Checkout) Changes(allowed []string) (map[string][]byte, error) {
 	out := map[string][]byte{}
 	seen := map[string]bool{}
+	paths := slices.Clone(allowed)
+	for name := range c.files {
+		paths = append(paths, name)
+	}
+	var count int
+	var size int64
 	e := filepath.WalkDir(c.dir, func(path string, d os.DirEntry, e error) error {
 		if e != nil {
 			return e
 		}
-		if d.IsDir() {
-			return nil
+		count++
+		if count > 512 {
+			return domain.ErrBudget
 		}
 		name, e := filepath.Rel(c.dir, path)
-		if e != nil || !d.Type().IsRegular() || !phase.SafePath(name) {
+		if e != nil {
+			return domain.ErrDenied
+		}
+		if d.IsDir() {
+			if name != "." && !slices.ContainsFunc(paths, func(f string) bool { return strings.HasPrefix(f, name+"/") }) {
+				return domain.ErrDenied
+			}
+			return nil
+		}
+		if !slices.Contains(paths, name) {
+			return domain.ErrDenied
+		}
+		if !d.Type().IsRegular() || !phase.SafePath(name) {
 			return domain.ErrDenied
 		}
 		st, e := d.Info()
-		if e != nil || st.Size() > 1<<20 || st.Sys().(*syscall.Stat_t).Nlink != 1 {
+		if e != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0111 != 0 || st.Size() > 1<<20 || st.Sys().(*syscall.Stat_t).Nlink != 1 {
 			return domain.ErrDenied
+		}
+		size += st.Size()
+		if size > 16<<20 {
+			return domain.ErrBudget
 		}
 		data, e := os.ReadFile(path)
 		if e != nil {
