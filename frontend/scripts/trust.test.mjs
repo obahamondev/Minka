@@ -11,6 +11,31 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, safeReview, authorizationTarget, issueURL, receiptLinks } from '../app/api.ts'
 
+import { sequenceChange, needsRead } from '../app/eventCursor.ts'
+test('SSE echoes stay quiet, gaps reconcile, and bursts retain a newer target during reads', () => {
+  const event = { workspace: 'w', project: 'p', sequence: 9 }
+  const check = (hint, observed = 8) => sequenceChange(8, observed, hint, 'w', 'p')
+  assert.equal(check(event), 'refresh')
+  assert.equal(check(event, 9), 'advance')
+  assert.equal(check({ ...event, sequence: 8 }), 'ignore')
+  for (const change of [
+    { workspace: 'x' },
+    { project: 'q' },
+    { sequence: 10 },
+    { sequence: '9' },
+    { sequence: 9.2 },
+    { sequence: NaN },
+    { sequence: -1 },
+  ]) {
+    assert.equal(check({ ...event, ...change }), 'reconcile')
+  }
+  assert.equal(needsRead(8, 9, true, false, false), true)
+  assert.equal(needsRead(8, 10, true, false, true), false)
+  assert.equal(needsRead(8, 11, true, true, false), false)
+  assert.equal(needsRead(10, 11, true, false, false), true)
+  assert.equal(needsRead(11, 11, true, false, false), false)
+  assert.equal(needsRead(8, 12, false, false, false), false)
+})
 const origin = 'https://console.example'
 const endpoints = {
   github: 'https://github.com/login/oauth/authorize',
@@ -733,7 +758,10 @@ test('Core text, active navigation and input boundaries meet contrast thresholds
   for (const selector of [':root', "html[data-theme='light']"]) {
     const body = css.split(selector + ' {')[1].split('}')[0]
     const tokens = Object.fromEntries(
-      [...body.matchAll(/--([\w-]+): #([\da-f]{3}|[\da-f]{6});/g)].map(([, key, hex]) => [key, luminance(hex)]),
+      [...body.matchAll(/--([\w-]+): #([\da-f]{3}|[\da-f]{6});/g)].map(([, key, hex]) => [
+        key,
+        luminance(hex),
+      ]),
     )
     function contrast(a, b, min) {
       const ratio = (Math.max(tokens[a], tokens[b]) + 0.05) / (Math.min(tokens[a], tokens[b]) + 0.05)

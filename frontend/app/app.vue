@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { labelFor } from './labels'
+import { sequenceChange, needsRead } from './eventCursor'
 import { useInspector } from './inspector'
 import { viewHint } from './viewHints'
 import { ref, computed, onMounted, onBeforeUnmount, watch, reactive, nextTick } from 'vue'
@@ -217,7 +218,14 @@ const shownEvents = computed(() =>
         /fail|error|block|reject|denied|cancel/i.test(`${e.action} ${e.state}`),
       ),
 )
-const snapshotFresh = computed(() => !!snapshot.value && streamState.value === 'live' && !busyRead.value)
+const requestedSequence = ref(0)
+const snapshotFresh = computed(
+  () =>
+    !!snapshot.value &&
+    snapshot.value.sequence >= requestedSequence.value &&
+    streamState.value === 'live' &&
+    !busyRead.value,
+)
 const hasPlan = computed(() => !!onboarding.value.plan && onboarding.value.project === project.value)
 const publication = computed(() => onboarding.value.plan?.config?.tracker !== 'local')
 const canPreview = computed(
@@ -275,6 +283,7 @@ const clearError = () => {
 }
 let stream: EventSource | null = null,
   gen = 0,
+  readsInFlight = 0,
   detailGen = 0,
   sessionTimer: ReturnType<typeof setInterval> | undefined,
   refreshTimer: ReturnType<typeof setTimeout> | undefined,
@@ -293,11 +302,14 @@ function resetScope() {
   allLogs.value = false
   stage.value = ''
   query.value = ''
+  requestedSequence.value = 0
+  readsInFlight = 0
   busyRead.value = false
   detailGen++
   stream?.close()
   stream = null
   clearTimeout(refreshTimer)
+  refreshTimer = undefined
   clearTimeout(reconnectTimer)
   snapshot.value = null
   inboxRead++
@@ -635,6 +647,7 @@ async function refreshSnapshot(reconnect = false) {
   if (!base.value) return
   const token = gen,
     scope = base.value
+  readsInFlight++
   busyRead.value = true
   try {
     let first = await client.get<Snapshot>(scope + '/snapshot')
@@ -720,11 +733,43 @@ async function refreshSnapshot(reconnect = false) {
     fail(e)
     scheduleReconnect()
   } finally {
-    if (token === gen) busyRead.value = false
+    if (token === gen) {
+      busyRead.value = --readsInFlight > 0
+      queueRefresh()
+    }
   }
 }
+
+function queueRefresh() {
+  if (
+    !needsRead(
+      snapshot.value?.sequence ?? 0,
+      requestedSequence.value,
+      !!stream && streamState.value === 'live',
+      busyRead.value,
+      refreshTimer !== undefined,
+    )
+  )
+    return
+  const scope = gen,
+    live = stream
+  refreshTimer = setTimeout(() => {
+    refreshTimer = undefined
+    if (
+      scope === gen &&
+      live === stream &&
+      !busyRead.value &&
+      streamState.value === 'live' &&
+      requestedSequence.value > (snapshot.value?.sequence ?? 0)
+    )
+      void refreshSnapshot(false)
+  }, 40)
+}
+
 function scheduleReconnect(delay?: number) {
   if (!base.value || !session.value) return
+  clearTimeout(refreshTimer)
+  refreshTimer = undefined
   stream?.close()
   stream = null
   clearTimeout(reconnectTimer)
@@ -735,6 +780,8 @@ function scheduleReconnect(delay?: number) {
   backoff = Math.min(15000, backoff * 2)
 }
 function openStream(cursor: string) {
+  clearTimeout(refreshTimer)
+  refreshTimer = undefined
   stream?.close()
   streamState.value = 'connecting'
   const scope = gen
@@ -745,28 +792,25 @@ function openStream(cursor: string) {
     if (scope !== gen || current !== stream) return
     streamState.value = 'live'
     backoff = 1000
+    queueRefresh()
   }
   current.addEventListener('minka.v1', (ev) => {
     if (scope !== gen || current !== stream) return
     try {
       const e = JSON.parse((ev as MessageEvent).data)
-      if (e.workspace !== workspace.value || e.project !== project.value) return
-      if (e.sequence <= seq) return
-      if (e.sequence !== seq + 1) {
+      const change = sequenceChange(seq, snapshot.value?.sequence ?? 0, e, workspace.value, project.value)
+      if (change === 'ignore') return
+      if (change === 'reconcile') {
         streamState.value = 'stale'
         scheduleReconnect(0)
         return
       }
       seq = e.sequence
-      // A mutation may have already fetched this revision before its SSE
-      // echo arrives. Advance the stream cursor without disabling an active
-      // review for an identical snapshot. A real sequence gap still resets.
-      if (snapshot.value && snapshot.value.sequence >= seq) return
-      clearTimeout(refreshTimer)
-      refreshTimer = setTimeout(() => {
-        if (scope === gen && current === stream && (!snapshot.value || snapshot.value.sequence < seq))
-          void refreshSnapshot(false)
-      }, 180)
+      // A mutation may already have read this event. Never interrupt a
+      // review for an echo of the currently visible snapshot.
+      if (change === 'advance') return
+      requestedSequence.value = seq
+      queueRefresh()
     } catch {
       streamState.value = 'stale'
       scheduleReconnect(0)
