@@ -16,3 +16,14 @@ var sample string
 func DeliveryWorkflow() []byte { return []byte(delivery) }
 func PilotWorkflow() []byte    { return []byte(pilot) }
 func SampleTicket() []byte     { return []byte(sample) }
+
+//go:embed assets/brand/favicon.svg
+var favicon string
+
+// Favicon returns the original compact mark bundled with the operator binary.
+func Favicon() string { return favicon }
+
+//go:embed workflows/project-preview.yaml
+var preview string
+
+func PreviewWorkflow() []byte { return []byte(preview) }

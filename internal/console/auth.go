@@ -1,0 +1,175 @@
+package console
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/loginprovider"
+)
+
+// Link is a local operator action. The identity must be checked against the
+// provider by the operator. Neither email nor a tracker account is a join key.
+func (s *Store) Link(ctx context.Context, name string, identity loginprovider.Identity) error {
+	if !loginprovider.ValidIdentity(identity) {
+		return domain.ErrInvalid
+	}
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var user string
+		if e := tx.QueryRow("SELECT id FROM users WHERE name=?", strings.ToLower(name)).Scan(&user); e != nil {
+			return domain.ErrDenied
+		}
+		if _, e := tx.Exec("INSERT INTO identities VALUES(?,?,?)", identity.Issuer, identity.Subject, user); e != nil {
+			return domain.ErrConflict
+		}
+		return audit(tx, user, "operator_link", "operator", domain.Key(identity), s.now().Unix())
+	})
+}
+func cookie(w http.ResponseWriter, name, value string, end int64, mode http.SameSite) {
+	co := &http.Cookie{Name: name, Value: value, Path: "/", Expires: time.Unix(end, 0).UTC(), Secure: true, HttpOnly: true, SameSite: mode}
+	if value == "" {
+		co.MaxAge = -1
+	}
+	http.SetCookie(w, co)
+}
+func (c *Server) completeLogin(w http.ResponseWriter, r *http.Request, uid, prior string) {
+	sess, e := c.s.issue(r.Context(), uid, prior)
+	if e != nil {
+		fail(w, e)
+		return
+	}
+	cookie(w, sid, sess.token, sess.Expires, http.SameSiteStrictMode)
+	// Remove the authorization code from the location and browser history.
+	if r.Method == "GET" {
+		http.Redirect(w, r, api+"/session", http.StatusSeeOther)
+		return
+	}
+	respond(w, 200, sess)
+}
+func (c *Server) login(w http.ResponseWriter, r *http.Request) {
+	if !c.authAllowed(r) {
+		fail(w, errLimit)
+		return
+	}
+	var v struct{ Name, Password string }
+	if decode(r, &v) != nil || len(v.Name) > 63 || len(v.Password) > 1024 {
+		fail(w, errUnauthenticated)
+		return
+	}
+	if !c.allow("account:"+domain.Key(strings.ToLower(v.Name)), 8) {
+		fail(w, errLimit)
+		return
+	}
+	select {
+	case c.logins <- struct{}{}:
+		defer func() { <-c.logins }()
+	default:
+		fail(w, errLimit)
+		return
+	}
+	pass := []byte(v.Password)
+	defer clear(pass)
+	u, e := c.s.credential(r.Context(), v.Name, pass)
+	if e != nil {
+		fail(w, errUnauthenticated)
+		return
+	}
+	c.completeLogin(w, r, u.ID, "")
+}
+func (c *Server) rotate(w http.ResponseWriter, r *http.Request) {
+	if decode(r, &struct{}{}) != nil {
+		fail(w, domain.ErrInvalid)
+		return
+	}
+	logout := r.URL.Path == api+"/auth/logout"
+	var sess session
+	e := c.s.write(r.Context(), func(tx *sql.Tx) error {
+		now := c.s.now().Unix()
+		var e error
+		sess, e = authenticate(tx, r, now)
+		if e != nil || !logout {
+			return e
+		}
+		if _, e = tx.Exec("DELETE FROM sessions WHERE digest=?", domain.Key("session.v1", sess.token)); e != nil {
+			return e
+		}
+		return audit(tx, sess.User.ID, "logout", "session", sess.User.ID, now)
+	})
+	if e != nil {
+		fail(w, e)
+		return
+	}
+	if logout {
+		cookie(w, sid, "", 1, http.SameSiteStrictMode)
+		respond(w, 200, object{"revoked": true})
+		return
+	}
+	c.completeLogin(w, r, sess.User.ID, sess.token)
+}
+func (c *Server) start(w http.ResponseWriter, r *http.Request) {
+	if !c.authAllowed(r) {
+		fail(w, errLimit)
+		return
+	}
+	if decode(r, &struct{}{}) != nil {
+		fail(w, domain.ErrInvalid)
+		return
+	}
+	p := r.PathValue("provider")
+	f, e := c.providers.Begin(p)
+	if e != nil {
+		fail(w, errMethod)
+		return
+	}
+	token, now := rand.Text(), c.s.now().Unix()
+	e = c.s.write(r.Context(), func(tx *sql.Tx) error {
+		if _, err := tx.Exec("DELETE FROM challenges WHERE expires<=?", now); err != nil {
+			return err
+		}
+		_, err := tx.Exec("INSERT INTO challenges VALUES(?,?,?,?,?,?)", domain.Key(f.State), p, domain.Key(token), f.Nonce, f.Verifier, now+300)
+		return err
+	})
+	if e != nil {
+		fail(w, e)
+		return
+	}
+	cookie(w, challenge, token, now+300, http.SameSiteLaxMode)
+	respond(w, 200, object{"authorization_url": f.URL})
+}
+func (c *Server) callback(w http.ResponseWriter, r *http.Request) {
+	if !c.authAllowed(r) {
+		fail(w, errLimit)
+		return
+	}
+	v := r.URL.Query()
+	cookies := r.CookiesNamed(challenge)
+	if len(cookies) != 1 || len(v["state"]) != 1 || len(v["code"]) != 1 || v.Get("error") != "" || len(v.Get("state")) > 128 || len(v.Get("code")) > 4096 || v.Get("code") == "" {
+		fail(w, errUnauthenticated)
+		return
+	}
+	// Consume exactly once before any exchange, including on provider failure.
+	provider := r.PathValue("provider")
+	var nonce, verifier string
+	err := c.s.db.QueryRowContext(r.Context(), "DELETE FROM challenges WHERE state_hash=? AND cookie_hash=? AND provider=? AND expires>? RETURNING nonce,verifier",
+		domain.Key(v.Get("state")), domain.Key(cookies[0].Value), provider, c.s.now().Unix()).Scan(&nonce, &verifier)
+	if err != nil {
+		fail(w, errUnauthenticated)
+		return
+	}
+	cookie(w, challenge, "", 1, http.SameSiteLaxMode)
+	identity, e := c.providers.Finish(r.Context(), provider, v.Get("code"), nonce, verifier)
+	if e != nil || !loginprovider.ValidIdentity(identity) {
+		fail(w, errUnauthenticated)
+		return
+	}
+	var user string
+	if err = c.s.db.QueryRowContext(r.Context(), "SELECT user_id FROM identities WHERE issuer=? AND subject=?", identity.Issuer, identity.Subject).Scan(&user); err != nil {
+		fail(w, errUnauthenticated)
+		return
+	}
+	c.completeLogin(w, r, user, "")
+}

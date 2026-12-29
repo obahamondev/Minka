@@ -1,0 +1,227 @@
+package console
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"strconv"
+
+	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/guidance"
+	"github.com/obahamondev/Minka/internal/store"
+)
+
+var stages = []string{"intake", "triage", "spec", "implement", "qa_review", "build", "deploy"}
+
+func phaseFor(id string) string {
+	switch id {
+	case "intake", "triage", "implement":
+		return id
+	case "spec", "spec_gate":
+		return "spec"
+	case "qa_plan", "qa_execute", "review", "ci", "ci_merge_gate", "merge":
+		return "qa_review"
+	case "post_merge_ci", "build":
+		return "build"
+	default:
+		return "deploy"
+	}
+}
+func (q *request) nodes(run *store.Run) []object {
+	out := []object{}
+	graph := q.c.graph
+	if run != nil {
+		graph = run.Workflow
+	}
+	for _, n := range graph.Nodes {
+		state := "not_started"
+		var rec store.Record
+		if run != nil {
+			rec = run.Records[n.ID]
+			if rec.State != "" {
+				state = rec.State
+			}
+		}
+		if !n.Active() || n.ID == "promotion_gate" && graph.Mode != "production" {
+			state = "disabled"
+		}
+		row := object{"id": n.ID, "kind": n.Kind, "phase": phaseFor(n.ID), "needs": n.Needs, "state": state, "attempts": rec.Tries}
+		if n.Kind == "agent" {
+			row["provider"] = n.Provider
+			row["role"] = n.ID
+		}
+		if rec.Output != "" {
+			row["output_digest"] = rec.Output
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+func snapshot(q *request) (any, error) {
+	var seq, version int64
+	var name string
+	if e := q.tx.QueryRow("SELECT name,version,sequence FROM projects WHERE workspace=? AND id=?", q.w, q.p).Scan(&name, &version, &seq); e != nil {
+		return nil, e
+	}
+	params := q.r.URL.Query()
+	after := params.Get("after")
+	if after != "" && (params.Get("at") != q.cursor(seq) || !slug.MatchString(after)) {
+		return nil, errCursor
+	}
+	rows, e := q.tx.Query(`SELECT t.id,t.creator,t.version,r.revision,r.draft,a.status,a.run_id,a.updated
+ FROM tickets t JOIN revisions r ON r.workspace=t.workspace AND r.project=t.project AND r.ticket=t.id AND r.revision=t.revision
+ JOIN admissions a ON a.workspace=t.workspace AND a.project=t.project AND a.ticket=t.id AND a.revision=t.revision
+ WHERE t.workspace=? AND t.project=? AND t.id>? ORDER BY t.id LIMIT 101`, q.w, q.p, after)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := object{"workspace": q.w, "project": q.p, "name": name, "version": version, "sequence": seq, "cursor": q.cursor(seq), "role": q.role, "phases": stages, "workflow": q.nodes(nil), "worker_authorized": false}
+	list := []object{}
+	for rows.Next() {
+		if len(list) == 100 {
+			out["next_after"] = list[99]["ticket"]
+			break
+		}
+		var id, uid, state string
+		var rev, pv, updated int64
+		var run sql.NullString
+		var raw []byte
+		var d Draft
+		if e = rows.Scan(&id, &uid, &pv, &rev, &raw, &state, &run, &updated); e != nil {
+			return nil, e
+		}
+		if domain.Strict(raw, &d) != nil {
+			return nil, domain.ErrCorrupt
+		}
+		row := object{"ticket": id, "creator": uid, "policy_version": pv, "revision": rev, "title": d.Title, "phase": "intake", "admission": state, "updated": updated, "worker_authorized": false}
+		if run.Valid {
+			row["run_id"] = run.String
+		}
+		list = append(list, row)
+	}
+	out["tickets"] = list
+	return out, rows.Err()
+}
+
+func (q *request) summary(t Ticket) (guidance.Summary, error) {
+	rows, e := q.tx.Query(`SELECT sequence,kind,phase,state,subject FROM events WHERE workspace=? AND project=? AND ticket=? AND revision=? ORDER BY sequence DESC LIMIT ?`, q.w, q.p, q.t, t.Scope.Revision, guidance.MaxEvents)
+	if e != nil {
+		return guidance.Summary{}, e
+	}
+	defer rows.Close()
+	var events []guidance.Event
+	for rows.Next() {
+		v := guidance.Event{Origin: &t.Scope}
+		if e = rows.Scan(&v.Seq, &v.Kind, &v.Phase, &v.State, &v.Evidence); e != nil {
+			return guidance.Summary{}, e
+		}
+		if v.Kind == "engine_admitted" {
+			v.Blocker = "worker_not_authorized"
+			v.Next = "configure_supervisor"
+		}
+		events = append(events, v)
+	}
+	if e = rows.Err(); e != nil {
+		return guidance.Summary{}, e
+	}
+	return guidance.Summarize(t.Scope, events)
+}
+
+func revisionParam(r *http.Request) (int64, error) {
+	vals := r.URL.Query()
+	if !vals.Has("revision") {
+		return 0, nil
+	}
+	rev, e := strconv.ParseInt(vals.Get("revision"), 10, 64)
+	if len(vals["revision"]) != 1 || e != nil || rev < 1 {
+		return 0, domain.ErrInvalid
+	}
+	return rev, nil
+}
+func inspect(q *request) (any, error) {
+	rev, e := revisionParam(q.r)
+	if e != nil {
+		return nil, e
+	}
+	t, p, e := q.current(rev)
+	if e != nil {
+		return nil, e
+	}
+	summary, e := q.summary(t)
+	if e != nil {
+		return nil, e
+	}
+	blockers := []string{"worker_not_authorized", "repository_unverified"}
+	out := object{"ticket": t, "plan": p, "phases": stages, "timeline": summary, "worker_authorized": false, "role": q.role, "phase": "intake",
+		"usage": object{"tokens": nil, "estimated_usd": nil, "settled_usd": nil, "source": "unknown"}, "eta": nil, "blockers": blockers, "issue_url": nil, "execution": "intake_only"}
+	var run *store.Run
+	if t.Run != "" {
+		if !slug.MatchString(q.p) || !private(filepath.Join(q.c.s.root, "runs-"+q.p, "state.sqlite"), false) {
+			return nil, errMethod
+		}
+		db, e := q.c.s.ledger(q.r.Context(), q.p)
+		if e != nil {
+			return nil, errMethod
+		}
+		defer db.Close()
+		run, e = db.Load(q.r.Context(), t.Run)
+		if e != nil || run.Profile.Policy != p.Digest || domain.Key(run.Item) != domain.Key(t.item(p)) || run.Workflow.Hash() != p.Workflow {
+			return nil, domain.ErrCorrupt
+		}
+		out["run_state"] = run.State
+		out["run_version"] = run.Version
+	} else {
+		out["blockers"] = append(blockers, "admission_pending")
+	}
+	out["dag"] = q.nodes(run)
+	var mid string
+	e = q.tx.QueryRow("SELECT digest FROM designs WHERE workspace=? AND project=? AND ticket=? AND revision=?", q.w, q.p, q.t, t.Scope.Revision).Scan(&mid)
+	if e == nil {
+		out["review"] = q.reviewLinks(t.Scope.Revision, mid)
+	} else if !errors.Is(e, sql.ErrNoRows) {
+		return nil, e
+	}
+	return out, nil
+}
+func revisions(q *request) (any, error) {
+	rows, e := q.tx.Query(`SELECT r.revision,r.author,r.created,r.subject,r.approval,a.status,a.run_id,d.digest
+ FROM revisions r JOIN admissions a ON a.workspace=r.workspace AND a.project=r.project AND a.ticket=r.ticket AND a.revision=r.revision
+ LEFT JOIN designs d ON d.workspace=r.workspace AND d.project=r.project AND d.ticket=r.ticket AND d.revision=r.revision
+ WHERE r.workspace=? AND r.project=? AND r.ticket=? ORDER BY r.revision DESC LIMIT 100`, q.w, q.p, q.t)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	out := []object{}
+	for rows.Next() {
+		var rev, created int64
+		var author, digest, approval, status string
+		var run, mid sql.NullString
+		if e = rows.Scan(&rev, &author, &created, &digest, &approval, &status, &run, &mid); e != nil {
+			return nil, e
+		}
+		row := object{"revision": rev, "author": author, "created": created, "digest": digest, "basis": approval, "admission": status}
+		if run.Valid {
+			row["run_id"] = run.String
+		}
+		if mid.Valid {
+			row["review"] = q.reviewLinks(rev, mid.String)
+		}
+		out = append(out, row)
+	}
+	if e = rows.Err(); e != nil {
+		return nil, e
+	}
+	if len(out) == 0 {
+		return nil, errScope
+	}
+	return object{"revisions": out}, nil
+}
+func (q *request) reviewLinks(rev int64, digest string) object {
+	base := fmt.Sprintf("%s/workspaces/%s/projects/%s/tickets/%s/designs/%d/%s/", api, q.w, q.p, q.t, rev, digest)
+	return object{"manifest": digest, "reader": base + "review.html", "reader_es": base + "review.es.html", "manifest_url": base + "review-manifest.json", "verified_deployment": false}
+}
