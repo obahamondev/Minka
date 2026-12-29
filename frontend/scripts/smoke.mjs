@@ -181,13 +181,39 @@ try {
   await tracker.selectOption('local')
   await expect(page.locator('.binding')).toContainText('No tracker is contacted')
   result.checks.push('Unregistered tracker blocked before policy save without external calls')
-  await page.getByLabel('Repository owner/name').fill('example/readiness')
+  await page.getByLabel('Repository owner/name').fill('obahamondev/Minka')
   await page.getByLabel('Exact base SHA').fill('0123456789012345678901234567890123456789')
   await expect(page.getByRole('button', { name: 'Pin policy', exact: true })).toBeEnabled({ timeout: 10000 })
   await page.getByRole('button', { name: 'Pin policy', exact: true }).click()
   await expect(page.getByText('Policy pinned; this does not authorize a worker.')).toBeVisible()
   result.checks.push('Workspace/project created, local policy pinned via UI')
   await expect(setup).toHaveAttribute('data-step', 'preview_ticket')
+  const dst = page.getByTestId('evidence-target')
+  const field = dst.getByLabel('Private destination JSON')
+  await expect(field).toHaveCount(0)
+  await dst.getByRole('button', { name: 'Show destination' }).click()
+  await dst.getByRole('button', { name: 'Select JSON' }).click()
+  await expect(field).toBeFocused()
+  const matches = await field.evaluate(async (el) => {
+    const dst = JSON.parse(el.value)
+    const o = await (await fetch('/api/v1/onboarding')).json()
+    const s = await (await fetch('/api/v1/session')).json()
+    return (
+      el.readOnly &&
+      el.selectionStart === 0 &&
+      el.selectionEnd === el.value.length &&
+      Object.keys(dst).sort().join(',') === 'digest,owner,policy,project,schema,workspace' &&
+      dst.schema === 'minka.evidence.destination.v1' &&
+      dst.workspace === o.workspace &&
+      dst.project === o.project &&
+      dst.owner === s.user.id &&
+      dst.policy === o.plan.digest &&
+      dst.digest === o.evidence_target.digest
+    )
+  })
+  if (!matches) throw Error('Unexpected private handoff')
+  await dst.getByRole('button', { name: 'Hide' }).click()
+  await expect(field).toHaveCount(0)
   await setup.getByRole('button', { name: 'Prepare ticket' }).click()
   result.checks.push(
     'Server-guided setup restores unfinished project at policy and opens a local ticket without a tracker grant',
@@ -495,6 +521,11 @@ try {
   result.checks.push('Second actor resumes at the selected workspace without inheriting an owner project')
   await p2.locator('#project').selectOption({ label: 'Readiness pilot' })
   await expect(p2.locator('.top-controls')).toContainText('Live', { timeout: 15000 })
+  if (await p2.evaluate(async () => !!(await (await fetch('/api/v1/onboarding')).json()).evidence_target))
+    throw Error('Owner destination disclosed to administrator')
+  result.checks.push(
+    'Owner-only destination matches the local policy and remains absent for a second project administrator',
+  )
   await p2.getByRole('button', { name: /^Approvals/ }).click()
   await p2.locator('.ticket-row').first().click()
   const review = p2.getByRole('dialog')

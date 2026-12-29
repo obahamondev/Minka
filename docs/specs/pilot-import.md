@@ -20,6 +20,26 @@ set -- -workspace "$W" -project "$P" -owner "$OWNER" -policy "$POLICY" \
        -request "$REQUEST" -manifest "$MANIFEST"
 ```
 
+## Owner destination from Settings
+
+The workspace owner can open **Settings → Private evidence destination** on a configured local project for `obahamondev/Minka`. Confirm the project, policy version, base commit and model. Select the six-field JSON and keep it inside the trusted operator boundary. Use a new selection whenever the policy changes. The field is hidden during a policy edit or while the console is reconciling.
+
+This optional input replaces the four flags `-owner`, `-workspace`, `-project` and `-policy`. Keep all review, evidence and independent CI inputs separate. In Bash, for an already completed pilot on the original host, with the variables set from the existing reviewed evidence, run the following in a private shell.
+
+```bash
+(
+  set +x
+  unset DEST
+  IFS= read -rs -p 'Paste the single-line destination, then press Enter ' DEST || exit 1
+  printf '\n'
+  printf '%s\n' "$DEST" | "$I" import-pilot -destination-stdin \
+    -console "$CONSOLE" -state "$STATE" -request "$REQUEST" -manifest "$MANIFEST" \
+    -sha "$SHA" -run "$RUN" -attempt "$ATTEMPT"
+)
+```
+
+`GET /api/v1/onboarding` supplies `evidence_target` to the current owner only. The digest catches mismatched fields during transfer. It confers no access. The receiving operator checks local ownership and the pinned project plan again before accepting any evidence. There is no upload API. This selection contains private routing identifiers. Keep it out of logs, screenshots, public issues and source control.
+
 ## Import on the journal host
 
 Use this path only when the console and the trusted original journal already share a host. Set `CONSOLE` to the control-plane state directory and `STATE` to the private pilot journal. The first command is offline. It rechecks claims, time bounds, typed answers, reviewed bytes, the exact decision, candidate source and measured usage.

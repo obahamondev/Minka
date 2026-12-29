@@ -54,6 +54,8 @@ El paquete incluye `./bin/minka import-pilot -h`. Se puede usar desde una carpet
 
 Solo el operador debe ejecutar la [importación local](https://github.com/obahamondev/Minka/blob/codex/product-integration/docs/specs/pilot-import.md). Se requieren una especificación aprobada, una segunda sesión de desarrollo completada, un proyecto configurado y los identificadores exactos de la política y del manifiesto. El traspaso entre equipos exige además el comprobante de GitHub Actions para ese mismo candidato. Conserva el diario, el perfil del agente y las credenciales en su equipo de origen. El comando nunca abre una sesión de modelo ni concede autorización al worker.
 
+Si la CLI indica `-destination-stdin`, el propietario puede abrir **Configuración → Destino privado de evidencia** en el proyecto local de Minka. Compara el commit base y el modelo con los del diario. El [procedimiento de transferencia](https://github.com/obahamondev/Minka/blob/codex/product-integration/docs/specs/pilot-import.md#owner-destination-from-settings) permite pasar los identificadores por la entrada estándar. La consola solo muestra el destino. La importación se ejecuta en una terminal privada y exige los comprobantes originales. No compartas los identificadores ni el diario en capturas.
+
 ## Qué demuestra
 
 La admisión persistente, TLS, la autorización de acceso, el compilador documental y los hashes se verifican con código real. El ticket y la respuesta de arquitectura son datos sintéticos. El caso utiliza una entrada manual y no necesita conexión a un modelo. El perfil `intake_only` impide ejecutar agentes. Un recibo verde de CI no certifica inferencia, acceso a un tracker, seguridad del worker ni despliegue en producción.

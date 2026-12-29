@@ -40,6 +40,7 @@ import TicketThread from './components/TicketThread.vue'
 import ProjectMetrics from './components/ProjectMetrics.vue'
 import ProjectTimeline from './components/ProjectTimeline.vue'
 import BindingSelect from './components/BindingSelect.vue'
+import EvidenceTarget from './components/EvidenceTarget.vue'
 import SetupJourney from './components/SetupJourney.vue'
 import TrackerSync from './components/TrackerSync.vue'
 import IssueDelivery from './components/IssueDelivery.vue'
@@ -1498,6 +1499,15 @@ onBeforeUnmount(() => {
               @fail="fail"
               @refresh="refreshConnection"
               @open="inspectTicket"
+            />
+            <EvidenceTarget
+              v-if="hasPlan && !editPolicy && snapshot && onboarding.evidence_target"
+              :key="onboarding.evidence_target.digest"
+              :lang="lang"
+              :state="onboarding"
+              :actor="session.user.id"
+              :snapshot="snapshot"
+              :fresh="snapshotFresh"
             />
             <IdentityLinks
               :client="client"
