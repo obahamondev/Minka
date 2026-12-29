@@ -101,6 +101,8 @@ const showTicket = ref(false),
   draft = reactive({ title: '', context: '', requirements: '', criteria: '' }),
   preview = ref<Obj | null>(null),
   publishIssue = ref(false)
+const decisionOptions = ref<string[]>([]),
+  decidingAccess = ref(false)
 const reviewSelected = ref<Inbox | null>(null),
   reviewReason = ref(''),
   reviewAnswer = ref('')
@@ -317,19 +319,19 @@ async function bootstrap() {
     initialized.value = true
   }
 }
-async function loadMethods(){
+async function loadMethods() {
   const account = client.session
-  if (!account || !caps.value.authentication?.some((method:string)=>method !== 'password')) {
-    signInMethods.value=[]
+  if (!account || !caps.value.authentication?.some((method: string) => method !== 'password')) {
+    signInMethods.value = []
     return
   }
-  const links = await client.get<{providers:Provider[]}>(api+'/auth/links')
-  if(client.session!==account)return
+  const links = await client.get<{ providers: Provider[] }>(api + '/auth/links')
+  if (client.session !== account) return
   signInMethods.value = links.providers
 }
 async function bootMember() {
   resetScope()
-  active.value='overview'
+  active.value = 'overview'
   await getWorkspaces()
   const o = await getOnboarding()
   workspace.value = o.workspace || ''
@@ -340,9 +342,9 @@ async function bootMember() {
     restoreDraft(o)
   } else active.value = 'settings'
   await loadMethods()
-  if(signInMethods.value.some(p=>p.pending)) {
+  if (signInMethods.value.some((p) => p.pending)) {
     closeTicketDialog()
-    active.value='settings'
+    active.value = 'settings'
   }
 }
 async function login() {
@@ -374,7 +376,7 @@ async function renew() {
   await act(async () => {
     session.value = await client.post<Session>(api + '/auth/renew', {})
     client.session = session.value
-    signInMethods.value=[]
+    signInMethods.value = []
     await loadMethods()
     notice.value = tr('Session renewed.', 'Sesión renovada.')
   })
@@ -500,6 +502,14 @@ async function refreshSnapshot(reconnect = false) {
     first = { ...first, tickets: list }
     snapshot.value = first
     inbox.value = box.requests
+    if (reviewSelected.value) {
+      const selected = reviewSelected.value
+      const current = box.requests.find((x) => x.id === selected.id && x.subject === selected.subject)
+      if (!current || current.status !== selected.status || current.revision !== selected.revision) {
+        decisionOptions.value = []
+        reviewSelected.value = current || null
+      }
+    }
     lastSync.value = Date.now()
     if (selection.value) {
       if (list.some((t) => t.ticket === selection.value))
@@ -515,15 +525,22 @@ async function refreshSnapshot(reconnect = false) {
     } else streamState.value = 'live'
   } catch (e) {
     if (token !== gen) return
-    if (e instanceof ApiError && [403,404].includes(e.status)) {
+    if (e instanceof ApiError && [403, 404].includes(e.status)) {
       resetScope()
-      workspace.value=''
-      project.value=''
-      workspaceList.value=[]
-      projectList.value=[]
-      active.value='settings'
-      error.value=tr('Project access changed. Select an authorized workspace.', 'Cambió el acceso al proyecto. Elige un espacio autorizado.')
-      try {await getWorkspaces()} catch(err){fail(err)}
+      workspace.value = ''
+      project.value = ''
+      workspaceList.value = []
+      projectList.value = []
+      active.value = 'settings'
+      error.value = tr(
+        'Project access changed. Select an authorized workspace.',
+        'Cambió el acceso al proyecto. Elige un espacio autorizado.',
+      )
+      try {
+        await getWorkspaces()
+      } catch (err) {
+        fail(err)
+      }
       return
     }
     if (e instanceof ApiError && e.status === 410) {
@@ -703,24 +720,46 @@ async function recordReview() {
   await refreshSnapshot(false)
   if (scope !== base.value) return
   active.value = 'approvals'
-  notice.value = tr('Request recorded. The workflow is unchanged until review.', 'Solicitud registrada. El flujo se mantiene hasta la revisión.')
-}
-function canDecide(r: Inbox) {
-  return (
-    r.status === 'pending' &&
-    snapshotFresh.value &&
-    ((r.kind === 'needs_input' && r.author === session.value?.user.id) ||
-      (canAdmin.value && r.author !== session.value?.user.id && r.kind !== 'needs_input'))
+  notice.value = tr(
+    'Request recorded. The workflow is unchanged until review.',
+    'Solicitud registrada. El flujo se mantiene hasta la revisión.',
   )
 }
-function chooseReview(r: Inbox) {
+function allowedDecision(r: Inbox, decision: string) {
+  return (
+    r.status === 'pending' &&
+    decisionOptions.value.includes(decision) &&
+    snapshotFresh.value &&
+    r.expires * 1000 > Date.now()
+  )
+}
+async function chooseReview(r: Inbox) {
   reviewSelected.value = r
   reviewReason.value = ''
   reviewAnswer.value = ''
+  decisionOptions.value = []
+  decidingAccess.value = r.status === 'pending'
+  if (!decidingAccess.value) return
+  const scope = base.value
+  const current = () =>
+    scope === base.value && reviewSelected.value?.id === r.id && reviewSelected.value.subject === r.subject
+  try {
+    const info = await client.get<Obj>(`${scope}/tickets/${enc(r.ticket)}/governance?revision=${r.revision}`)
+    if (!current()) return
+    const live = info.requests.find(
+      (x: Obj) =>
+        x.id === r.id && x.revision === r.revision && x.subject === r.subject && x.status === 'pending',
+    )
+    if (live && reviewSelected.value?.status === 'pending') decisionOptions.value = live.allowed_decisions
+  } catch (e) {
+    if (current()) fail(e)
+  } finally {
+    if (current()) decidingAccess.value = false
+  }
 }
 async function decide(decision: string) {
   const r = reviewSelected.value
-  if (!r || !canDecide(r)) return
+  if (!r || !allowedDecision(r, decision)) return
   await act(async () => {
     const body: Obj = {
       revision: r.revision,
@@ -784,6 +823,10 @@ onMounted(() => {
   document.documentElement.dataset.theme = theme.value
   void bootstrap()
   sessionTimer = setInterval(() => {
+    if (reviewSelected.value?.status === 'pending' && reviewSelected.value.expires * 1000 <= Date.now()) {
+      decisionOptions.value = []
+      reviewSelected.value.status = 'expired'
+    }
     if (session.value && Date.now() / 1000 >= session.value.expires) {
       expired()
       error.value = tr('Session expired.', 'Sesión caducada.')
@@ -1083,7 +1126,17 @@ onBeforeUnmount(() => {
                 </ul></Card
               >
             </div>
-            <WorkspaceMembers v-if="chosenWorkspace?.role==='owner'" :key="workspace" :workspace="chosenWorkspace" :projects="projectList" :lang="lang" :busy="pending" :client="client" @fail="fail" @changed="act(getWorkspaces)"/>
+            <WorkspaceMembers
+              v-if="chosenWorkspace?.role === 'owner'"
+              :key="workspace"
+              :workspace="chosenWorkspace"
+              :projects="projectList"
+              :lang="lang"
+              :busy="pending"
+              :client="client"
+              @fail="fail"
+              @changed="act(getWorkspaces)"
+            />
             <Card v-if="project"
               ><div class="section-title">
                 <h2>{{ tr('Pinned project policy', 'Política del proyecto') }}</h2>
@@ -1215,7 +1268,15 @@ onBeforeUnmount(() => {
                 >{{ tr('Verify connection', 'Verificar conexión') }}</Button
               ></Card
             >
-            <IdentityLinks :client="client" :lang="lang" :providers="signInMethods" :busy="pending" :session-version="session.expires" @fail="fail" @reload="act(loadMethods)"/>
+            <IdentityLinks
+              :client="client"
+              :lang="lang"
+              :providers="signInMethods"
+              :busy="pending"
+              :session-version="session.expires"
+              @fail="fail"
+              @reload="act(loadMethods)"
+            />
             <Card
               ><div class="section-title">
                 <h2>{{ tr('Your session', 'Tu sesión') }}</h2>
@@ -1253,9 +1314,7 @@ onBeforeUnmount(() => {
                     >{{
                       snapshot.worker_authorized ? tr('Authorized', 'Autorizado') : tr('Blocked', 'Bloqueado')
                     }}</strong
-                  ><small>{{
-                    tr('Execution permission', 'Permiso de ejecución')
-                  }}</small></Card
+                  ><small>{{ tr('Execution permission', 'Permiso de ejecución') }}</small></Card
                 ><Card
                   ><div class="metric-label">{{ tr('Policy revision', 'Revisión de política') }}</div>
                   <strong class="metric">{{ snapshot.version }}</strong
@@ -1268,9 +1327,9 @@ onBeforeUnmount(() => {
                     <div class="eyebrow">{{ tr('DELIVERY LIFECYCLE', 'CICLO DE ENTREGA') }}</div>
                     <h2>{{ tr('From intent to evidence', 'De la intención a la evidencia') }}</h2>
                   </div>
-                  <Button size="sm" @click="use3d = !use3d"
-                    >{{ use3d ? tr('2D view', 'Vista 2D') : tr('3D view', 'Vista 3D') }}</Button
-                  >
+                  <Button size="sm" @click="use3d = !use3d">{{
+                    use3d ? tr('2D view', 'Vista 2D') : tr('3D view', 'Vista 3D')
+                  }}</Button>
                 </div>
                 <InfinityGraph
                   :key="String(use3d)"
@@ -1338,12 +1397,22 @@ onBeforeUnmount(() => {
                     :aria-label="tr('Search tickets', 'Buscar tickets')"
                   />
                 </div>
-                <StageBoard :key="base" :client="client" :base="base" :actor="session.user.id"
-                  :lang="lang" :fresh="snapshotFresh" :tickets="searched" :stages="stages"
-                  :labels="stageLabels" :tone="tone" @inspect="selectTicket" @fail="fail" @recorded="recordReview" />
-              </Card
-              ></template
-            >
+                <StageBoard
+                  :key="base"
+                  :client="client"
+                  :base="base"
+                  :actor="session.user.id"
+                  :lang="lang"
+                  :fresh="snapshotFresh"
+                  :tickets="searched"
+                  :stages="stages"
+                  :labels="stageLabels"
+                  :tone="tone"
+                  @inspect="selectTicket"
+                  @fail="fail"
+                  @recorded="recordReview"
+                /> </Card
+            ></template>
             <template v-if="active === 'threads' || active === 'monitoring' || active === 'knowledge'"
               ><Card
                 ><div class="section-title">
@@ -1403,11 +1472,9 @@ onBeforeUnmount(() => {
                     ><strong class="mono break">{{ onboarding.plan.digest }}</strong>
                   </div>
                 </div>
-                <Button
-                  v-if="canAdmin"
-                  @click="configurePolicy"
-                  >{{ tr('Review policy in settings', 'Revisar política en configuración') }}</Button
-                ></Card
+                <Button v-if="canAdmin" @click="configurePolicy">{{
+                  tr('Review policy in settings', 'Revisar política en configuración')
+                }}</Button></Card
               ></template
             >
             <template v-if="active === 'approvals'"
@@ -1734,10 +1801,20 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div class="inspector-body" v-else-if="detailTab === 'guidance'">
-          <ChangeReview :key="base+currentTicket.revision_digest" :client="client" :base="base" :lang="lang"
-            :detail="detail" :actor="session.user.id" :fresh="snapshotFresh"
-            :writable="canEdit && !detail.read_only && currentTicket.scope.revision===revisions[0]?.revision"
-            @recorded="recordReview" @fail="fail" />
+          <ChangeReview
+            :key="base + currentTicket.revision_digest"
+            :client="client"
+            :base="base"
+            :lang="lang"
+            :detail="detail"
+            :actor="session.user.id"
+            :fresh="snapshotFresh"
+            :writable="
+              canEdit && !detail.read_only && currentTicket.scope.revision === revisions[0]?.revision
+            "
+            @recorded="recordReview"
+            @fail="fail"
+          />
         </div>
         <div class="inspector-body" v-else>
           <Button size="sm" @click="loadDetail(selection)">{{
@@ -1768,11 +1845,7 @@ onBeforeUnmount(() => {
               : tr('Create a ticket', 'Crear un ticket')
           }}
         </h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          @click="closeTicketDialog"
-          aria-label="Close"
+        <Button variant="ghost" size="sm" @click="closeTicketDialog" aria-label="Close"
           ><X :size="18"
         /></Button>
       </div>
@@ -1881,35 +1954,67 @@ onBeforeUnmount(() => {
         v-if="reviewSelected.proposal?.package?.links?.reader || reviewSelected.proposal?.links?.reader"
         @click="
           openReview(
-            reviewSelected.proposal?.package?.links?.reader || reviewSelected.proposal?.links?.reader,
+            lang === 'es'
+              ? reviewSelected.proposal?.package?.links?.reader_es ||
+                  reviewSelected.proposal?.links?.reader_es
+              : reviewSelected.proposal?.package?.links?.reader || reviewSelected.proposal?.links?.reader,
           )
         "
         >{{ tr('Open design evidence', 'Abrir evidencia de diseño') }}<ExternalLink :size="16"
       /></Button>
-      <ImpactDetails v-if="reviewSelected.proposal.impact" :value="reviewSelected.proposal" :lang="lang"/>
-      <details><summary>{{ tr('Exact request', 'Solicitud exacta') }}</summary><pre>{{ JSON.stringify(reviewSelected.proposal, null, 2) }}</pre></details>
-      <form class="stack" v-if="canDecide(reviewSelected)" @submit.prevent>
+      <ImpactDetails v-if="reviewSelected.proposal.impact" :value="reviewSelected.proposal" :lang="lang" />
+      <details>
+        <summary>{{ tr('Exact request', 'Solicitud exacta') }}</summary>
+        <pre>{{ JSON.stringify(reviewSelected.proposal, null, 2) }}</pre>
+      </details>
+      <p v-if="decidingAccess" role="status">
+        {{ tr('Checking decision permissions…', 'Comprobando permisos de decisión…') }}
+      </p>
+      <form class="stack" v-else-if="decisionOptions.length > 0" @submit.prevent>
+        <p v-if="error" role="alert" class="alert danger">{{ error }}</p>
         <label
           >{{ tr('Decision reason', 'Motivo de decisión')
           }}<textarea v-model="reviewReason" required maxlength="1024" rows="3" /></label
         ><template v-if="reviewSelected.kind === 'needs_input'"
           ><label
-            >{{ tr('Answer', 'Respuesta')
-            }}<textarea v-model="reviewAnswer" required maxlength="1024" rows="3" /></label
+            >{{ tr('Answer', 'Respuesta') }}
+            <select
+              v-if="reviewSelected.proposal.impact.questions?.[0]?.allow_text === false"
+              v-model="reviewAnswer"
+              required
+            >
+              <option value="" disabled>{{ tr('Choose an answer', 'Elige una respuesta') }}</option>
+              <option v-for="choice in reviewSelected.proposal.impact.questions[0].options" :key="choice">
+                {{ choice }}
+              </option>
+            </select>
+            <textarea v-else v-model="reviewAnswer" required maxlength="1024" rows="3" /></label
           ><Button
             variant="primary"
-            :disabled="pending || !reviewReason.trim() || !reviewAnswer.trim()"
+            :disabled="
+              pending ||
+              !allowedDecision(reviewSelected, 'answer') ||
+              !reviewReason.trim() ||
+              !reviewAnswer.trim()
+            "
             @click="decide('answer')"
             >{{ tr('Submit answer', 'Enviar respuesta') }}</Button
           ></template
         >
         <div v-else class="actions">
-          <Button variant="primary" :disabled="pending || !reviewReason.trim()" @click="decide('approve')">{{
-            tr('Approve reviewed request', 'Aprobar solicitud revisada')
-          }}</Button
-          ><Button variant="danger" :disabled="pending || !reviewReason.trim()" @click="decide('reject')">{{
-            tr('Reject', 'Rechazar')
-          }}</Button>
+          <Button
+            v-if="decisionOptions.includes('approve')"
+            variant="primary"
+            :disabled="pending || !allowedDecision(reviewSelected, 'approve') || !reviewReason.trim()"
+            @click="decide('approve')"
+            >{{ tr('Approve reviewed request', 'Aprobar solicitud revisada') }}</Button
+          ><Button
+            v-if="decisionOptions.includes('reject')"
+            variant="danger"
+            :disabled="pending || !allowedDecision(reviewSelected, 'reject') || !reviewReason.trim()"
+            @click="decide('reject')"
+            >{{ tr('Reject', 'Rechazar') }}</Button
+          >
         </div>
       </form>
       <p v-else class="alert warning">

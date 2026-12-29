@@ -144,7 +144,10 @@ try {
   await expect(page.getByRole('heading', { name: 'Decision inbox' })).toBeVisible()
   await page.locator('.ticket-row').first().click()
   await expect(page.getByRole('dialog').getByText('Impact review')).toBeVisible()
-  await expect(page.getByRole('dialog').getByRole('button', { name: 'Approve reviewed request', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toContainText('No decision capability')
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: 'Approve reviewed request', exact: true }),
+  ).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   result.checks.push('Missing dependencies block advancement, explicit revision request cannot self-approve')
@@ -223,6 +226,72 @@ try {
   if (![403, 404].includes(denied.snapshot) || ![403, 404].includes(denied.events))
     throw Error('Cross-project scope not denied')
   result.checks.push('Second authenticated actor denied project read and SSE')
+  // Grant and revoke actual project access through owner UI. Only the
+  // temporary second actor may review the synthetic stage request.
+  await page.setViewportSize({ width: 1440, height: 1024 })
+  await page.getByRole('button', { name: 'EN', exact: true }).click()
+  await page.getByRole('button', { name: 'Close inspector' }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const membership = page.locator('.members')
+  await membership.getByLabel('Member username').fill('observer')
+  async function access(role) {
+    await membership.getByLabel('Workspace role').selectOption(role)
+    await membership.getByRole('button', { name: 'Review access', exact: true }).click()
+    const apply = membership.getByRole('button', { name: 'Apply access', exact: true })
+    await expect(apply).toBeDisabled()
+    await membership.getByLabel('I confirm this access change').check()
+    await apply.click()
+    await expect(membership.getByText('Membership updated.', { exact: true })).toBeVisible()
+  }
+  await access('admin')
+  await expect(membership.getByRole('button', { name: 'Edit access for observer' })).toBeVisible()
+  await p2.reload({ waitUntil: 'domcontentloaded' })
+  await p2.locator('#workspace').selectOption({ label: 'Minka UI test' })
+  await p2.locator('#project').selectOption({ label: 'Readiness pilot' })
+  await expect(p2.locator('.top-controls')).toContainText('live', { timeout: 15000 })
+  await p2.getByRole('button', { name: /^Approvals/ }).click()
+  await p2.locator('.ticket-row').first().click()
+  const review = p2.getByRole('dialog')
+  await review.getByLabel('Decision reason').fill('Reviewed the affected inputs in this synthetic intake')
+  const approve = review.getByRole('button', { name: 'Approve reviewed request' })
+  await expect(approve).toBeEnabled()
+  await p2.screenshot({ path: join(out, 'minka-inbox.png') })
+  await approve.click()
+  await expect(review).toHaveCount(0)
+  await expect(p2.locator('.ticket-row').first()).toContainText('approved')
+  const versions = await p2.evaluate(async (p) => {
+    const snapshot = await (await fetch(p + '/snapshot')).json()
+    const ticket = snapshot.tickets[0]
+    const { revisions } = await (await fetch(p + '/tickets/' + ticket.ticket + '/revisions')).json()
+    return {
+      head: ticket.revision,
+      history: revisions.map((r) => r.revision),
+      authorized: snapshot.worker_authorized,
+      distinct: revisions.length === 2 && revisions[0].digest !== revisions[1].digest,
+    }
+  }, scoped)
+  if (
+    versions.authorized !== false ||
+    versions.head !== 2 ||
+    versions.history.join() !== '2,1' ||
+    !versions.distinct
+  )
+    throw Error('Review should create exactly one immutable successor and no authorization')
+  result.checks.push(
+    'Versioned workspace grant and independent decision preserve both revisions without dispatching',
+  )
+  await membership.getByRole('button', { name: 'Edit access for observer' }).click()
+  await access('remove')
+  await expect(p2.getByText('Project access changed. Select an authorized workspace.')).toBeVisible({
+    timeout: 15000,
+  })
+  await expect(p2.locator('.ticket-row')).toHaveCount(0)
+  await expect(p2.locator('#project')).toBeDisabled()
+  const revoked = await p2.evaluate(async (p) => (await fetch(p + '/snapshot')).status, scoped)
+  if (![403, 404].includes(revoked)) throw Error('Revocation did not block new reads')
+  result.checks.push('Revocation closes SSE, clears scoped UI and blocks subsequent API calls')
+  result.independentReview = versions
+  result.revoked = revoked
   await c2.close()
   await context.close()
   if (messages.length)
