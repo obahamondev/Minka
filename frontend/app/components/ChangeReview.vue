@@ -4,6 +4,7 @@ import { ApiError, enc, type Client } from '../api'
 import type { Obj } from '../types'
 import Button from './ui/button/Button.vue'
 import ImpactDetails from './ImpactDetails.vue'
+import { designDraft } from '../artifact'
 
 const props = defineProps<{
   client: Client
@@ -162,12 +163,72 @@ function body() {
   }
   return data
 }
+
+let copying: AbortController | undefined
+onBeforeUnmount(() => copying?.abort())
+async function copyDesign() {
+  const prior = review.value?.before
+  if (
+    !creator.value ||
+    !eligible.value ||
+    tracked.value ||
+    transition.value ||
+    !prior ||
+    prior !== props.detail.review?.manifest ||
+    design.value ||
+    !needsDesign.value
+  )
+    return
+  const ac = new AbortController()
+  copying = ac
+  pending.value = true
+  const signature = JSON.stringify(body())
+  const timer = setTimeout(() => ac.abort(), 12000)
+  try {
+    const doc = await designDraft(
+      props.base,
+      ticket.value.scope.ticket,
+      ticket.value.scope.revision,
+      prior,
+      lines(criteria.value),
+      ac.signal,
+    )
+    if (
+      !live ||
+      ac.signal.aborted ||
+      !props.fresh ||
+      !props.writable ||
+      !creator.value ||
+      prior !== props.detail.review?.manifest ||
+      review.value?.before !== prior ||
+      signature !== JSON.stringify(body())
+    )
+      return
+    design.value = doc
+  } catch {
+    if (live)
+      error.value = tr(
+        'Cannot copy this design safely. Check the revision and criteria or enter a complete revised JSON document.',
+        'No se pudo copiar el diseño de forma segura. Revisa la versión y los criterios o introduce un documento JSON revisado completo.',
+      )
+  } finally {
+    clearTimeout(timer)
+    if (live) pending.value = false
+  }
+}
 async function request(confirm = false) {
   if (!eligible.value || !complete.value || (confirm && (!accepted.value || !locked.value))) return
   error.value = ''
   pending.value = true
   try {
     const data = body()
+    if (new TextEncoder().encode(JSON.stringify(data)).byteLength > 65000) {
+      error.value = tr(
+        'The encoded request exceeds 65,000 bytes. Reduce the draft and preview again.',
+        'La solicitud codificada supera los 65 000 bytes. Reduce el borrador y revisa de nuevo.',
+      )
+      return
+    }
     if (confirm && JSON.stringify(data) !== JSON.stringify(locked.value)) {
       invalidate()
       return
@@ -324,6 +385,28 @@ async function request(confirm = false) {
           <textarea v-model="criteria" rows="4" maxlength="16000" :disabled="pending"></textarea>
         </label>
       </details>
+
+      <div v-if="needsDesign && !transition && !tracked && creator" class="stack">
+        <Button
+          v-if="!design && review?.before && detail.review?.manifest === review.before"
+          type="button"
+          :disabled="!eligible"
+          @click="copyDesign"
+        >
+          {{
+            tr(
+              'Copy current design and apply proposed criteria',
+              'Copiar diseño actual y aplicar los criterios propuestos',
+            )
+          }}
+        </Button>
+        <small>{{
+          tr(
+            'Copies only the verified document. The new revision and proposed criteria are editable. Check task and test bindings before previewing again.',
+            'Copia el documento verificado. Puedes editar la nueva revisión y los criterios propuestos. Revisa las tareas y pruebas antes de volver a previsualizar.',
+          )
+        }}</small>
+      </div>
       <label v-if="needsDesign"
         >{{ tr('Proposed design JSON', 'Diseño propuesto en JSON') }}
         <textarea v-model="design" rows="6" class="mono" :disabled="pending" required></textarea>

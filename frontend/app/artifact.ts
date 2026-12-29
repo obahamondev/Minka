@@ -55,13 +55,7 @@ export function reviewTarget(r: Inbox, base: string, lang: Locale) {
   }
 }
 
-// The API revalidates all ten artifacts and actor rights. The browser also
-// checks the manifest bytes and the selected reader. Never insert that HTML
-// into the application origin's DOM or keep a copy in client storage.
-export async function verifyReview(r: Inbox, base: string, lang: Locale, signal: AbortSignal) {
-  const target = reviewTarget(r, base, lang)
-  if (!target) throw Error('invalid_review_binding')
-  const { manifest, digest, filename, reader, workspace, project, ticket, revision, source } = target
+function readerBytes(digest: string, signal: AbortSignal) {
   async function bytes(url: string, expected: string, media: string) {
     const response = await fetch(url, {
       credentials: 'same-origin',
@@ -87,6 +81,16 @@ export async function verifyReview(r: Inbox, base: string, lang: Locale, signal:
       throw Error('review_digest_mismatch')
     return data
   }
+  return bytes
+}
+// The API revalidates all ten artifacts and actor rights. The browser also
+// checks the manifest bytes and the selected reader. Never insert that HTML
+// into the application origin's DOM or keep a copy in client storage.
+export async function verifyReview(r: Inbox, base: string, lang: Locale, signal: AbortSignal) {
+  const target = reviewTarget(r, base, lang)
+  if (!target) throw Error('invalid_review_binding')
+  const { manifest, digest, filename, reader, workspace, project, ticket, revision, source } = target
+  const bytes = readerBytes(digest, signal)
   const index = JSON.parse(
     new TextDecoder('utf-8', { fatal: true }).decode(await bytes(manifest, digest, 'application/json')),
   )
@@ -110,4 +114,71 @@ export async function verifyReview(r: Inbox, base: string, lang: Locale, signal:
   if (page.byteLength !== entry.bytes) throw Error('invalid_review_length')
   signal.throwIfAborted()
   return digest
+}
+
+// Only offer a private, editable copy of an existing manual review. No
+// authority, gate decision or evidence migrates to the next revision.
+export async function designDraft(
+  base: string,
+  ticket: string,
+  revision: number,
+  digest: string,
+  criteria: string[],
+  signal: AbortSignal,
+) {
+  const m = projectPath.exec(base)
+  if (
+    !m ||
+    !/^[\w-]+$/.test(ticket) ||
+    !Number.isSafeInteger(revision + 1) ||
+    revision < 1 ||
+    !digestPattern.test(digest)
+  )
+    throw Error('invalid_review_binding')
+  const path = `${base}/tickets/${ticket}/designs/${revision}/${digest}/`
+  const bytes = readerBytes(digest, signal)
+  const decode = (b: ArrayBuffer) =>
+    JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(b), (_key, val) => {
+      if (typeof val === 'number' && !Number.isSafeInteger(val)) throw Error('unsafe_value')
+      return val
+    })
+  const index = decode(await bytes(path + 'review-manifest.json', digest, 'application/json'))
+  const scope = index?.scope
+  const entry = index?.artifacts?.['architecture.json']
+  if (
+    index?.schema !== 'design-review.v1' ||
+    index.renderer !== 'minka-design.v1' ||
+    index.status !== 'planned' ||
+    scope?.workspace !== m[1] ||
+    scope?.project !== m[2] ||
+    scope?.ticket !== ticket ||
+    scope?.revision !== 'r' + revision ||
+    entry?.media_type !== 'application/json' ||
+    !digestPattern.test(entry?.sha256) ||
+    entry.sha256 !== index.spec_digest
+  )
+    throw Error('invalid_review_manifest')
+  const raw = await bytes(path + 'architecture.json', entry.sha256, 'application/json')
+  if (raw.byteLength !== entry.bytes) throw Error('invalid_review_length')
+  const draft = decode(raw)
+  if (
+    draft?.Project !== scope.project ||
+    draft.Revision !== scope.revision ||
+    !Array.isArray(draft.Criteria) ||
+    (criteria.length && criteria.length !== draft.Criteria.length)
+  )
+    throw Error('invalid_revision')
+  draft.Revision = 'r' + (revision + 1)
+  for (const [i, expected] of criteria.entries()) {
+    const criterion = draft.Criteria[i]
+    if (
+      criterion?.ID !== 'AC-' + String(i + 1).padStart(2, '0') ||
+      typeof expected !== 'string' ||
+      !expected.trim()
+    )
+      throw Error('invalid_criterion')
+    criterion.Expected = expected
+  }
+  signal.throwIfAborted()
+  return JSON.stringify(draft, null, 2)
 }
