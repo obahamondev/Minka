@@ -163,7 +163,7 @@ func thread(q *request) (any, error) {
 		if !domain.Digest(v.Subject) || !domain.ID(v.Phase) || !domain.ID(v.Action) || !domain.ID(v.State) || v.Seq <= 0 || v.Time < 1 {
 			return nil, domain.ErrCorrupt
 		}
-		if q.t == portableTicket {
+		if observedTicket(q.t) {
 			v.Source = "operator_observation"
 		}
 		entries = append(entries, v)
@@ -190,7 +190,7 @@ func thread(q *request) (any, error) {
 		if e = v.projectReview(t, p, x, q.who.User.ID); e != nil {
 			return nil, e
 		}
-		if !resumable || ranks[q.role] < ranks["editor"] || q.t == portableTicket {
+		if !resumable || ranks[q.role] < ranks["editor"] || observedTicket(q.t) {
 			v.Draft = nil
 		}
 	}

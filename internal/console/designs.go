@@ -49,7 +49,7 @@ func (t Ticket) matches(d phase.Design, p Plan) bool {
 	return true
 }
 func (q *request) loadDesign(t Ticket, p Plan, digest string) (design.Manifest, artifacts.Bundle, error) {
-	if q.t == portableTicket {
+	if observedTicket(q.t) {
 		return q.portableDesign(t, digest)
 	}
 	var raw []byte

@@ -113,8 +113,10 @@ func (q *request) readSnapshot(measure bool) (any, error) {
 		if measure {
 			row["measurement"] = nil
 		}
-		if id == portableTicket {
-			if e := q.portableRow(row, measure); e != nil {
+		if observedTicket(id) {
+			reader := *q
+			reader.t = id
+			if e := reader.portableRow(row, measure); e != nil {
 				return nil, e
 			}
 		}
@@ -177,7 +179,7 @@ func inspect(q *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	if q.t == portableTicket {
+	if observedTicket(q.t) {
 		return q.portableInspect(t, p)
 	}
 	summary, e := q.summary(t)

@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/obahamondev/Minka/internal/catalogwork"
 	"github.com/obahamondev/Minka/internal/console"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/loginprovider"
@@ -134,6 +137,39 @@ func TestExportToAuthorizedConsole(t *testing.T) {
 	call(ticket+"/designs", obj{}, 403)
 	call(ticket+"/activity?revision=2", nil, 404)
 	call(ticket+"/proposals/fake/1/"+cp.Manifest+"/review.html", nil, 404)
+	// An otherwise valid destination cannot promote a journal without
+	// the independent pilot CI pair. Scope is checked before any network read.
+	cfg.Base = strings.Repeat("d", 40)
+	cfg.Model = catalogwork.Model
+	cfg.Build = "go"
+	cfg.Target = "vercel"
+	next := call(base+"/configure", obj{"config": cfg, "expected_version": 1}, 200)["plan"].(obj)["digest"].(string)
+	path := t.TempDir()
+	if e := os.Chmod(path, 0700); e != nil {
+		t.Fatal(e)
+	}
+	input := console.CatalogImport{PilotTarget: in.PilotTarget, State: path, PilotState: x.State, PilotTicket: x.Ticket, ControllerSHA: cfg.Base,
+		Request: domain.Key("request"), Manifest: domain.Key("manifest"), Inventory: domain.Key("inventory"), Actions: portable.Actions{SHA: strings.Repeat("c", 40), Run: 1, Attempt: 1}}
+	before := call(base+"/snapshot", nil, 200)["cursor"]
+	if _, e = db.ImportCatalog(ctx, input); !errors.Is(e, domain.ErrStale) {
+		t.Fatal("stale plan", e)
+	}
+	input.Policy = next
+	if _, e = db.ImportCatalog(ctx, input); !errors.Is(e, domain.ErrWait) {
+		t.Fatal("pilot without Actions pair", e)
+	}
+	input.Owner = rand.Text()
+	if _, e = db.ImportCatalog(ctx, input); !errors.Is(e, domain.ErrDenied) {
+		t.Fatal("wrong owner", e)
+	}
+	catalog := base + "/tickets/CAT-18"
+	call(catalog+"/guidance", obj{}, 403)
+	call(catalog+"/designs", obj{}, 403)
+	call(catalog, nil, 404)
+	if after := call(base+"/snapshot", nil, 200); after["cursor"] != before || len(after["tickets"].([]any)) != 1 {
+		t.Fatal("rejected catalog changed project")
+	}
+	call(reader, nil, 200)
 	login("outsider", false)
 	for _, route := range []string{base + "/snapshot", ticket, reader, activity, base + "/events?once=1"} {
 		call(route, nil, 404)

@@ -43,7 +43,7 @@ type proposal struct {
 }
 
 func (q *request) active(t Ticket, p Plan) error {
-	if q.t == portableTicket || t.Scope.Ticket == portableTicket {
+	if observedTicket(q.t) || observedTicket(t.Scope.Ticket) {
 		return domain.ErrDenied
 	}
 	latest, e := q.plan(0)

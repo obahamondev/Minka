@@ -42,6 +42,20 @@ type PilotImport struct {
 	Actions                  portable.Actions
 }
 
+func (in PilotTarget) authorize(c *Server, tx *sql.Tx) (*request, Plan, error) {
+	q := &request{c: c, tx: tx, w: in.Workspace, p: in.Project, t: portableTicket, now: c.s.now().Unix()}
+	q.who.User.ID = in.Owner
+	var owner string
+	if q.authorize("owner") != nil || tx.QueryRow("SELECT owner_id FROM workspaces WHERE id=?", q.w).Scan(&owner) != nil || owner != in.Owner {
+		return nil, Plan{}, domain.ErrDenied
+	}
+	p, e := q.plan(0)
+	if e != nil || p.Digest != in.Policy || p.Config.Tracker != "local" || !strings.EqualFold(p.Config.Repository, portable.Repository) {
+		return nil, Plan{}, domain.ErrStale
+	}
+	return q, p, nil
+}
+
 // ImportPilot is a local CLI operation. There is no HTTP importer or generic
 // receipt ingestion. Check scope both before public reads and at commit.
 func (s *Store) ImportPilot(ctx context.Context, in PilotImport) (map[string]any, error) {
@@ -54,21 +68,8 @@ func (s *Store) ImportPilot(ctx context.Context, in PilotImport) (map[string]any
 		return nil, domain.ErrDenied
 	}
 	c := &Server{s: s, graph: graph}
-	authorize := func(tx *sql.Tx) (*request, Plan, error) {
-		q := &request{c: c, tx: tx, w: in.Workspace, p: in.Project, t: portableTicket, now: s.now().Unix()}
-		q.who.User.ID = in.Owner
-		var owner string
-		if q.authorize("owner") != nil || tx.QueryRow("SELECT owner_id FROM workspaces WHERE id=?", q.w).Scan(&owner) != nil || owner != in.Owner {
-			return nil, Plan{}, domain.ErrDenied
-		}
-		p, e := q.plan(0)
-		if e != nil || p.Digest != in.Policy || p.Config.Tracker != "local" || !strings.EqualFold(p.Config.Repository, portable.Repository) {
-			return nil, Plan{}, domain.ErrStale
-		}
-		return q, p, nil
-	}
 	var dest Plan
-	if e = s.write(ctx, func(tx *sql.Tx) error { _, p, e := authorize(tx); dest = p; return e }); e != nil {
+	if e = s.write(ctx, func(tx *sql.Tx) error { _, p, e := in.PilotTarget.authorize(c, tx); dest = p; return e }); e != nil {
 		return nil, e
 	}
 	packet, digest := in.Packet, in.PacketDigest
@@ -110,7 +111,7 @@ func (s *Store) ImportPilot(ctx context.Context, in PilotImport) (map[string]any
 	}
 	var changed bool
 	e = s.write(ctx, func(tx *sql.Tx) error {
-		q, p, e := authorize(tx)
+		q, p, e := in.PilotTarget.authorize(c, tx)
 		if e != nil {
 			return e
 		}
@@ -120,8 +121,12 @@ func (s *Store) ImportPilot(ctx context.Context, in PilotImport) (map[string]any
 	if e != nil {
 		return nil, e
 	}
-	return object{"ticket": portableTicket, "revision": 1, "status": a.StatusCode(), "changed": changed, "execution": "portable_observation", "worker_authorized": false,
-		"usage": portableUsage(a), "evidence": portableLinks(a), "inspector": fmt.Sprintf("%s/workspaces/%s/projects/%s/tickets/%s", api, in.Workspace, in.Project, portableTicket)}, nil
+	return observationReceipt(in.PilotTarget, pilotView(a), changed), nil
+}
+
+func observationReceipt(in PilotTarget, a observedRun, changed bool) object {
+	return object{"ticket": a.Ticket, "revision": 1, "status": a.status, "changed": changed, "execution": "portable_observation", "worker_authorized": false,
+		"usage": portableUsage(a), "evidence": portableLinks(a), "inspector": fmt.Sprintf("%s/workspaces/%s/projects/%s/tickets/%s", api, in.Workspace, in.Project, a.Ticket)}
 }
 
 // The only allowed update is a matching journal gaining its first verified

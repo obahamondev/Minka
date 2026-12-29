@@ -56,7 +56,8 @@ func (q *request) projectStages(rows []object, measure bool) error {
 	ctx := q.r.Context()
 	for _, row := range rows {
 		id, _ := row["run_id"].(string)
-		if id == "" || row["ticket"] == portableTicket {
+		ticket, _ := row["ticket"].(string)
+		if id == "" || observedTicket(ticket) {
 			continue
 		}
 		if db == nil {
@@ -179,7 +180,7 @@ func (q *request) stageIntent(t Ticket, p Plan, in stageRequest) (*stageImpact, 
 	if t.Run == "" {
 		return nil, domain.ErrWait
 	}
-	if p.Config.Tracker != "local" || q.t == portableTicket {
+	if p.Config.Tracker != "local" || observedTicket(q.t) {
 		return nil, domain.ErrDenied
 	}
 	obs, e := q.observe(t, p)

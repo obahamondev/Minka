@@ -35,34 +35,34 @@ func (q *request) archive() (portable.Archive, error) {
 func (q *request) portableDesign(t Ticket, digest string) (design.Manifest, artifacts.Bundle, error) {
 	var data []byte
 	var b artifacts.Bundle
-	if q.t != portableTicket || t.Scope.Ticket != q.t || t.Scope.Project != q.p || t.Scope.Workspace != q.w || t.Scope.Revision != 1 {
+	if !observedTicket(q.t) || t.Scope.Ticket != q.t || t.Scope.Project != q.p || t.Scope.Workspace != q.w || t.Scope.Revision != 1 {
 		return design.Manifest{}, nil, errScope
 	}
 	a, e := q.archive()
-	if e != nil || a.Manifest != digest {
+	if e != nil {
 		return design.Manifest{}, nil, errScope
 	}
 	e = q.tx.QueryRow("SELECT bundle FROM designs WHERE workspace=? AND project=? AND ticket=? AND revision=1 AND digest=?", q.w, q.p, q.t, digest).Scan(&data)
 	if e != nil || domain.Strict(data, &b) != nil {
 		return design.Manifest{}, nil, domain.ErrCorrupt
 	}
-	m, e := a.Review(b)
+	m, e := q.verifyObservedDesign(a, b, digest)
 	if e != nil {
 		return design.Manifest{}, nil, e
 	}
 	return m, b, nil
 }
 
-func portableUsage(a portable.Archive) object {
+func portableUsage(a observedRun) object {
 	return object{"tokens": a.Tokens, "scope": "pilot_revision", "attempts": 2, "source": "portable_journal", "estimated_usd": nil, "settled_usd": nil, "settled_usd_micros": nil}
 }
 
-func portableTimes(a portable.Archive) object {
+func portableTimes(a observedRun) object {
 	return object{"spec": a.Spec.Completed.Sub(a.Spec.Started).Seconds(),
 		"review_wait": a.Approved.Sub(a.Spec.Completed).Seconds(),
 		"implement":   a.Development.Completed.Sub(a.Development.Started).Seconds()}
 }
-func portableLinks(a portable.Archive) object {
+func portableLinks(a observedRun) object {
 	v := object{"basis": a.Basis, "source": "operator_observation", "request_digest": a.Request,
 		"subject_digest": a.Subject, "approval_digest": a.Decision, "approved_at": a.Approved.Unix(),
 		"manifest_digest": a.Manifest, "candidate_digest": a.Candidate, "base_sha": a.Base, "model": a.Model,
@@ -78,14 +78,22 @@ func portableLinks(a portable.Archive) object {
 		v["qa_url"] = fmt.Sprintf("%s/job/%d", run, c.QAJob)
 		v["receipt_digest"] = c.Proof
 		v["completed_at"] = c.Completed.Unix()
-		v["passed"] = 3
+		if a.Ticket == catalogTicket {
+			v["checks_kind"] = "catalog_pair"
+			v["verified_jobs"] = 2
+			v["inventory_digest"] = a.inventory
+			v["dependency_receipt"] = a.dependency
+			v["deployment"] = "release_pending"
+		} else {
+			v["passed"] = 3
+		}
 	}
 	return v
 }
 
 // A completed CI pair is one milestone. It supplies neither independent
 // job durations nor proof that a deployment ran.
-func portablePhase(a portable.Archive) (string, int) {
+func portablePhase(a observedRun) (string, int) {
 	if a.CI != nil {
 		return "qa_review", 2
 	}
@@ -93,7 +101,7 @@ func portablePhase(a portable.Archive) (string, int) {
 }
 
 func (q *request) portableRow(row object, measure bool) error {
-	a, e := q.archive()
+	a, e := q.observation()
 	if e != nil {
 		return e
 	}
@@ -107,7 +115,7 @@ func (q *request) portableRow(row object, measure bool) error {
 	return nil
 }
 
-func portableDAG(a portable.Archive) []object {
+func portableDAG(a observedRun) []object {
 	check := "unverified"
 	if a.CI != nil {
 		check = "verified"
@@ -119,7 +127,7 @@ func portableDAG(a portable.Archive) []object {
 		}
 		return v
 	}
-	return []object{
+	rows := []object{
 		node("intake", "intake", "input", "pinned"),
 		node("triage", "triage", "decision", "not_observed"),
 		node("spec", "spec", "agent", "succeeded", "intake"),
@@ -129,10 +137,16 @@ func portableDAG(a portable.Archive) []object {
 		node("qa_execute", "qa_review", "check", check, "implement"),
 		node("deploy", "deploy", "delivery", "out_of_scope"),
 	}
+	if a.Ticket == catalogTicket {
+		rows[0]["dependency_ticket"] = portableTicket
+		rows[0]["dependency_digest"] = a.dependency
+		rows[len(rows)-1] = node("deploy", "deploy", "delivery", "release_pending", "build", "qa_execute")
+	}
+	return rows
 }
 
 func (q *request) portableInspect(t Ticket, p Plan) (any, error) {
-	a, e := q.archive()
+	a, e := q.observation()
 	if e != nil {
 		return nil, e
 	}
@@ -141,19 +155,22 @@ func (q *request) portableInspect(t Ticket, p Plan) (any, error) {
 		return nil, e
 	}
 	blockers := []string{}
+	if a.Ticket == catalogTicket {
+		blockers = append(blockers, "release_review_required")
+	}
 	if a.CI == nil {
 		blockers = append(blockers, "independent_ci_unverified")
 	}
 	phase, version := portablePhase(a)
 	return object{"ticket": t, "plan": p, "phases": stages, "timeline": summary, "worker_authorized": false, "repository_verified": false,
 		"execution": "portable_observation", "read_only": true, "role": q.role, "phase": phase, "eta": nil, "issue_url": nil,
-		"usage": portableUsage(a), "state_seconds": portableTimes(a), "run_state": a.StatusCode(), "run_version": version,
+		"usage": portableUsage(a), "state_seconds": portableTimes(a), "run_state": a.status, "run_version": version,
 		"evidence": portableLinks(a), "review": q.reviewLinks(1, a.Manifest), "dag": portableDAG(a), "blockers": blockers,
 		"activity": fmt.Sprintf("%s/workspaces/%s/projects/%s/tickets/%s/activity?revision=1", api, q.w, q.p, q.t)}, nil
 }
 
 func (q *request) portableActivity(t Ticket) (any, error) {
-	a, e := q.archive()
+	a, e := q.observation()
 	if e != nil {
 		return nil, e
 	}
@@ -176,6 +193,6 @@ func (q *request) portableActivity(t Ticket) (any, error) {
 	}
 	_, version := portablePhase(a)
 	return object{"scope": t.Scope, "revision_digest": t.Digest, "source": "portable_journal", "observed_at": t.Updated, "version": version,
-		"state": a.StatusCode(), "run_id": a.Request, "execution": "portable_observation", "worker_authorized": false,
+		"state": a.status, "run_id": a.Request, "execution": "portable_observation", "worker_authorized": false,
 		"state_seconds": portableTimes(a), "usage": portableUsage(a), "evidence": portableLinks(a), "events": events, "attempts": attempts}, nil
 }

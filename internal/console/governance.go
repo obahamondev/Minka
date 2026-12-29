@@ -81,8 +81,8 @@ type reviewContext struct {
 
 func (q *request) reviewContext(t Ticket, p Plan, affected []string) (reviewContext, error) {
 	context := reviewContext{Warnings: []string{"worker_not_authorized", "hard_gates_preserved", "incremental_cost_unknown", "eta_unknown"}, Outputs: []outputRef{}}
-	if q.t == portableTicket {
-		archive, e := q.archive()
+	if observedTicket(q.t) {
+		archive, e := q.observation()
 		if e != nil {
 			return context, e
 		}
@@ -212,7 +212,7 @@ func governance(q *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	requests, e := q.ticketReviews(t, p, current == 1 && q.t != portableTicket, ctx.Budget)
+	requests, e := q.ticketReviews(t, p, current == 1 && !observedTicket(q.t), ctx.Budget)
 	if e != nil {
 		return nil, e
 	}

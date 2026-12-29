@@ -106,7 +106,7 @@ func activity(q *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	if q.t == portableTicket {
+	if observedTicket(q.t) {
 		return q.portableActivity(t)
 	}
 	if t.Run == "" {
