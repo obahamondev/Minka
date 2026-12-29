@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { labelFor } from './labels'
+import { useInspector } from './inspector'
+import { viewHint } from './viewHints'
 import { ref, computed, onMounted, onBeforeUnmount, watch, reactive, nextTick } from 'vue'
 import {
   LayoutDashboard,
@@ -779,11 +781,16 @@ function selectStage(s: string) {
 function selectTicket(t: TicketRow) {
   void loadDetail(t.ticket)
 }
+const showInspector = computed(() => !!detail.value && ['overview', 'board'].includes(active.value))
+const { inspector, heading, overlay, inspectorKeys, showHeading } = useInspector(showInspector, () =>
+  closeDetail(),
+)
 function go(id: string) {
   if (id !== active.value) notice.value = ''
   if (pinned && id !== pinned.view) clearPin()
   active.value = id
   stage.value = ''
+  showHeading()
 }
 function closeDetail(forget = true) {
   if (forget) clearPin()
@@ -1054,17 +1061,23 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <template v-else>
-      <aside class="sidebar">
+      <aside class="sidebar" :inert="overlay">
         <div class="brand">
           <img :src="'/favicon.svg'" alt="" />
           <div><strong>Minka</strong><small>Software Factory</small></div>
         </div>
         <div class="nav-label">{{ tr('CONTROL PLANE', 'PLANO DE CONTROL') }}</div>
-        <nav>
+        <nav :aria-label="tr('Main navigation', 'Navegación principal')">
           <button
             v-for="n in nav"
             :key="n.id"
             :class="{ active: active === n.id }"
+            :title="n.label"
+            :aria-label="
+              n.id === 'approvals' && pendingReviews.length
+                ? n.label + ' · ' + pendingReviews.length
+                : n.label
+            "
             :aria-current="active === n.id ? 'page' : undefined"
             @click="go(n.id)"
           >
@@ -1082,12 +1095,18 @@ onBeforeUnmount(() => {
               ><small>{{ snapshot?.role ? wording(snapshot.role) : tr('Member', 'Miembro') }}</small>
             </div>
           </div>
-          <Button variant="ghost" size="sm" :disabled="pending" @click="logout"
-            ><LogOut :size="17" />{{ tr('Sign out', 'Salir') }}</Button
+          <Button
+            variant="ghost"
+            size="sm"
+            :title="tr('Sign out', 'Salir')"
+            :aria-label="tr('Sign out', 'Salir')"
+            :disabled="pending"
+            @click="logout"
+            ><LogOut :size="17" /><span>{{ tr('Sign out', 'Salir') }}</span></Button
           >
         </div>
       </aside>
-      <div class="workspace-shell">
+      <div class="workspace-shell" :inert="overlay">
         <header class="topbar">
           <div class="selectors">
             <label class="sr-only" for="workspace">{{ tr('Workspace', 'Espacio') }}</label
@@ -1154,15 +1173,8 @@ onBeforeUnmount(() => {
                   chosenProject?.name || tr('Private workspace', 'Espacio privado')
                 }}
               </div>
-              <h1>{{ nav.find((n) => n.id === active)?.label }}</h1>
-              <p>
-                {{
-                  tr(
-                    'Observe, review and govern the real delivery lifecycle.',
-                    'Observa, revisa y gobierna el ciclo real de entrega.',
-                  )
-                }}
-              </p>
+              <h1 ref="heading" tabindex="-1">{{ nav.find((n) => n.id === active)?.label }}</h1>
+              <p>{{ viewHint(active, lang) }}</p>
             </div>
             <Button
               v-if="active === 'overview' || active === 'board'"
@@ -1909,11 +1921,20 @@ onBeforeUnmount(() => {
           </template>
         </main>
       </div>
-      <aside v-if="detail && ['overview', 'board'].includes(active)" class="inspector">
+      <div v-if="overlay" class="inspector-shade" aria-hidden="true" @click="closeDetail()"></div>
+      <aside
+        v-if="detail && showInspector"
+        ref="inspector"
+        class="inspector"
+        aria-labelledby="ticket-title"
+        :role="overlay ? 'dialog' : 'complementary'"
+        :aria-modal="overlay || undefined"
+        @keydown="inspectorKeys"
+      >
         <div class="inspector-top">
           <div>
             <div class="eyebrow">{{ tr('TICKET INSPECTOR', 'INSPECTOR DEL TICKET') }}</div>
-            <h2>{{ currentTicket?.draft?.title }}</h2>
+            <h2 id="ticket-title">{{ currentTicket?.draft?.title }}</h2>
             <p class="mono muted break">{{ selection }}</p>
             <a
               v-if="inspectorLink"
@@ -1929,6 +1950,7 @@ onBeforeUnmount(() => {
           <Button
             variant="ghost"
             size="sm"
+            data-close-inspector
             :aria-label="tr('Close inspector', 'Cerrar inspector')"
             @click="closeDetail()"
             ><X :size="18"

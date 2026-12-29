@@ -113,7 +113,9 @@ function duration(n: unknown) {
   return v.toLocaleString(locale.value, { maximumFractionDigits: 1 }) + ' ' + u
 }
 const coverage = (n: number, all: number) =>
-  tr(`${n} of ${all} tickets measured`, `${n} de ${all} tickets medidos`)
+  all === 1
+    ? tr(`${n} of 1 ticket measured`, `${n} de 1 ticket medido`)
+    : tr(`${n} of ${all} tickets measured`, `${n} de ${all} tickets medidos`)
 const groups = computed(() => {
   const m = report.value
   return [
@@ -146,7 +148,7 @@ const groups = computed(() => {
     <button class="opener" :aria-expanded="open" @click="open = !open">
       <ChartNoAxesCombined :size="20" aria-hidden="true" />
       <span>{{ tr('Project metrics', 'Métricas del proyecto') }}</span>
-      <small>{{ snapshot.tickets.length }} tickets</small>
+      <small>{{ snapshot.tickets.length }} {{ snapshot.tickets.length === 1 ? 'ticket' : 'tickets' }}</small>
       <ChevronDown :size="18" class="fold" aria-hidden="true" />
     </button>
     <section

@@ -123,6 +123,8 @@ small {
   display: flex;
 }
 .sidebar {
+  overflow-y: auto;
+  overflow-x: hidden;
   width: 230px;
   flex: 0 0 230px;
   display: flex;
@@ -708,7 +710,17 @@ textarea {
   border: 1px dashed var(--border);
   border-radius: 8px;
 }
+.inspector-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 9;
+  background: rgba(4, 10, 19, 0.48);
+}
+html:has(.inspector-shade) {
+  overflow: hidden;
+}
 .inspector {
+  overscroll-behavior: contain;
   position: sticky;
   top: 0;
   height: 100dvh;
@@ -725,6 +737,10 @@ textarea {
   display: flex;
   justify-content: space-between;
   gap: 10px;
+}
+.inspector-top > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .inspector-top h2 {
   margin: 5px 0;
@@ -951,7 +967,7 @@ th {
   .sidebar .nav-label,
   .sidebar nav button span,
   .sidebar-footer .identity div:last-child,
-  .sidebar-footer .button {
+  .sidebar-footer .button span {
     display: none;
   }
   .sidebar nav button {
@@ -959,7 +975,14 @@ th {
     padding: 11px;
   }
   .sidebar-footer {
-    padding: 7px;
+    justify-items: center;
+    padding: 7px 0;
+  }
+  .sidebar-footer .button,
+  .sidebar nav button {
+    padding: 8px;
+    min-height: 40px;
+    min-width: 40px;
   }
   .topbar {
     padding: 8px 12px;
