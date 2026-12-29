@@ -192,6 +192,13 @@ func inspect(q *request) (any, error) {
 	if t.Issue != nil {
 		out["issue_url"] = t.Issue.URL
 		out["tracker_sync"] = "creation_verified"
+		if t.Import != nil {
+			out["tracker_sync"] = "read_import"
+			if t.Import.State != "ready" {
+				blockers = append(blockers, "source_readiness_unverified")
+				out["blockers"] = blockers
+			}
+		}
 		if !t.Issue.DependenciesClear {
 			blockers = append(blockers, "tracker_dependencies_unresolved")
 			out["blockers"] = blockers

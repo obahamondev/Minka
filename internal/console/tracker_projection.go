@@ -11,6 +11,7 @@ import (
 )
 
 type trackerSummary struct {
+	Seen              string         `json:"observed_in,omitempty"`
 	ID                string         `json:"id"`
 	Number            string         `json:"number"`
 	URL               string         `json:"url"`
@@ -45,7 +46,7 @@ func (s trackerSummary) reference(g trackerGrant) tracker.IssueReceipt {
 	return r
 }
 func (s trackerSummary) valid(g trackerGrant) bool {
-	return s.reference(g).Matches(g.binding(), g.target()) && domain.Digest(s.Revision) &&
+	return (s.Seen == "" || slug.MatchString(s.Seen) && len(s.Seen) == 26) && s.reference(g).Matches(g.binding(), g.target()) && domain.Digest(s.Revision) &&
 		(s.Title == "" || visibleTitle(g, s.Title)) && (s.SourceState == "" || slug.MatchString(s.SourceState)) && (s.State == "ready" || s.State == "closed" || s.State == "open" || s.State == "unknown") &&
 		(s.Ticket == "" || slug.MatchString(s.Ticket) && len(s.Ticket) == 26) &&
 		(s.Change == nil || s.Ticket != "" && s.Change.Status == "review_required" && domain.Digest(s.Change.Base) && domain.Digest(s.Change.ID) && s.Change.Sequence > 0 && s.Change.Observed == s.Revision)
@@ -53,9 +54,9 @@ func (s trackerSummary) valid(g trackerGrant) bool {
 
 // Store a projection only, not the provider description, credential, raw
 // response or a prompt. Older pages cannot regress a newer source revision.
-func (q *request) ingestPage(p Plan, g trackerGrant, page tracker.Page) error {
+func (q *request) ingestPage(p Plan, g trackerGrant, page tracker.Page, attempt string) error {
 	for _, item := range page.Items {
-		s := trackerSummary{ID: item.Native, Number: item.External, URL: item.URL, Updated: item.Updated.Unix(), Revision: item.ContentRevision(), State: item.State,
+		s := trackerSummary{Seen: attempt, ID: item.Native, Number: item.External, URL: item.URL, Updated: item.Updated.Unix(), Revision: item.ContentRevision(), State: item.State,
 			DependenciesClear: item.DependenciesKnown && len(item.BlockedBy) == 0}
 		if slug.MatchString(item.SourceState) && !domain.Sensitive([]byte(item.SourceState)) {
 			s.SourceState = item.SourceState
@@ -107,7 +108,7 @@ func (q *request) ingestPage(p Plan, g trackerGrant, page tracker.Page) error {
 func (q *request) linkObservation(p Plan, g trackerGrant, item domain.Item, old trackerSummary, s *trackerSummary) error {
 	e := q.tx.QueryRow(`SELECT a.ticket FROM admissions a JOIN issue_deliveries d USING(workspace,project,ticket,revision)
  JOIN tickets t ON t.workspace=a.workspace AND t.project=a.project AND t.id=a.ticket
- WHERE a.workspace=? AND a.project=? AND t.version=? AND t.creator=? AND d.pin=? AND d.status='verified' AND a.issue_id=?`,
+ WHERE a.workspace=? AND a.project=? AND t.version=? AND t.creator=? AND d.pin=? AND d.status IN ('verified','read_import') AND a.issue_id=?`,
 		q.w, q.p, p.Version, g.Actor, g.pin(), s.reference(g).StorageID()).Scan(&s.Ticket)
 	if errors.Is(e, sql.ErrNoRows) {
 		return nil
@@ -133,12 +134,15 @@ func (q *request) linkObservation(p Plan, g trackerGrant, item domain.Item, old 
 	// observation may already include an intervening edit.
 	changed := item.Title != d.Title || item.Body != d.ContentFor(g.Provider) || s.URL != t.Issue.URL ||
 		s.State == "closed" || s.DependenciesClear != t.Issue.DependenciesClear
+	if t.Import != nil {
+		changed = s.Revision != t.Import.Revision || s.URL != t.Issue.URL
+	}
 	if !changed && (old.Ticket == "" || old.Revision == s.Revision) {
 		return nil
 	}
 	id := domain.Key("tracker.change.v1", q.w, q.p, g.pin(), t.Digest, s.Revision, item.Updated.UnixNano())
 	v := trackerChange{ID: id, Base: t.Digest, Observed: s.Revision, Status: "review_required"}
-	_, e = q.tx.Exec(`INSERT INTO tracker_changes(id,workspace,project,ticket,revision,sequence,base,observed,modified,pin,created)
+	res, e := q.tx.Exec(`INSERT INTO tracker_changes(id,workspace,project,ticket,revision,sequence,base,observed,modified,pin,created)
  SELECT ?,?,?,?,1,COALESCE(MAX(sequence),0)+1,?,?,?,?,? FROM tracker_changes WHERE workspace=? AND project=? AND ticket=?
  ON CONFLICT(id) DO NOTHING`, id, q.w, q.p, s.Ticket, t.Digest, s.Revision, item.Updated.UnixNano(), g.pin(), q.now, q.w, q.p, s.Ticket)
 	if e != nil {
@@ -148,5 +152,8 @@ func (q *request) linkObservation(p Plan, g trackerGrant, item domain.Item, old 
 		return e
 	}
 	s.Change = &v
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return err
+	}
 	return child.emit(1, "tracker_change_proposed", "intake", v.Status, id)
 }

@@ -138,7 +138,7 @@ func issueAction(publish bool) handler {
 		if e != nil {
 			return nil, e
 		}
-		if t.Creator != q.who.User.ID || !issueProvider(p.Config.Tracker) {
+		if t.Import != nil || t.Creator != q.who.User.ID || !issueProvider(p.Config.Tracker) {
 			return nil, domain.ErrDenied
 		}
 		if v.Digest != t.Digest || t.Scope.Revision != 1 || q.active(t, p) != nil {
@@ -280,21 +280,29 @@ func (q *request) deliveryState(g trackerGrant, d tracker.IssueDraft, to string,
 	return q.emit(1, "issue_delivery", "intake", to, domain.Key(g.pin(), d.Marker, to, raw))
 }
 
-func (q *request) issue(t Ticket, p Plan) (*tracker.IssueReceipt, error) {
+func (q *request) issue(t *Ticket, p Plan) (*tracker.IssueReceipt, error) {
 	if p.Config.Tracker == "local" {
 		return nil, nil
 	}
-	var state, marker string
+	var state, marker, grant string
 	var raw []byte
 	var id, url sql.NullString
-	err := q.tx.QueryRow(`SELECT d.status,d.marker,d.receipt,a.issue_id,a.issue_url FROM issue_deliveries d
+	err := q.tx.QueryRow(`SELECT d.status,d.marker,d.receipt,a.issue_id,a.issue_url,d.pin FROM issue_deliveries d
  JOIN admissions a USING(workspace,project,ticket,revision)
- WHERE workspace=? AND project=? AND ticket=? AND revision=?`, q.w, q.p, q.t, t.Scope.Revision).Scan(&state, &marker, &raw, &id, &url)
+ WHERE workspace=? AND project=? AND ticket=? AND revision=?`, q.w, q.p, q.t, t.Scope.Revision).Scan(&state, &marker, &raw, &id, &url, &grant)
 	if errors.Is(err, sql.ErrNoRows) || !domain.Digest(marker) {
 		return nil, domain.ErrCorrupt
 	}
 	if err != nil {
 		return nil, err
+	}
+	if state == "read_import" {
+		var record importedObservation
+		if domain.Strict(raw, &record) != nil || !record.valid(*t, p, grant, marker) || record.Issue.StorageID() != id.String || record.Issue.URL != url.String {
+			return nil, domain.ErrCorrupt
+		}
+		t.Import = &record.Source
+		return &record.Issue, nil
 	}
 	if state != "verified" {
 		if t.State != "issue_"+state || t.Run != "" || id.Valid || url.Valid || raw != nil {

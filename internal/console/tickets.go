@@ -35,6 +35,7 @@ func (d Draft) content() string {
 }
 
 type Ticket struct {
+	Import        *sourceObservation    `json:"import,omitempty"`
 	Issue         *tracker.IssueReceipt `json:"issue,omitempty"`
 	Scope         guidance.Scope        `json:"scope"`
 	Creator       string                `json:"creator"`
@@ -180,7 +181,7 @@ func (q *request) current(rev int64) (Ticket, Plan, error) {
 	if domain.Strict(raw, &t.Draft) != nil || !t.Draft.valid() || t.Digest != domain.Key("local.revision.v1", q.w, q.p, q.t, t.Scope.Revision, p.Digest, t.Draft, approval) {
 		return t, p, domain.ErrCorrupt
 	}
-	t.Issue, e = q.issue(t, p)
+	t.Issue, e = q.issue(&t, p)
 	return t, p, e
 }
 
@@ -199,6 +200,11 @@ func (t Ticket) item(p Plan) domain.Item {
 		i.SourceState = "confirmed_snapshot"
 		i.DependenciesKnown = t.Issue.DependenciesClear
 		i.Dispatchable = i.DependenciesKnown
+		if t.Import != nil {
+			i.SourceState = "read_import"
+			i.State = t.Import.State
+			i.Dispatchable = i.State == "ready" && i.DependenciesKnown
+		}
 	}
 	return i
 }

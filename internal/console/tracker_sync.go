@@ -15,14 +15,14 @@ import (
 const pollScope = " WHERE workspace=? AND project=? AND version=? AND actor=? AND pin=?"
 
 type pollState struct {
-	attempt, status, cursor string
-	until, updated          int64
+	attempt, status, cursor, probe string
+	until, updated                 int64
 }
 
 func (q *request) poll(p Plan, g trackerGrant) (pollState, error) {
 	var s pollState
-	e := q.tx.QueryRow("SELECT attempt,status,cursor,until_time,updated FROM tracker_polls"+pollScope,
-		q.w, q.p, p.Version, g.Actor, g.pin()).Scan(&s.attempt, &s.status, &s.cursor, &s.until, &s.updated)
+	e := q.tx.QueryRow("SELECT attempt,status,cursor,until_time,updated,probe FROM tracker_polls"+pollScope,
+		q.w, q.p, p.Version, g.Actor, g.pin()).Scan(&s.attempt, &s.status, &s.cursor, &s.until, &s.updated, &s.probe)
 	if errors.Is(e, sql.ErrNoRows) {
 		s.status = "idle"
 		e = nil
@@ -120,7 +120,7 @@ func startTrackerSync(q *request) (any, error) {
 				state, until := providerStatus(failure, q.now)
 				cursor := s.cursor
 				if failure == nil {
-					if e := q.ingestPage(p, g, page); e != nil {
+					if e := q.ingestPage(p, g, page, id); e != nil {
 						return e
 					}
 					state, cursor = "synced", page.Next
@@ -212,6 +212,9 @@ func trackerSync(q *request) (any, error) {
 	out["next"], out["status"], out["more"] = "sync_tracker", s.status, s.cursor != ""
 	if s.attempt != "" {
 		out["sync_id"], out["updated"] = s.attempt, s.updated
+	}
+	if s.status == "synced" && s.probe == link.Probe && s.updated <= q.now && s.updated+previewLifetime > q.now {
+		out["import_until"] = min(link.Expires, s.updated+previewLifetime)
 	}
 	if s.status == "syncing" {
 		if s.until <= q.now {

@@ -202,7 +202,10 @@ func (f *testTracker) install(a *installation, g trackerGrant) {
 			}
 			return "Basic " + value
 		}
-		f.read, f.write = basic(g.Read, f.read), basic(g.Create, f.write)
+		f.read = basic(g.Read, f.read)
+		if g.Create != "" {
+			f.write = basic(g.Create, f.write)
+		}
 	}
 	a.bindings.transport = f
 }

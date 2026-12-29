@@ -26,6 +26,8 @@ func (c *Server) routes() {
 	c.route("POST "+project+"/tracker/sync", "editor", startTrackerSync)
 	c.route("GET "+project+"/tracker/sync", "editor", trackerSync)
 	c.route("GET "+project+"/tracker/bindings", "editor", trackerOptions)
+	c.route("POST "+project+"/tracker/imports/preview", "editor", importObservation(true))
+	c.route("POST "+project+"/tracker/imports", "editor", importObservation(false))
 	c.route("GET "+project+"/tickets/preview", "editor", savedIssuePreview)
 	c.route("POST "+project+"/tickets/preview", "editor", preview)
 	c.route("POST "+project+"/tickets/confirm", "editor", confirm)

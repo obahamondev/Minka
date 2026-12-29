@@ -96,7 +96,7 @@ func (q *request) boundPreview(purpose string, t Ticket, p Plan, value any, key 
 	return domain.Key(purpose, t.Scope, t.Creator, membership, t.Digest, p.Digest, value, key, created), nil
 }
 
-func (q *request) verifyPreview(purpose string, t Ticket, p Plan, value any, pin string) error {
+func (q *request) previewKey(actor, pin string) (string, int64, error) {
 	var key string
 	var created int64
 	// Scope and user use the same dimensions as request.once. Only the
@@ -104,10 +104,15 @@ func (q *request) verifyPreview(purpose string, t Ticket, p Plan, value any, pin
 	scope := domain.Key(q.r.Pattern+"/preview", q.r.URL.Path+"/preview")
 	e := q.tx.QueryRow(`SELECT request_key,created FROM commands WHERE user_id=? AND scope=?
         AND created>? AND created<=? AND json_extract(CAST(result AS TEXT),'$.preview_digest')=? LIMIT 1`,
-		t.Creator, scope, q.now-previewLifetime, q.now, pin).Scan(&key, &created)
+		actor, scope, q.now-previewLifetime, q.now, pin).Scan(&key, &created)
 	if errors.Is(e, sql.ErrNoRows) {
-		return domain.ErrStale
+		return "", 0, domain.ErrStale
 	}
+	return key, created, e
+}
+
+func (q *request) verifyPreview(purpose string, t Ticket, p Plan, value any, pin string) error {
+	key, created, e := q.previewKey(t.Creator, pin)
 	if e != nil {
 		return e
 	}

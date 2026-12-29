@@ -266,7 +266,7 @@ func (c *Server) route(pattern, requires string, h handler) {
 				w.Header().Set("X-Minka-Reconciliation", "pending")
 			}
 		}
-		if pattern == "POST "+project+"/tickets/confirm" || pattern == "POST "+project+"/inbox/{id}/decision" || pattern == "POST "+ticket+"/sync" || pattern == "POST "+ticket+"/publish" {
+		if pattern == "POST "+project+"/tracker/imports" || pattern == "POST "+project+"/tickets/confirm" || pattern == "POST "+project+"/inbox/{id}/decision" || pattern == "POST "+ticket+"/sync" || pattern == "POST "+ticket+"/publish" {
 			// The admission intent has committed. A retry must replay it, never
 			// pretend it failed or dispatch a second issue when reconciliation stalls.
 			if _, err := c.reconcile(r.Context(), 16, q.w, q.p); err != nil {
