@@ -238,5 +238,8 @@ func revisions(q *request) (any, error) {
 }
 func (q *request) reviewLinks(rev int64, digest string) object {
 	base := fmt.Sprintf("%s/workspaces/%s/projects/%s/tickets/%s/designs/%d/%s/", api, q.w, q.p, q.t, rev, digest)
+	return reviewURLs(base, digest)
+}
+func reviewURLs(base, digest string) object {
 	return object{"manifest": digest, "reader": base + "review.html", "reader_es": base + "review.es.html", "manifest_url": base + "review-manifest.json", "verified_deployment": false}
 }

@@ -128,7 +128,8 @@ func Plan(scope Scope, r Request, w workflow.Workflow) (Proposal, error) {
 			}
 		}
 	}
-	changed := len(p.Added)+len(p.Removed) > 0
+	// Criterion positions define AC identifiers. A reorder also changes the contract.
+	changed := r.After != nil && !slices.Equal(r.Before, r.After)
 	root := r.RestartNode
 	if root != "" {
 		idx := slices.IndexFunc(w.Nodes, func(n workflow.Node) bool { return n.ID == root })

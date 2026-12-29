@@ -157,6 +157,12 @@ func importDesign(q *request) (any, error) {
 		return nil, domain.ErrConflict
 	default:
 		prior, e := readRequest(q.tx.QueryRow("SELECT "+inboxFields+` FROM inbox WHERE workspace=? AND project=? AND ticket=? AND revision=? AND kind='design' ORDER BY rowid DESC LIMIT 1`, q.w, q.p, q.t, v.Revision))
+		if errors.Is(e, sql.ErrNoRows) {
+			// Designs adopted in a change review already have an independent
+			// decision. Return that receipt without opening a second approval.
+			return readRequest(q.tx.QueryRow("SELECT "+inboxFields+` FROM inbox WHERE workspace=? AND project=? AND ticket=? AND revision=? AND kind='change' AND status='approved'
+ AND subject=(SELECT approval FROM revisions WHERE workspace=? AND project=? AND ticket=? AND revision=?)`, q.w, q.p, q.t, v.Revision-1, q.w, q.p, q.t, v.Revision))
+		}
 		if e != nil {
 			return nil, e
 		}
@@ -189,11 +195,18 @@ func (c *Server) exportDesign(w http.ResponseWriter, r *http.Request) {
 		if e = q.authorize("viewer"); e != nil {
 			return e
 		}
-		t, p, e := q.current(rev)
-		if e != nil {
-			return e
+		var t Ticket
+		var man design.Manifest
+		var b artifacts.Bundle
+		if requestID := r.PathValue("request"); requestID != "" {
+			t, man, b, e = q.proposedDesign(requestID, rev, digest)
+		} else {
+			var p Plan
+			t, p, e = q.current(rev)
+			if e == nil {
+				man, b, e = q.loadDesign(t, p, digest)
+			}
 		}
-		man, b, e := q.loadDesign(t, p, digest)
 		if e != nil {
 			return e
 		}

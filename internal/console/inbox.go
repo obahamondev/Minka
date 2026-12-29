@@ -27,6 +27,8 @@ type ReviewRequest struct {
 	Responder string          `json:"responder,omitempty"`
 }
 type proposal struct {
+	Candidate     *phase.Design     `json:"proposed_design,omitempty"`
+	Package       *designRequest    `json:"package,omitempty"`
 	Message       string            `json:"message"`
 	Justification string            `json:"justification"`
 	Impact        guidance.Proposal `json:"impact"`
@@ -47,11 +49,20 @@ func (x ReviewRequest) subject(t Ticket, p Plan) string {
 	return domain.Key("inbox.v1", t.Scope, t.Digest, p.Digest, x.ID, x.Author, x.Kind, domain.Hash(x.Payload), x.Expires)
 }
 func (q *request) requestReview(t Ticket, p Plan, kind string, data any) (ReviewRequest, error) {
+	id := rand.Text()
+	if prop, ok := data.(proposal); ok && prop.Candidate != nil {
+		c, e := q.candidate(t, p, prop, id)
+		if e != nil {
+			return ReviewRequest{}, e
+		}
+		prop.Package = &c.review
+		data = prop
+	}
 	raw, e := json.Marshal(data)
 	if e != nil || len(raw) > 192<<10 || domain.Sensitive(raw) {
 		return ReviewRequest{}, domain.ErrDenied
 	}
-	x := ReviewRequest{ID: rand.Text(), Ticket: q.t, Revision: t.Scope.Revision, Author: q.who.User.ID, Kind: kind, Payload: raw, Status: "pending", Expires: q.now + 900}
+	x := ReviewRequest{ID: id, Ticket: q.t, Revision: t.Scope.Revision, Author: q.who.User.ID, Kind: kind, Payload: raw, Status: "pending", Expires: q.now + 900}
 	x.Subject = x.subject(t, p)
 	_, e = q.tx.Exec(`INSERT INTO inbox(workspace,project,ticket,revision,id,author,subject,kind,proposal,status,expires) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
 		q.w, q.p, q.t, x.Revision, x.ID, x.Author, x.Subject, x.Kind, raw, x.Status, x.Expires)
@@ -62,12 +73,13 @@ func (q *request) requestReview(t Ticket, p Plan, kind string, data any) (Review
 }
 func guide(q *request) (any, error) {
 	var v struct {
-		Revision int64    `json:"revision"`
-		Digest   string   `json:"revision_digest"`
-		Message  string   `json:"message"`
-		Reason   string   `json:"justification"`
-		Restart  string   `json:"restart_node"`
-		After    []string `json:"after"`
+		Revision  int64         `json:"revision"`
+		Digest    string        `json:"revision_digest"`
+		Message   string        `json:"message"`
+		Reason    string        `json:"justification"`
+		Restart   string        `json:"restart_node"`
+		After     []string      `json:"after"`
+		Candidate *phase.Design `json:"proposed_design"`
 	}
 	if q.decode(&v) != nil || !design.Text(v.Message, 2048) || v.Reason != "" && !design.Text(v.Reason, 2048) {
 		return nil, domain.ErrInvalid
@@ -91,6 +103,9 @@ func guide(q *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	if v.Candidate != nil && impact.Kind != guidance.Change {
+		return nil, domain.ErrInvalid
+	}
 	if impact.Kind == guidance.Clarification {
 		return object{"impact": impact, "current_criteria": t.Draft.Criteria, "continued": false}, nil
 	}
@@ -103,7 +118,7 @@ func guide(q *request) (any, error) {
 	}
 	if impact.Kind == guidance.Change {
 		next := t.Draft
-		if len(impact.Added)+len(impact.Removed) > 0 {
+		if v.After != nil && !slices.Equal(v.After, t.Draft.Criteria) {
 			next.Criteria = v.After
 		} else {
 			next.Context += "\n" + v.Message
@@ -112,6 +127,25 @@ func guide(q *request) (any, error) {
 			return nil, domain.ErrInvalid
 		}
 		data.Next = &next
+		prior, e := q.priorDesign(t)
+		if e != nil {
+			return nil, e
+		}
+		if prior != "" {
+			if impact.RestartNode != "triage" && impact.RestartNode != "intake" && impact.RestartNode != "spec" {
+				req.RestartNode = "spec"
+				data.Impact, e = guidance.Plan(t.Scope, req, g)
+				if e != nil {
+					return nil, e
+				}
+			}
+			if v.Candidate == nil {
+				return object{"next": "provide_design", "before": prior, "impact": data.Impact, "proposed_draft": next, "continued": false}, nil
+			}
+			data.Candidate = v.Candidate
+		} else if v.Candidate != nil {
+			return nil, domain.ErrStale
+		}
 	}
 	reqID, e := q.requestReview(t, p, impact.Kind, data)
 	return object{"request": reqID, "continued": false}, e
@@ -153,6 +187,7 @@ func decide(q *request) (any, error) {
 		Decision string `json:"decision"`
 		Reason   string `json:"reason"`
 		Answer   string `json:"answer"`
+		Manifest string `json:"manifest_digest,omitempty"`
 	}
 	if q.decode(&v) != nil || !domain.Digest(v.Subject) || !design.Text(v.Reason, 1024) || !slices.Contains([]string{"approve", "reject", "answer"}, v.Decision) {
 		return nil, domain.ErrInvalid
@@ -171,6 +206,9 @@ func decide(q *request) (any, error) {
 	}
 	if x.Status != "pending" || x.Subject != v.Subject || x.Expires <= q.now || t.Scope.Revision != v.Revision || x.Revision != v.Revision || x.Subject != x.subject(t, p) {
 		return nil, domain.ErrStale
+	}
+	if v.Manifest != "" && (v.Decision != "approve" || x.Kind != guidance.Change && x.Kind != "design") {
+		return nil, domain.ErrInvalid
 	}
 	if x.Kind == guidance.NeedsInput {
 		var ask proposal
@@ -216,7 +254,7 @@ func decide(q *request) (any, error) {
 				return nil, e
 			}
 			var item designRequest
-			if domain.Strict(x.Payload, &item) != nil || item.Digest != mid || item.Subject != man.Subject() {
+			if domain.Strict(x.Payload, &item) != nil || item.Digest != mid || item.Subject != man.Subject() || v.Manifest != "" && v.Manifest != mid {
 				return nil, domain.ErrStale
 			}
 			next["review_digest"] = mid
@@ -226,6 +264,22 @@ func decide(q *request) (any, error) {
 			var prop proposal
 			if domain.Strict(x.Payload, &prop) != nil || prop.Next == nil || !prop.Impact.RequiresApproval || prop.Impact.Scope != t.Scope || prop.Impact.WorkflowDigest != p.Workflow || x.Author != t.Creator {
 				return nil, domain.ErrCorrupt
+			}
+			prior, e := q.priorDesign(t)
+			if e != nil {
+				return nil, e
+			}
+			var staged candidate
+			if prior != "" {
+				if prop.Package == nil || prop.Package.Diff == nil || prop.Package.Diff.Before != prior || v.Manifest != prop.Package.Digest {
+					return nil, domain.ErrStale
+				}
+				staged, e = q.checkedCandidate(x, t, p, prop)
+				if e != nil {
+					return nil, e
+				}
+			} else if prop.Candidate != nil || prop.Package != nil || v.Manifest != "" {
+				return nil, domain.ErrStale
 			}
 			var rev int64
 			e = q.tx.QueryRow("UPDATE tickets SET revision=revision+1 WHERE workspace=? AND project=? AND id=? AND revision=? RETURNING revision", q.w, q.p, q.t, x.Revision).Scan(&rev)
@@ -240,6 +294,12 @@ func decide(q *request) (any, error) {
 			}
 			if e = q.addRevision(p, rev, *prop.Next, x.Subject); e != nil {
 				return nil, e
+			}
+			if prior != "" {
+				if e = q.approvedDesign(staged, x, p); e != nil {
+					return nil, e
+				}
+				next["review"] = q.reviewLinks(rev, v.Manifest)
 			}
 			next["revision"] = rev
 			next["affected"] = prop.Impact.Affected

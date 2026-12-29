@@ -353,14 +353,60 @@ func TestScopedJourney(t *testing.T) {
 	clarify["restart_node"] = "implement"
 	clarify["justification"] = "A more specific error should be visible"
 	other.call(403, path+"/guidance", clarify)
+	intent := owner.call(200, path+"/guidance", clarify)
+	if intent["next"] != "provide_design" || intent["request"] != nil || intent["before"] != links["manifest"] {
+		t.Fatal("changed a reviewed design without a draft")
+	}
+	clarify["proposed_design"] = d
+	owner.call(403, path+"/guidance", clarify)
+	d.Revision = "r2"
+	d.Decision = "Document the missing-item result and preserve compatibility."
+	d.Criteria[1].Expected = "Missing item returns an explicit error"
+	d.Review.Overview.Journeys[0].Output = "Explicit error on a missing item"
+	d.Review.Architecture.Nodes[1].Purpose = "Emit a clear missing-item response."
+	d.Review.Architecture.Edges[0].Purpose = "Return a uniform missing-item response."
+	d.Review.Stores[0].Entities[0].Fields[0].Constraint = "Retain a stable catalog identifier."
+	clarify["proposed_design"] = d
 	change := owner.call(200, path+"/guidance", clarify)["request"].(map[string]any)
+	staged := change["proposal"].(map[string]any)["package"].(map[string]any)
+	diff := staged["diff"].(map[string]any)
+	kinds := map[string]bool{}
+	for _, v := range diff["changes"].([]any) {
+		kinds[v.(map[string]any)["kind"].(string)] = true
+	}
+	for _, k := range []string{"technical", "node", "edge", "data_store", "journey"} {
+		if !kinds[k] {
+			t.Fatal("missing", k)
+		}
+	}
+	if diff["before"] != links["manifest"] || diff["after"] != staged["manifest_digest"] {
+		t.Fatal("unbound candidate")
+	}
+	candidateURL := staged["links"].(map[string]any)["reader"].(string)
+	if w := other.request("GET", candidateURL, nil, ""); w.Code != 200 || w.Header().Get("X-Minka-Manifest") != staged["manifest_digest"] || !strings.Contains(w.Body.String(), "Explicit error on a missing item") {
+		t.Fatal("reviewer cannot inspect candidate", w.Code)
+	}
+	owner.call(404, strings.Replace(candidateURL, base, otherBase, 1), nil)
+	other.call(404, strings.Replace(candidateURL, staged["manifest_digest"].(string), links["manifest"].(string), 1), nil)
+	if owner.call(200, path, nil)["review"].(map[string]any)["manifest"] != links["manifest"] {
+		t.Fatal("proposal modified current design")
+	}
 	if change["proposal"].(map[string]any)["impact"].(map[string]any)["restart_node"] != "spec" {
 		t.Fatal("insufficient invalidation")
 	}
 	decision["subject"] = change["subject"]
 	approval := base + "/inbox/" + change["id"].(string) + "/decision"
+	other.call(409, approval, decision)
+	decision["manifest_digest"] = links["manifest"]
+	other.call(409, approval, decision)
+	decision["manifest_digest"] = staged["manifest_digest"]
+	owner.call(403, approval, decision)
+	approved := other.call(200, approval, decision, "change-approve")
+	if approved["execution_authorized"] != false || approved["review"].(map[string]any)["manifest"] != staged["manifest_digest"] {
+		t.Fatal("approved a different candidate")
+	}
 	other.call(200, approval, decision, "change-approve")
-	other.call(200, approval, decision, "change-approve")
+	other.call(404, candidateURL, nil)
 	other.call(409, approval, decision)
 	owner.call(409, path+"/guidance", clarify)
 	if e := a.s.Close(); e != nil {
@@ -369,23 +415,22 @@ func TestScopedJourney(t *testing.T) {
 	a.open()
 	prev := owner.call(200, path+"?revision=1", nil)
 	head := owner.call(200, path, nil)
-	if prev["run_state"] != "superseded" || head["run_state"] != "queued" || head["review"] != nil || ticket["run_id"] == head["ticket"].(map[string]any)["run_id"] {
+	if prev["run_state"] != "superseded" || head["run_state"] != "queued" || head["review"].(map[string]any)["manifest"] != staged["manifest_digest"] || ticket["run_id"] == head["ticket"].(map[string]any)["run_id"] {
 		t.Fatal("revision history")
 	}
 	if len(owner.call(200, path+"/revisions", nil)["revisions"].([]any)) != 2 || owner.request("GET", reader, nil, "").Code != 200 {
 		t.Fatal("lost prior evidence")
 	}
-	d.Revision = "r2"
-	d.Criteria[1].Expected = "Missing item returns an explicit error"
-	d.Review.Overview.Journeys[0].Output = "Explicit error on a missing item"
 	submission["revision"] = 2
 	submission["revision_digest"] = head["ticket"].(map[string]any)["revision_digest"]
 	submission["design"] = d
 	req := owner.call(200, path+"/designs", submission)
-	diff := req["proposal"].(map[string]any)["diff"].(map[string]any)
-	if len(diff["changes"].([]any)) < 2 || diff["before"] != links["manifest"] {
-		t.Fatal("unverifiable design diff")
+	if req["subject"] != change["subject"] || req["status"] != "approved" {
+		t.Fatal("reopened approved review")
 	}
+	d.Decision = "A different revision"
+	submission["design"] = d
+	owner.call(409, path+"/designs", submission)
 }
 
 func TestAdmissionRecovery(t *testing.T) {
