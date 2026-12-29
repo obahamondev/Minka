@@ -56,6 +56,9 @@ minka user link -name USER -issuer ISSUER -subject-stdin [-state PRIVATE_DIR]
 minka user revoke -name USER [-state PRIVATE_DIR]
 minka serve [-state PRIVATE_DIR] [-listen 127.0.0.1:8443] [-login-providers FILE] [-observe NEW_FILE]
 minka service-check -origin HTTPS -commit SHA [-loopback-cert PUBLIC_LEAF.crt]
+minka handoff-review -state STOPPED -tracker-bindings DIR -worker PROFILE -operator-ref DIGEST
+  -workspace ID -project ID -ticket ID -actor CREATOR -reviewer ADMIN -revision N
+  -revision-digest DIGEST [-expect REVIEW_DIGEST] (Linux, disabled, read only)
 minka access-evidence -state STOPPED -workspace ID -project ID -actor ID -digest SHA256 [-login PROVIDER] [-ticket ID -tracker-bindings DIR] < WINDOW
 minka service-report -commit SHA [-digest SHA256] [-otlp | -min-success N -p95-ms N -error-bps N] < WINDOW
 minka serve -binding FILE -base SHA [-state DIR]

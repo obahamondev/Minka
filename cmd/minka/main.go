@@ -69,6 +69,9 @@ func run(ctx context.Context, args []string) error {
 	if args[0] == "provider-check" {
 		return providerCheck(ctx, args[1:], os.Stdout)
 	}
+	if args[0] == "handoff-review" {
+		return handoffReview(ctx, args[1:], os.Stdout)
+	}
 	if args[0] == "access-evidence" {
 		return accessEvidence(ctx, args[1:], os.Stdin, os.Stdout)
 	}
