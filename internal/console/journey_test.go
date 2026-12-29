@@ -276,6 +276,37 @@ func (v client) grant(w, p, role string, version int, user client) {
 	v.call(200, api+"/workspaces/"+w+"/members", object{"name": user.name, "role": role, "projects": projects, "expected_version": version})
 }
 
+func TestWorkspaceSelectionIsPrivateAndResumable(t *testing.T) {
+	a := setup(t)
+	owner := a.person("builder", true)
+	viewer := a.person("reviewer", false)
+	w, p, base := owner.project()
+	selectWS := api + "/workspaces/" + w + "/select"
+	viewer.call(404, selectWS, object{})
+	owner.grant(w, p, "viewer", 0, viewer)
+	viewer.call(400, selectWS, object{"project": p})
+	viewer.call(200, selectWS, object{}, "choose-existing")
+	resume := viewer.call(200, api+"/onboarding", nil)
+	if resume["workspace"] != w || resume["project"] != nil || resume["next"] != "create_or_select_project" || resume["role"] != "viewer" {
+		t.Fatal("workspace-only selection leaked a project or role")
+	}
+	viewer.call(200, base+"/select", object{})
+	// Retrying an older write after the project was selected must not clear that project.
+	viewer.call(200, selectWS, object{}, "choose-existing")
+	if viewer.call(200, api+"/onboarding", nil)["project"] != p {
+		t.Fatal("stale selection replay changed project")
+	}
+	viewer.call(200, selectWS, object{})
+	if viewer.call(200, api+"/onboarding", nil)["project"] != nil || owner.call(200, api+"/onboarding", nil)["project"] != p {
+		t.Fatal("moving back to workspace must clear only this member's selection")
+	}
+	owner.grant(w, p, "remove", 1, viewer)
+	viewer.call(404, selectWS, object{}, "choose-existing")
+	if viewer.call(200, api+"/onboarding", nil)["next"] != "create_or_select_workspace" {
+		t.Fatal("revoked workspace persisted")
+	}
+}
+
 func TestScopedJourney(t *testing.T) {
 	a := setup(t)
 	owner := a.person("builder", true)

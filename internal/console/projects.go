@@ -15,6 +15,7 @@ func (c *Server) routes() {
 	c.route("GET "+api+"/onboarding", "", onboarding)
 	c.route("GET "+api+"/workspaces", "", workspaces)
 	c.route("POST "+api+"/workspaces", "", createWorkspace)
+	c.route("POST "+ws+"/select", "viewer", selectWorkspace)
 	c.route("GET "+ws+"/projects", "viewer", projects)
 	c.route("POST "+ws+"/projects", "admin", createProject)
 	c.route("GET "+ws+"/members", "owner", members)
@@ -174,6 +175,12 @@ func createProject(q *request) (any, error) {
 		return nil, err
 	}
 	return object{"workspace": q.w, "project": q.p, "version": 0, "next": "configure_project"}, q.emit(0, "project_created", "intake", "unconfigured", domain.Key(q.w, q.p))
+}
+func selectWorkspace(q *request) (any, error) {
+	if q.p != "" || q.decode(&struct{}{}) != nil {
+		return nil, domain.ErrInvalid
+	}
+	return object{"workspace": q.w, "role": q.role, "next": "create_or_select_project"}, q.choose()
 }
 func selectProject(q *request) (any, error) {
 	if q.decode(&struct{}{}) != nil {
