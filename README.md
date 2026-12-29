@@ -5,7 +5,13 @@
 
 # Minka · Ticket-driven delivery in Go
 
-Minka records which requirement, source revision and test result belong together. Its local example turns a small HTTP ticket into a spec, generates a Go handler from a template and compiles and tests the same Git candidate. The durable controller adds approval gates, an event ledger and recovery after interruptions.
+Minka connects a ticket to the design a reviewer approved, the revision that implements it and the checks that ran on that revision. Start the private Go service to create a workspace, submit a ticket, inspect its seven stages and review changes in English or Spanish.
+
+**[Follow a ticket in Chrome](docs/evidence/README.md)** · [25 browser checks](https://github.com/obahamondev/Minka/actions/runs/52489732543/job/162384571982) · [Check provider access](docs/provider-setup.md)
+
+<a href="docs/evidence/README.md"><img src="docs/evidence/minka-overview.png" width="920" alt="A local health-check ticket at intake in the seven-stage Minka console"></a>
+
+The screenshot shows a real browser session with synthetic tickets. A separate [local example](docs/case-study.md) generates a Go handler from a template, then builds and tests the same Git revision.
 
 **[Read the engineering case study](docs/case-study.md)** · [Presentation PDF](docs/Minka-case-study.pdf) · [Saved local receipt](docs/sample/receipt.json) · [Hosted CI receipt](docs/sample/ci.json)
 
@@ -15,7 +21,7 @@ Minka records which requirement, source revision and test result belong together
 
 ## Inspect a proposed design
 
-The [CAT-17 source](testdata/catalog-design.json) is a single synthetic architect answer. Minka derives the technical spec, functional brief, directed architecture and ER summary from it. There is no second model call. The [review guide](docs/specs/design-artifacts.md) describes the binding and remaining UI work.
+The [CAT-17 source](testdata/catalog-design.json) is a single synthetic architect answer. Minka derives the technical spec, functional brief, directed architecture and ER summary from it. There is no second model call. The [review guide](docs/specs/design-artifacts.md) describes how the reader and approval bind to a revision.
 
 [Architecture](docs/sample/catalog/architecture.svg) · [Data model](docs/sample/catalog/data-model.svg) · [Functional overview](docs/sample/catalog/functional.md) · [Technical spec](docs/sample/catalog/spec.md) · [Manifest](docs/sample/catalog/review-manifest.json)
 

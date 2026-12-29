@@ -57,8 +57,8 @@ Review the functional, technical, component, connection and ER differences and t
 | Login & scope | Local account, optional identity linking, scope selection, owner-managed membership, session renewal/logout | Live OAuth and OIDC checks require operator registration and user consent |
 | Overview & Board | Seven stages, real ticket counts and inspector; progressive WebGL infinity and keyboard-accessible stage buttons; 2D fallback | Phase projections require actual worker integration; base API declares intake-only and worker not authorized |
 | Tickets | Server preview, persisted draft recovery, bounded tracker sync, explicit issue delivery and read reconciliation | External scopes require a matching private binding. Provider checks use synthetic HTTP until a test grant is authorized |
-| Threads & monitoring | Authorized attempts, signed-in timeline filters, usage provenance, evidence links, administrator export | Private transcripts and tool arguments stay hidden. Missing charge evidence stays unknown |
-| Knowledge | Protected four-part design reader, exact manifest links, per-revision history | Manual previews and portable observations retain separate provenance. A review never grants worker access |
+| Threads & monitoring | Revision-bound public messages, inline clarification, signed-in timeline filters, usage provenance, evidence links and administrator export | Private transcripts and tool arguments stay hidden. Missing charge evidence stays unknown |
+| Knowledge | Protected four-part reader, exact manifest links, per-revision history and [verified replacement comparison](evidence/README.md#3-review-a-change) | Manual previews and portable observations retain separate provenance. A review never grants worker access |
 | Governance | Creator-only drag and keyboard impact review, independent inbox decision and optimistic revision checks | A blocked move stays blocked. Approval cannot skip an engine prerequisite or create an agent permit |
 
 ### Review an existing tracker issue
