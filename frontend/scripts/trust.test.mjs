@@ -1,3 +1,5 @@
+import { ref, nextTick } from 'vue'
+import { waitForProjection } from '../app/draftGate.ts'
 import { changedFields } from '../app/delta.ts'
 import { reviewTarget, verifyReview, designDraft } from '../app/artifact.ts'
 import { createHash } from 'node:crypto'
@@ -539,4 +541,27 @@ test('a verified source creates an editable draft without carrying an approval o
     Criteria: [{ ID: 'AC-01', Expected: 'New', Check: 'preserved' }],
   })
   assert.equal(count, 6)
+})
+
+test('copy waits for a reconciled projection and cancels on scope disposal', async () => {
+  const fresh = ref(false)
+  const signal = new AbortController()
+  let visible = false
+  const copy = waitForProjection(() => fresh.value, signal.signal).then(() => {
+    visible = true
+  })
+  await nextTick()
+  assert.equal(visible, false)
+  fresh.value = true
+  await copy
+  assert.equal(visible, true)
+  fresh.value = false
+  const invalidated = waitForProjection(() => fresh.value, signal.signal)
+  signal.abort()
+  await assert.rejects(invalidated, /stale_snapshot/)
+  fresh.value = true
+  await assert.rejects(
+    waitForProjection(() => fresh.value, signal.signal),
+    /stale_snapshot/,
+  )
 })

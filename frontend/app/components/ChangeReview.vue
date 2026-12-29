@@ -5,6 +5,7 @@ import type { Obj } from '../types'
 import Button from './ui/button/Button.vue'
 import ImpactDetails from './ImpactDetails.vue'
 import { designDraft } from '../artifact'
+import { waitForProjection } from '../draftGate'
 
 const props = defineProps<{
   client: Client
@@ -182,7 +183,17 @@ async function copyDesign() {
   const ac = new AbortController()
   copying = ac
   pending.value = true
-  const signature = JSON.stringify(body())
+  const identity = () =>
+    JSON.stringify([
+      props.actor,
+      props.base,
+      ticket.value.scope.ticket,
+      ticket.value.revision_digest,
+      props.detail.run_version,
+      props.detail.plan.digest,
+      body(),
+    ])
+  const signature = identity()
   const timer = setTimeout(() => ac.abort(), 12000)
   try {
     const doc = await designDraft(
@@ -193,17 +204,23 @@ async function copyDesign() {
       lines(criteria.value),
       ac.signal,
     )
+    await waitForProjection(() => props.fresh, ac.signal)
     if (
       !live ||
       ac.signal.aborted ||
       !props.fresh ||
       !props.writable ||
+      props.detail.read_only ||
       !creator.value ||
+      tracked.value ||
+      transition.value ||
+      !needsDesign.value ||
+      design.value ||
       prior !== props.detail.review?.manifest ||
       review.value?.before !== prior ||
-      signature !== JSON.stringify(body())
+      signature !== identity()
     )
-      return
+      throw Error('stale_design')
     design.value = doc
   } catch {
     if (live)
