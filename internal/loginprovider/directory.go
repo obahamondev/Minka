@@ -94,16 +94,17 @@ func validOrigin(origin string) bool {
 // Open discovers only configured providers. Empty path disables external
 // login entirely, including network access. There are no default clients.
 func Open(ctx context.Context, path, origin string) (*Directory, error) {
-	tr := &http.Transport{
+	return open(ctx, path, origin, providerTransport())
+}
+func providerTransport() *http.Transport {
+	return &http.Transport{
 		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
 		TLSHandshakeTimeout:    5 * time.Second,
 		IdleConnTimeout:        60 * time.Second,
 		MaxResponseHeaderBytes: 32 << 10,
 		MaxConnsPerHost:        8,
 	}
-	return open(ctx, path, origin, tr)
 }
-
 func open(ctx context.Context, path, origin string, tr http.RoundTripper) (*Directory, error) {
 	d := &Directory{providers: make(map[string]*provider), client: &http.Client{
 		Transport: bounded{tr}, Timeout: 10 * time.Second,
@@ -148,13 +149,9 @@ func open(ctx context.Context, path, origin string, tr http.RoundTripper) (*Dire
 	ctx = oidc.ClientContext(ctx, d.client)
 	for name, p := range d.providers {
 		if name != "github" {
-			meta, err := oidc.NewProvider(ctx, p.issuer)
+			meta, err := discover(ctx, p)
 			if err != nil {
-				return nil, domain.ErrDenied
-			}
-			var cfg oidc.ProviderConfig
-			if meta.Claims(&cfg) != nil || !trustedMetadata(p, cfg) {
-				return nil, domain.ErrDenied
+				return nil, err
 			}
 			p.cfg.Endpoint = meta.Endpoint()
 			p.cfg.Scopes = []string{oidc.ScopeOpenID}

@@ -43,6 +43,8 @@ minka import-pilot -workspace ID -project ID -owner ID -policy DIGEST -request D
   (-state PRIVATE_DIR | -packet FILE -packet-sha256 DIGEST) (-console PRIVATE_DIR | -export FILE)
   [-sha COMMIT -run ID -attempt N] [-catalog-state PRIVATE_DIR -inventory DIGEST]
   [-release-run ID -prebuilt-digest DIGEST -stage-zip FILE -smoke-zip FILE]
+minka provider-check -provider google|microsoft [-tenant DIRECTORY_UUID]
+minka provider-check -provider github-issues -repo PUBLIC_OWNER/REPO -branch BRANCH -sha HEAD
 minka access-check -form [-origin HTTPS_ORIGIN] > registration.html
 minka access-check [-origin HTTPS_ORIGIN] [-login-providers FILE] [-require-login github|google|microsoft]
   [-tracker-bindings DIR -workspace ID -project ID -actor ID -alias NAME [-require-create]]

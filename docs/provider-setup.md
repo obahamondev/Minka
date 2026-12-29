@@ -21,6 +21,16 @@ Install approved client secrets through the operator's private channel. Change `
 
 For GitHub use one designated test repository with read access to Metadata, Contents and Issues. For Jira use a site label and one browsable project with an optional board. For Linear use a read key limited to the selected team and optionally a project. Obtain immutable numeric IDs or team IDs independently. Use the reviewed branch head. Jira and Linear do not attest to the Git repository. Place each read credential only at its unique private `read_ref` in a 0700 grants directory. Grant files and `bindings.json` are 0600. Restart on approved registration changes. Check a synthetic issue only after a successful connection test and explicit owner designation. A new issue, update or status publication needs separate authority. Removing a reference blocks further operations. Revoke the grant upstream as well.
 
+## Opt in to a public network check
+
+```sh
+minka provider-check -provider google
+minka provider-check -provider microsoft -tenant "$TEST_DIRECTORY_ID"
+minka provider-check -provider github-issues -repo "$PUBLIC_TEST_REPO" -branch "$BRANCH" -sha "$REVIEWED_SHA"
+```
+
+Each command contacts only the selected public provider, without a login, cookie, token or saved configuration. The OIDC check validates the published issuer, endpoints, signing algorithm, authorization code and OpenID support. It reports S256 advertisement separately. Missing advertisement cannot establish PKCE. The GitHub check reads repository status, the issues endpoint and the named branch at an exact SHA. Use it only for public repositories. A changed head must be reviewed again. The output omits issue data and access rights. `controller_sha` requires a clean VCS-stamped binary. Keep the JSON private. Neither check grants Minka a scoped connection, tests a callback or authorizes an external effect.
+
 ## Check the installed metadata
 
 For a first install, choose the exact public HTTPS origin used by your installation. The local default is `https://127.0.0.1:8443`. Register only a callback accepted by the chosen provider for the intended deployment.

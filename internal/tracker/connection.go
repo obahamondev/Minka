@@ -28,6 +28,32 @@ func (c Client) Probe(ctx context.Context, branch string) (Connection, error) {
 	if err != nil || c.PublicRead || c.Credentials == nil || !c.Target.ValidFor(b) {
 		return Connection{}, Denied
 	}
+	return c.readScope(ctx, b, branch)
+}
+
+// PublicGitHubTarget returns only the numeric repository ID. It cannot
+// construct an authenticated connection or authorize a private tracker.
+func PublicGitHubTarget(ctx context.Context, repo, branch, head string) (string, error) {
+	c := Client{PublicRead: true, Binding: Binding{ID: "public", Project: "public", Provider: "github", Scope: repo, Ready: "factory:ready"}}
+	return c.publicGitHubTarget(ctx, branch, head)
+}
+
+func (c Client) publicGitHubTarget(ctx context.Context, branch, head string) (string, error) {
+	b, err := c.Source()
+	if err != nil || b.Provider != "github" || !c.PublicRead || c.Credentials != nil || !domain.SHA(head) || !domain.ID(b.Scope) || domain.Sensitive([]byte(b.Scope+" "+branch)) {
+		return "", Denied
+	}
+	info, err := c.readScope(ctx, b, branch)
+	if err != nil {
+		return "", err
+	}
+	if info.Head != head {
+		return "", domain.ErrStale
+	}
+	return info.Resource, nil
+}
+
+func (c Client) readScope(ctx context.Context, b Binding, branch string) (Connection, error) {
 	out := Connection{Provider: b.Provider, Scope: b.Scope}
 	switch b.Provider {
 	case "github":
@@ -44,11 +70,12 @@ func (c Client) Probe(ctx context.Context, branch string) (Connection, error) {
 			Name               string `json:"full_name"`
 			Issues             bool   `json:"has_issues"`
 			Archived, Disabled bool
+			Private            *bool
 		}
 		if err := c.call(ctx, "GET", "", nil, &repo, false); err != nil {
 			return Connection{}, err
 		}
-		if repo.ID < 1 || repo.Name != b.Scope || !repo.Issues || repo.Archived || repo.Disabled {
+		if repo.ID < 1 || repo.Name != b.Scope || !repo.Issues || repo.Archived || repo.Disabled || c.PublicRead && (repo.Private == nil || *repo.Private) {
 			return Connection{}, Denied
 		}
 		var issues []json.RawMessage
