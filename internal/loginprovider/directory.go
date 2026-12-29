@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -56,8 +55,8 @@ type Directory struct {
 }
 
 func privateFile(path string) ([]byte, error) {
-	canonical, err := filepath.EvalSymlinks(path)
-	if err != nil || !filepath.IsAbs(path) || path != canonical || path != filepath.Clean(path) {
+	prior, err := privateStat(path)
+	if err != nil {
 		return nil, domain.ErrDenied
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -66,11 +65,12 @@ func privateFile(path string) ([]byte, error) {
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || info.Mode() != 0600 || info.Sys().(*syscall.Stat_t).Nlink != 1 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+	if err != nil || !privateRegular(info) || !os.SameFile(prior, info) {
 		return nil, domain.ErrDenied
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 16385))
 	if err != nil || len(data) == 0 || len(data) > 16384 {
+		clear(data)
 		return nil, domain.ErrInvalid
 	}
 	return data, nil
@@ -112,19 +112,13 @@ func open(ctx context.Context, path, origin string, tr http.RoundTripper) (*Dire
 	if path == "" {
 		return d, nil
 	}
-	data, err := privateFile(path)
+	registrations, err := registrationFile(path, origin)
 	if err != nil {
 		return nil, err
 	}
-	var registrations map[string]registration
-	if !validOrigin(origin) || domain.Strict(data, &registrations) != nil || len(registrations) == 0 || len(registrations) > 3 {
-		return nil, domain.ErrInvalid
-	}
-	// Reject invalid registrations before discovery or any token exchange.
+	// Keep the same metadata validation as the offline check. The actual
+	// serving process alone resolves the referenced credentials.
 	for name, r := range registrations {
-		if !clientID.MatchString(r.ClientID) || name != "microsoft" && r.Tenant != "" {
-			return nil, domain.ErrInvalid
-		}
 		p := &provider{tenant: r.Tenant}
 		switch name {
 		case "github":
@@ -133,9 +127,6 @@ func open(ctx context.Context, path, origin string, tr http.RoundTripper) (*Dire
 		case "google":
 			p.issuer = googleIssuer
 		case "microsoft":
-			if !validTenant(r.Tenant) {
-				return nil, domain.ErrInvalid
-			}
 			p.issuer = microsoftBase + r.Tenant + "/v2.0"
 		default:
 			return nil, domain.ErrInvalid
@@ -151,7 +142,7 @@ func open(ctx context.Context, path, origin string, tr http.RoundTripper) (*Dire
 		}
 		p.cfg.ClientID = r.ClientID
 		p.cfg.ClientSecret = s
-		p.cfg.RedirectURL = origin + "/api/v1/auth/" + name + "/callback"
+		p.cfg.RedirectURL = callback(origin, name)
 		d.providers[name] = p
 	}
 	ctx = oidc.ClientContext(ctx, d.client)
