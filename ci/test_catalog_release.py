@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import subprocess
 import tarfile
 import io
@@ -146,8 +147,77 @@ class Gate(unittest.TestCase):
         for mode in ("frontend","login","read","cache","anonymous","field","overwrite","altered"):
             with self.subTest(mode=mode),self.assertRaises(r.Denied):
                 r.smoke(b,mf,broken(mode),users)
+        # A failed read audit preserves the one application observation locally.
+        # No second application POST and no successful access receipt.
+        with tempfile.TemporaryDirectory() as folder:
+            web=Path(folder)/"receipt.json"
+            audit=Path(folder)/"access.json"
+            def stop(report,pair,update,payload,key,call):
+                self.assertEqual(web.read_bytes(),r.encoded(report))
+                self.assertEqual((pair,update["name"],payload,call),(users,state["row"]["name"],state["file"],fixture))
+                raise r.Denied("read failed")
+            with patch.object(r,"direct_access",side_effect=stop) as check,self.assertRaises(r.Denied):
+                r.smoke(b,mf,fixture,users,access_out=audit,receipt_out=web)
+            self.assertEqual(check.call_count,1)
+            self.assertFalse(audit.exists())
         # No credentials or requests before the inventory matches.
         def forbidden(*args):self.fail("network request before review")
         with self.assertRaises(r.Denied):r.smoke(b,mf+b"\n",forbidden,users)
+
+
+    def test_direct_catalog_read_audit(self):
+        # Synthetic HTTP responses only. No provider login or hosting calls.
+        key="sb_publishable_test_fixture_12345"
+        first="11111111-1111-4111-8111-111111111111"
+        second="22222222-2222-4222-8222-222222222222"
+        item="33333333-3333-4333-8333-333333333333"
+        users=(("test-owner-a",first),("test-owner-b",second))
+        report={"team":r.TEAM,"project":r.PROJECT,"supabase_ref":r.SUPABASE_REF,
+                "smoke_contract":"catalog.http.v2","smoke_state":"passed","synthetic_item_id":item}
+        update={"name":"Unlogged QA record","description":"Synthetic item only"}
+        record={"id":item,"owner_id":first,**update}
+        payload=b"unlogged QA object"
+        def responses(fault=None):
+            def call(url,method,headers,data):
+                u=urllib.parse.urlsplit(url)
+                self.assertEqual((u.scheme,u.netloc,method,data),("https",r.SUPABASE_REF+".supabase.co","GET",None))
+                self.assertNotIn("x-vercel-protection-bypass",headers)
+                if u.path.startswith("/storage/v1/object/public/"):
+                    self.assertNotIn("Authorization",headers)
+                    self.assertNotIn("apikey",headers)
+                    if fault=="public":return 200,payload,{}
+                    return 400,b'{"statusCode":"404","error":"NoSuchBucket"}',{}
+                self.assertEqual(headers["apikey"],key)
+                user=headers.get("Authorization")
+                if u.path=="/auth/v1/user":
+                    return 200,raw({"id":first if user=="Bearer test-owner-a" else second,
+                                    "is_anonymous":fault=="guest","role":"authenticated","aud":"authenticated"}),{}
+                if u.path=="/rest/v1/catalog_items":
+                    self.assertEqual(urllib.parse.parse_qs(u.query),
+                                     {"id":["eq."+item],"select":["id,owner_id,name,description"]})
+                    if not user:return (401,b'{"code":"bad-key"}',{}) if fault=="invalid" else (403,b'{"code":"42501"}',{})
+                    if user=="Bearer test-owner-b" and fault!="row":return 200,b'[]',{}
+                    return 200,raw([{**record,"owner_id":second}] if fault=="owner" else [record]),{}
+                self.assertEqual(u.path,"/storage/v1/object/authenticated/catalog-files/"+first+"/"+item+"/file.txt")
+                if user=="Bearer test-owner-b":
+                    if fault=="file":return 200,payload,{}
+                    if fault=="unknown":return 400,b'{"code":"other"}',{}
+                    if fault=="session":return 401,b'{"error":"expired"}',{}
+                    return 404,b'{"code":"NoSuchKey"}',{}
+                return 200,b"changed" if fault=="bytes" else payload,{}
+            return call
+        receipt=r.direct_access(report,users,update,payload,key,responses())
+        self.assertEqual(receipt["smoke_digest"],r.digest(r.encoded(report)))
+        self.assertEqual(receipt["file_digest"],r.digest(payload))
+        self.assertEqual(len(receipt["checks"]),10)
+        for value in [first,second,item,key,"test-owner","Unlogged QA","unlogged QA"]:
+            self.assertNotIn(value,r.encoded(receipt).decode())
+        for fault in ("public","guest","owner","row","file","invalid","unknown","session","bytes"):
+            with self.subTest(fault=fault),self.assertRaises(r.Denied):
+                r.direct_access(report,users,update,payload,key,responses(fault))
+        def forbidden(*args): self.fail("unexpected direct read")
+        for m,u,k in (({**report,"supabase_ref":"another"},users,key),(report,(users[0],users[0]),key),
+                      (report,users,"unexpected-format"),({**report,"synthetic_item_id":"invalid/id"},users,key)):
+            with self.assertRaises(r.Denied):r.direct_access(m,u,update,payload,k,forbidden)
 
 if __name__=="__main__":unittest.main()

@@ -62,8 +62,11 @@ def load(data):
 def read_json(path):
     return load(Path(path).read_bytes())
 
+def encoded(data):
+    return (json.dumps(data, indent=2, sort_keys=True) + "\n").encode("utf-8")
+
 def write_json(path, data):
-    Path(path).write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    Path(path).write_bytes(encoded(data))
 
 def safe_path(path):
     require(isinstance(path, str) and bool(FILE.fullmatch(path)), "invalid path")
@@ -274,7 +277,7 @@ def login(suffix):
     require(result.get("access_token") and result.get("user",{}).get("id"),"missing verified session")
     return result["access_token"], result["user"]["id"]
 
-def smoke(receipt, manifest, call=request, users=None):
+def smoke(receipt, manifest, call=request, users=None, access_out=None, receipt_out=None):
     base=origin(receipt["url"])
     require(receipt["provider_state"]=="READY" and receipt["traffic_promoted"] is False and
             receipt["team"]==TEAM and receipt["target"] in ("production","staging") and
@@ -368,8 +371,81 @@ def smoke(receipt, manifest, call=request, users=None):
     require(final==payload, "rejected writes changed private bytes")
     # Do not delete or retry writes automatically. Synthetic item ID permits
     # operator cleanup under the same scoped review if a test stops.
-    return {**receipt,"smoke_contract":"catalog.http.v2","smoke_state":"passed","synthetic_item_id":item,
+    report={**receipt,"smoke_contract":"catalog.http.v2","smoke_state":"passed","synthetic_item_id":item,
             "checks":checks,"smoke_finished_at":utc()}
+    # Preserve the completed application observation in operator custody
+    # even if the subsequent read-only data checks fail. Never re-create an item.
+    if receipt_out is not None:
+        write_json(receipt_out,report)
+    if access_out is not None:
+        audit=direct_access(report,(a,b),update,payload,os.environ.get("CATALOG_SUPABASE_PUBLISHABLE_KEY",""),call)
+        write_json(access_out,audit)
+    return report
+
+def direct_access(report, users, update, payload, key, call=request):
+    """Read the new synthetic item through Auth, PostgREST and Storage directly.
+
+    This path cannot write. Never use a Vercel header, an arbitrary origin, a
+    privileged key or credential-bearing error text in these checks.
+    """
+    require(report.get("smoke_contract")=="catalog.http.v2" and report.get("smoke_state")=="passed" and
+            (report.get("team"),report.get("project"),report.get("supabase_ref"))==
+            (TEAM,PROJECT,SUPABASE_REF), "application smoke required")
+    require(isinstance(key,str) and re.fullmatch(r"sb_publishable_[a-zA-Z0-9_-]{12,256}",key),
+            "Supabase publishable key required")
+    item=report["synthetic_item_id"]
+    a,b=users
+    require(a[0] and b[0] and a[0]!=b[0] and a[1]!=b[1], "independent users required")
+    for value in (item,a[1],b[1]):
+        require(isinstance(value,str) and re.fullmatch(
+            r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",value), "invalid test identity")
+    base="https://"+SUPABASE_REF+".supabase.co"
+    events=[]
+    def get(label,path,statuses,session=None,public=False):
+        headers={"Cache-Control":"no-cache","Accept-Encoding":"identity"}
+        if not public:
+            headers["apikey"]=key
+        if session:
+            headers["Authorization"]="Bearer "+session[0]
+        status,data,_=call(base+path,"GET",headers,None)
+        require(status in statuses,label+" unexpected HTTP status "+str(status))
+        events.append({"id":label,"status":status,"at":utc()})
+        return data
+    for label,user in (("owner-session",a),("other-session",b)):
+        identity=load(get(label,"/auth/v1/user",(200,),user))
+        require(identity.get("id")==user[1] and identity.get("is_anonymous") is False and
+                identity.get("aud")=="authenticated" and identity.get("role")=="authenticated",
+                "test identity unavailable")
+    # Filter by the one reviewed item ID. A client-side owner predicate
+    # would hide an overly permissive policy from the second user.
+    row="/rest/v1/catalog_items?select=id,owner_id,name,description&id=eq."+item
+    owner=[{"id":item,"owner_id":a[1],**update}]
+    require(load(get("owner-row",row,(200,),a))==owner,"stored row differs")
+    require(load(get("other-row",row,(200,),b))==[],"row exposed to another account")
+    denied=load(get("anonymous-row",row,(401,403)))
+    require(denied.get("code")=="42501","expected PostgreSQL privilege denial")
+    path="catalog-files/"+a[1]+"/"+item+"/file.txt"
+    private="/storage/v1/object/authenticated/"+path
+    require(get("owner-file",private,(200,),a)==payload,"stored file differs")
+    def denied_file(label,path,user=None):
+        data=load(get(label,path,(400,403,404),user,public=user is None))
+        # Storage can wrap a typed denial in HTTP 400. A generic 400, an
+        # expired session and a failed transport do not demonstrate RLS.
+        code=data.get("code") or data.get("error")
+        status=str(data.get("statusCode",events[-1]["status"]))
+        require((status=="404" and code in ("NoSuchBucket","NoSuchKey","not_found","Not Found")) or
+                (status=="403" and code in ("AccessDenied","unauthorized","Forbidden")),
+                label+" missing typed denial")
+    denied_file("other-file",private,b)
+    denied_file("public-file","/storage/v1/object/public/"+path)
+    require(load(get("owner-row-repeat",row,(200,),a))==owner,"row no longer available")
+    require(get("owner-file-repeat",private,(200,),a)==payload,"file no longer available")
+    # Only the opaque receipt digest and object bytes digest leave this
+    # function. No owner IDs, auth bodies, application data or error text.
+    return {"contract":"catalog.access.v1","smoke_digest":digest(encoded(report)),
+            "file_digest":digest(payload),"checks":events,"finished_at":utc()}
+
+
 
 
 def validate_migration(raw, receipt_digest, manifest, manifest_digest, source):
@@ -427,6 +503,7 @@ def main():
     for k in ("url","receipt","out"): q.add_argument("--"+k,required=True)
     q=sub.add_parser("smoke")
     for k in ("receipt","manifest","out"): q.add_argument("--"+k,required=True)
+    q.add_argument("--access-out",help="separate direct data access receipt")
     q=sub.add_parser("migration")
     for k in ("manifest","manifest-digest","source","receipt","receipt-digest"): q.add_argument("--"+k,required=True)
     sub.add_parser("preflight")
@@ -440,7 +517,13 @@ def main():
     elif a.mode=="inspect":
         write_json(a.out,inspect(a.url,read_json(a.receipt),os.environ.get("VERCEL_TOKEN","")))
     elif a.mode=="smoke":
-        write_json(a.out,smoke(read_json(a.receipt),Path(a.manifest).read_bytes()))
+        outputs=[Path(a.out)]
+        if a.access_out is not None:
+            outputs.append(Path(a.access_out))
+        require(len(set(p.resolve() for p in outputs))==len(outputs) and
+                all(p.parent.is_dir() and not p.is_symlink() and not p.exists() for p in outputs),
+                "fresh distinct receipt paths required")
+        smoke(read_json(a.receipt),Path(a.manifest).read_bytes(),access_out=a.access_out,receipt_out=a.out)
     elif a.mode=="migration":
         validate_migration(Path(a.receipt).read_bytes(),a.receipt_digest,
                            Path(a.manifest).read_bytes(),a.manifest_digest,a.source)
