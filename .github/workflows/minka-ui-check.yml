@@ -1,9 +1,11 @@
 name: Minka console browser checks
 on:
   push:
-    branches: [codex/product-integration]
+    branches: [codex/product-integration, codex/readiness-review]
     paths:
       - 'frontend/**'
+      - 'internal/portable/history*'
+      - 'internal/portable/history/**'
       - 'internal/console/**'
       - 'internal/guidance/**'
       - 'internal/loginprovider/**'
@@ -65,6 +67,8 @@ jobs:
           path: |
             frontend/test-results/*.png
             frontend/test-results/Minka.html
+            frontend/test-results/PILOT-42.html
+            frontend/test-results/pilot-browser.json
             frontend/test-results/evidence.json
             frontend/test-results/SHA256SUMS
           if-no-files-found: error

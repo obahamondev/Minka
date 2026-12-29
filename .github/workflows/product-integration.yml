@@ -1,7 +1,7 @@
 name: Minka product integration
 on:
   push:
-    branches: [codex/product-integration]
+    branches: [codex/product-integration, codex/readiness-review]
 permissions:
   contents: read
 concurrency:

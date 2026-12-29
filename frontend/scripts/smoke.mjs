@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path'
 import { createHash, randomBytes, X509Certificate } from 'node:crypto'
 import { request } from 'node:https'
 import { chromium, expect } from '@playwright/test'
+import { checkPilot, checkPilotDialog } from './verify-pilot.mjs'
 import { verifyTour } from './guide/export.mjs'
 const bin = resolve(process.env.MINKA_BINARY || '../bin/minka')
 const root = await mkdtemp(join(tmpdir(), 'minka-ui-test-'))
@@ -76,6 +77,7 @@ try {
     ...(process.env.CHROMIUM_BIN ? { executablePath: process.env.CHROMIUM_BIN } : {}),
     args: ['--ignore-certificate-errors-spki-list=' + spki],
   })
+  if (process.env.MINKA_VERIFY_TOUR === '1') await checkPilot(browser, bin, root, out)
   const context = await browser.newContext({ viewport: { width: 1440, height: 950 } })
   const page = await context.newPage()
   page.on('pageerror', (e) => messages.push('page: ' + e.message))
@@ -86,6 +88,8 @@ try {
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Change theme' })).toBeVisible()
   await expect(page.getByRole('button', { name: /^$/ })).toHaveCount(0)
+  await checkPilotDialog(page)
+  result.checks.push('Read-only historical example rejects a changed copy and returns focus without writing')
   await page.getByLabel('Username').fill('operator')
   await page.getByLabel('Password').fill(owner)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()

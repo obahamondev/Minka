@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { expect } from '@playwright/test'
+
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex')
+const read = async (path) => readFile(path, 'utf8')
+
+export async function checkPilot(browser, bin, root, out) {
+  const file = join(out, 'PILOT-42.html')
+  const htmlFlag = ['evidence', '-out', file]
+  const run = (args) =>
+    spawnSync(bin, args, {
+      cwd: root,
+      encoding: 'utf8',
+      env: { LANG: 'C', HOME: root, PATH: process.env.PATH },
+    })
+  const generated = run(htmlFlag)
+  assert.equal(generated.status, 0, generated.stderr)
+  const archived = JSON.parse(generated.stdout)
+  const source = await read(file)
+  assert.equal(source, await read('bundle/pilot-42.html'))
+  assert.equal(archived.sha256, 'sha256:' + digest(source))
+  assert.equal(archived.execution_authorized, false)
+  assert.notEqual(run(htmlFlag).status, 0)
+  assert.equal(await read(file), source)
+  const projection = run(['evidence'])
+  assert.equal(projection.status, 0)
+  const h = JSON.parse(projection.stdout)
+  assert.equal(h.SHA, '719783c0b4fab3e9a6ee652e5aeddeba8118e1f4')
+  assert.equal(h.ReceiptSHA256, 'sha256:6ccddef381b35663251ee78b807b91a28c47173f5930b63738c148a00cf771ad')
+  assert.equal(h.Tokens, 1373)
+  assert.equal(h.Passed, 3)
+  assert.equal(h.CostUSD, null)
+  const context = await browser.newContext({
+    offline: true,
+    locale: 'es-PE',
+    viewport: { width: 1440, height: 980 },
+    reducedMotion: 'reduce',
+  })
+  const page = await context.newPage()
+  const errors = []
+  const externals = []
+  const images = {}
+  page.on('pageerror', (e) => errors.push(e.name))
+  page.on('request', (request) => {
+    if (!/^(data:|file:)/.test(request.url())) externals.push(request.resourceType())
+  })
+  page.on('console', (m) => {
+    if (m.type() === 'error')
+      errors.push(
+        m
+          .text()
+          .slice(0, 110)
+          .replace(/data:.*/, '[resource]'),
+      )
+  })
+  page.setDefaultTimeout(6000)
+  const noOverflow = async () =>
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true)
+  const capture = async (name) => {
+    await noOverflow()
+    await page.evaluate(() => document.fonts.ready)
+    const png = await page.screenshot({
+      path: join(out, name + '.png'),
+      animations: 'disabled',
+      fullPage: true,
+    })
+    images[name + '.png'] = digest(png)
+  }
+  try {
+    const url = pathToFileURL(file).href
+    await page.goto(url)
+    const viewer = page.locator('[data-pilot-review]')
+    await expect(viewer).toHaveAttribute('lang', 'en')
+    await expect(viewer).toContainText('1,373')
+    await expect(viewer).toContainText('Unmeasured')
+    if (process.env.GITHUB_SHA)
+      await expect(viewer.locator('[data-pilot-revision]')).toHaveAttribute(
+        'href',
+        'https://github.com/obahamondev/Minka/commit/' + process.env.GITHUB_SHA,
+      )
+    await expect(viewer.locator('button:not([aria-label]):empty')).toHaveCount(0)
+    await capture('pilot-ticket')
+    await page.locator('[data-pilot-next]').press('Enter')
+    await expect(page.locator('article h2')).toBeFocused()
+    const tabs = page.getByRole('tab')
+    await tabs.first().press('ArrowRight')
+    await expect(tabs.nth(1)).toBeFocused()
+    await expect(page.getByRole('tabpanel')).toContainText('127.0.0.1:8080')
+    await capture('pilot-design')
+    await tabs.nth(1).press('ArrowRight')
+    await expect(page.getByRole('tabpanel')).toContainText('Stateless')
+    await tabs.nth(2).press('End')
+    await expect(page.getByRole('tabpanel')).toContainText(h.Design.Rollback)
+    await page.locator('[data-step="approval"]').click()
+    await expect(viewer).toContainText(h.Manifest)
+    await page.locator('[data-pilot-next]').click()
+    assert.equal('sha256:' + digest(await page.locator('pre code').textContent()), h.Candidate)
+    await page.locator('[data-pilot-next]').click()
+    await expect(viewer.locator('.pj-check')).toHaveCount(3)
+    for (const job of [h.BuildJob, h.QAJob])
+      await expect(viewer.locator('a[href$="/job/' + job + '"]')).toHaveCount(1)
+    await capture('pilot-qa')
+    await page.locator('[data-pilot-next]').click()
+    await page.locator('[data-pilot-tamper]').press('Space')
+    await expect(page.locator('[data-integrity]')).toHaveAttribute('data-integrity', 'rejected')
+    await expect(viewer).toContainText('Release stays closed')
+    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('a[download]').click()])
+    assert.equal(await read(await download.path()), projection.stdout)
+    await capture('pilot-rejection')
+    await page.locator('[data-pilot-language]').click()
+    await page.locator('[data-pilot-theme]').click()
+    await expect(viewer).toHaveAttribute('data-tone', 'light')
+    await expect(viewer).toHaveAttribute('lang', 'es')
+    await page.setViewportSize({ width: 390, height: 850 })
+    await page.locator('[data-step="qa"]').click()
+    await expect(viewer).toContainText('Sin medir')
+    await capture('pilot-mobile-es')
+    await page.setViewportSize({ width: 320, height: 740 })
+    for (const name of ['ticket', 'design', 'approval', 'development', 'qa', 'evidence']) {
+      await page.locator('[data-step="' + name + '"]').click()
+      await noOverflow()
+    }
+    await page.locator('details').nth(1).locator('summary').click()
+    await expect(viewer.locator('.pj-hash')).toHaveCount(18)
+    await noOverflow()
+    await page.goto(url + '#design/architecture')
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true')
+    await noOverflow()
+    assert.deepEqual(externals, [])
+    assert.deepEqual(errors, [])
+  } finally {
+    await context.close()
+  }
+  const record = {
+    schema: 'minka.history.browser.v1',
+    viewer_commit: process.env.GITHUB_SHA ?? null,
+    run: process.env.GITHUB_RUN_ID ?? null,
+    viewer_sha256: digest(source),
+    report_sha256: digest(projection.stdout),
+    candidate: h.SHA,
+    proof: h.Proof,
+    qa: h.Passed,
+    offline: true,
+    requests_external: externals.length,
+    browser_errors: errors.length,
+    altered_copy: 'rejected',
+    checks: [
+      'isolated source',
+      'six steps',
+      'keyboard focus',
+      'stateless design',
+      'approval manifest',
+      'source digest',
+      'two jobs',
+      'release barrier',
+      'exact report download',
+      'intentional mutation',
+      'Spanish and light mode',
+      '320px',
+      'fragment navigation',
+    ],
+    screenshots: images,
+    provider_calls: 0,
+    deployments: 0,
+  }
+  await writeFile(join(out, 'pilot-browser.json'), JSON.stringify(record, null, 2) + '\n', {
+    flag: 'wx',
+    mode: 0o600,
+  })
+  console.log('PILOT-42 offline browser verification', JSON.stringify(record))
+}
+
+// The login preview lazy loads the same public content. No session or ticket
+// changes are allowed in the preview, including on Escape and keyboard return.
+export async function checkPilotDialog(page) {
+  const button = page.locator('[data-open-pilot]')
+  const writes = []
+  const watch = (request) => {
+    if (request.method() !== 'GET') writes.push(request.method())
+  }
+  page.on('request', watch)
+  try {
+    await button.press('Enter')
+    const dialog = page.getByRole('dialog', { name: /PILOT-42/ })
+    await expect(dialog.locator('[data-pilot-close]')).toBeFocused()
+    await expect(dialog).toContainText('1,373')
+    await dialog.locator('[data-step="evidence"]').click()
+    await dialog.locator('[data-pilot-tamper]').click()
+    await expect(dialog.locator('[data-integrity]')).toHaveAttribute('data-integrity', 'rejected')
+    await page.keyboard.press('Escape')
+    await expect(dialog).not.toBeVisible()
+    await expect(button).toBeFocused()
+    assert.deepEqual(writes, [])
+  } finally {
+    page.off('request', watch)
+  }
+}

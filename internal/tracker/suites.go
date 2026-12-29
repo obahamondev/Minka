@@ -12,6 +12,10 @@ import (
 )
 
 const IntegrationBranch = "codex/product-integration"
+
+// ReviewBranch is authorized for public check receipts only. Release gates
+// continue to pin IntegrationBranch and never accept this review branch.
+const ReviewBranch = "codex/readiness-review"
 const IntegrationRepo = "obahamondev/Minka"
 
 type requiredJob struct {
@@ -37,12 +41,12 @@ var suites = map[string]suiteContract{
 	},
 	"browser": {
 		".github/workflows/minka-ui-check.yml",
-		[]string{"frontend/scripts/smoke.mjs", "frontend/scripts/guide/export.mjs", "frontend/scripts/scale.mjs", "internal/console/scale_test.go", "ci/check-console.go"},
+		[]string{"frontend/scripts/smoke.mjs", "frontend/scripts/pilot.mjs", "frontend/scripts/verify-pilot.mjs", "internal/portable/history/pilot-42.json", "frontend/scripts/guide/export.mjs", "frontend/scripts/scale.mjs", "internal/console/scale_test.go", "ci/check-console.go"},
 		[]requiredJob{{"console", []string{"Verify locked frontend and typecheck", "Verify reviewed bundled Go control plane", "Verify the hosted browser and revision", "Verify actual browser-to-Go journey and offline evidence", "Measure the bundled console at 1000 tickets and 20000 events", "Preserve verified synthetic screenshots and self-contained tour"}}},
 	},
 	"macos": {
 		".github/workflows/minka-native-check.yml",
-		[]string{"ci/package-operator.sh", "ci/check-console.go"},
+		[]string{"ci/package-operator.sh", "ci/check-console.go", "frontend/scripts/pilot.mjs", "internal/portable/history/pilot-42.json"},
 		[]requiredJob{{"mac-control", []string{"Install locked local UI packages without lifecycle scripts", "Verify native SQLite, HTTPS control plane and strict worker boundary"}}},
 	},
 }
@@ -122,7 +126,7 @@ func (c Client) SuiteCheck(ctx context.Context, suite, branch, sha string, id in
 	var empty SuiteReceipt
 	spec, ok := suites[suite]
 	if !ok || c.Binding.Provider != "github" || c.Binding.AllowComments || !c.PublicRead || c.Credentials != nil ||
-		c.Binding.Scope != IntegrationRepo || branch != IntegrationBranch || !domain.SHA(sha) || id < 1 {
+		c.Binding.Scope != IntegrationRepo || (branch != IntegrationBranch && branch != ReviewBranch) || !domain.SHA(sha) || id < 1 {
 		return empty, Denied
 	}
 	path := fmt.Sprintf("/actions/runs/%d", id)

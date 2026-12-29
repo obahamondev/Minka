@@ -11,7 +11,7 @@ if (( $# != 0 )); then
   fi
   case "$2" in
     codex/core-fixture) test "$#" -eq 2 ;;
-    codex/product-integration) ;;
+    codex/product-integration|codex/readiness-review) ;;
     *) echo 'Unrecognized CI branch' >&2; exit 2 ;;
   esac
   for id in "$1" "${3-1}" "${4-1}"; do [[ "$id" =~ ^[1-9][0-9]{0,17}$ ]]; done
@@ -69,6 +69,12 @@ CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -ldflags='-s -w' 
     grep -F -- "$option" >/dev/null <<<"$capabilities"
   done
 )
+# Export the exact same standalone public viewer and report as the CLI.
+"$out/bin/minka" evidence > "$out/evidence/pilot-42.json"
+cmp internal/portable/history/pilot-42.json "$out/evidence/pilot-42.json"
+"$out/bin/minka" evidence -out "$out/evidence/PILOT-42.html" > "$out/evidence/viewer.json"
+cmp frontend/bundle/pilot-42.html "$out/evidence/PILOT-42.html"
+grep -q -F "data-revision=\"$head\"" "$out/evidence/PILOT-42.html"
 "$out/bin/minka" version > "$out/evidence/version.json"
 node -e '
  const [path, head, host] = process.argv.slice(1)
@@ -87,7 +93,7 @@ if (( $# >= 2 )); then
           String(r.Run) !== id || r.Jobs.length !== (suite === "integration" ? 2 : 1)) process.exit(1)
     ' "$receipt" "$head" "$suite" "$id"
   }
-  if [[ "$2" == codex/product-integration ]]; then
+  if [[ "$2" == codex/product-integration || "$2" == codex/readiness-review ]]; then
     verify_suite_receipt integration "$1" "$2"
     if (( $# >= 3 )); then verify_suite_receipt browser "$3" "$2"; fi
     if (( $# == 4 )); then verify_suite_receipt macos "$4" "$2"; fi

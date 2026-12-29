@@ -16,8 +16,12 @@ func TestSuiteReceipt(t *testing.T) {
 	sha := strings.Repeat("1", 40)
 	for suite, spec := range suites {
 		t.Run(suite, func(t *testing.T) {
-			for _, scenario := range []string{"pass", "wrong branch", "missing visibility", "wrong attempt", "step skipped", "changed input", "rerun", "duplicate job", "reordered step", "rate limit"} {
+			for _, scenario := range []string{"pass", "review pass", "wrong branch", "missing visibility", "wrong attempt", "step skipped", "changed input", "rerun", "duplicate job", "reordered step", "rate limit"} {
 				t.Run(scenario, func(t *testing.T) {
+					requested := IntegrationBranch
+					if scenario == "review pass" {
+						requested = ReviewBranch
+					}
 					c := github()
 					c.PublicRead = true
 					c.Credentials = nil
@@ -47,7 +51,7 @@ func TestSuiteReceipt(t *testing.T) {
 							if scenario == "rerun" && reads == 2 {
 								attempt++
 							}
-							branch := IntegrationBranch
+							branch := requested
 							if scenario == "wrong branch" {
 								branch = "main"
 							}
@@ -97,8 +101,8 @@ func TestSuiteReceipt(t *testing.T) {
 							return answer(object{"path": name, "type": "file", "encoding": "base64", "content": base64.StdEncoding.EncodeToString(data)})
 						}
 					})
-					r, e := c.SuiteCheck(t.Context(), suite, IntegrationBranch, sha, 42)
-					if scenario == "pass" {
+					r, e := c.SuiteCheck(t.Context(), suite, requested, sha, 42)
+					if scenario == "pass" || scenario == "review pass" {
 						if e != nil || !domain.Digest(r.Proof) || len(r.Jobs) != len(spec.jobs) || len(r.Inputs) != len(spec.inputs)+1 || reads != 2 || r.Attempt != 1 {
 							t.Fatal("missing evidence", e)
 						}

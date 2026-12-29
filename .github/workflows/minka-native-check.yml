@@ -1,9 +1,13 @@
 name: Minka native macOS console
 on:
   push:
-    branches: [codex/product-integration]
+    branches: [codex/product-integration, codex/readiness-review]
     paths:
       - 'cmd/minka/**'
+      - 'frontend/pilot/**'
+      - 'frontend/scripts/pilot.mjs'
+      - 'internal/portable/history*'
+      - 'internal/portable/history/**'
       - 'cmd/minka-portable/**'
       - 'cmd/minka-catalog/**'
       - 'internal/portable/native_darwin.go'
