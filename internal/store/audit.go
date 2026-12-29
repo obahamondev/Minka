@@ -11,8 +11,8 @@ import (
 // Audit reports durable state only. It cannot dispatch an operation or
 // infer provider success. It rechecks the version after reading the blobs.
 type Audit struct {
-	Run, State                                                                             string
-	Version, Events, Attempts, Manifests, PendingEffects, UncertainNotices, UnsettledCosts int64
+	Run, State                                                                                           string
+	Version, Events, Attempts, Manifests, PendingEffects, UncertainNotices, SettledCosts, UnsettledCosts int64
 }
 
 func (s *DB) Audit(ctx context.Context, id string, objects artifacts.Store) (Audit, error) {
@@ -52,25 +52,8 @@ func (s *DB) Audit(ctx context.Context, id string, objects artifacts.Store) (Aud
 	if a.Events != r.Version || final != r.State {
 		return a, s.auditConflict(ctx, r)
 	}
-	type attempt struct {
-		node, input, output, status string
-		epoch                       int64
-	}
-	var history []attempt
-	rows, e = s.db.QueryContext(ctx, s.bind("SELECT node,epoch,input_hash,manifest,state FROM attempts WHERE run_id=? ORDER BY epoch"), id)
+	history, e := s.Attempts(ctx, id)
 	if e != nil {
-		return a, e
-	}
-	for rows.Next() {
-		var b attempt
-		if e = rows.Scan(&b.node, &b.epoch, &b.input, &b.output, &b.status); e != nil {
-			rows.Close()
-			return a, e
-		}
-		history = append(history, b)
-	}
-	rows.Close()
-	if e = rows.Err(); e != nil {
 		return a, e
 	}
 	if int64(len(history)) != r.Epoch {
@@ -79,27 +62,19 @@ func (s *DB) Audit(ctx context.Context, id string, objects artifacts.Store) (Aud
 	active := 0
 	for _, b := range history {
 		a.Attempts++
-		if b.epoch != a.Attempts || !domain.Digest(b.input) || !domain.ID(b.node) {
-			return a, domain.ErrCorrupt
-		}
-		if b.status == "running" {
+		if b.State == "running" {
 			active++
-			if r.Active != b.node || r.Epoch != b.epoch {
+			if r.Active != b.Node || r.Epoch != b.Epoch {
 				return a, s.auditConflict(ctx, r)
 			}
 		}
-		if b.output == "" {
+		if b.Manifest == "" {
+			if b.State == "succeeded" {
+				return a, domain.ErrCorrupt
+			}
 			continue
 		}
-		schema := b.node + ".v1"
-		for _, n := range r.Workflow.Nodes {
-			if n.ID == b.node && n.Emits != "" {
-				schema = n.Emits
-				break
-			}
-		}
-		expect := artifacts.Manifest{Run: id, Node: b.node, Epoch: b.epoch, Input: b.input, Schema: schema}
-		if _, e = artifacts.Read(ctx, objects, b.output, expect); e != nil {
+		if _, e = artifacts.Read(ctx, objects, b.Manifest, b.expect(r)); e != nil {
 			return a, domain.ErrCorrupt
 		}
 		a.Manifests++
@@ -136,13 +111,13 @@ func (s *DB) Audit(ctx context.Context, id string, objects artifacts.Store) (Aud
 			return a, domain.ErrCorrupt
 		}
 		b := history[rec.Epoch-1]
-		if b.node != node || b.input != rec.Input || b.output != rec.Output || b.status != "succeeded" {
+		if b.Node != node || b.Input != rec.Input || b.Manifest != rec.Output || b.State != "succeeded" {
 			return a, domain.ErrCorrupt
 		}
 	}
 	var reserved, spent int64
-	e = s.db.QueryRowContext(ctx, s.bind(`SELECT COUNT(CASE WHEN settled IS NULL THEN 1 END),
- COALESCE(SUM(CASE WHEN settled IS NULL THEN reserved ELSE 0 END),0),COALESCE(SUM(settled),0) FROM cost_holds WHERE run_id=?`), id).Scan(&a.UnsettledCosts, &reserved, &spent)
+	e = s.db.QueryRowContext(ctx, s.bind(`SELECT COUNT(settled), COUNT(CASE WHEN settled IS NULL THEN 1 END),
+ COALESCE(SUM(CASE WHEN settled IS NULL THEN reserved ELSE 0 END),0),COALESCE(SUM(settled),0) FROM cost_holds WHERE run_id=?`), id).Scan(&a.SettledCosts, &a.UnsettledCosts, &reserved, &spent)
 	if e != nil {
 		return a, e
 	}

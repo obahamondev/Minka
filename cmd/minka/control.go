@@ -16,11 +16,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 const help = `minka version
 minka list|tick|recover [-state DIR]
-minka audit -id RUN [-state DIR]
+minka audit|report -id RUN [-state DIR]
 minka backup -out NEW_DIR [-state DIR]
 minka verify-backup -from DIR [-digest SHA256]
 minka restore -from DIR -out NEW_DIR -digest SHA256
@@ -39,7 +40,7 @@ minka run [-ticket FILE] [-state DIR] [-scenario green] [-auto] [-until NODE]
 minka status|events|trace|resume|cancel|inspect -id RUN [-state DIR]
 minka approve|reject -id RUN -subject WAIT_DIGEST [-state DIR]
 minka wake -id RUN -subject WAIT_DIGEST -source fixture-ci [-state DIR]
-minka show -id RUN -node NODE -file FILE [-state DIR]
+minka show -id RUN -node NODE -file FILE [-epoch NUMBER] [-state DIR]
 For migrated state, pass -postgres PRIVATE_FILE with -state DIR.
 -auto grants only fixture gates. The default state directory is .minka.`
 
@@ -49,7 +50,7 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 func control(ctx context.Context, args []string) error {
-	if !slices.Contains([]string{"run", "tick", "recover", "list", "backup", "verify-backup", "restore", "migrate-postgres", "audit", "resume", "status", "trace", "events", "cancel", "inspect", "show", "approve", "reject", "wake"}, args[0]) {
+	if !slices.Contains([]string{"run", "tick", "recover", "list", "backup", "verify-backup", "restore", "migrate-postgres", "audit", "report", "resume", "status", "trace", "events", "cancel", "inspect", "show", "approve", "reject", "wake"}, args[0]) {
 		return fmt.Errorf("unknown command, see minka help")
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -66,12 +67,13 @@ func control(ctx context.Context, args []string) error {
 	until := f.String("until", "", "stop after a node")
 	subject := f.String("subject", "", "exact wait subject")
 	source := f.String("source", "", "wake event source")
+	epoch := f.Int64("epoch", 0, "read a historical attempt by epoch")
 	node := f.String("node", "", "completed stage name")
 	file := f.String("file", "", "text artifact name")
 	if e := f.Parse(args[1:]); e != nil {
 		return e
 	}
-	if f.NArg() != 0 {
+	if f.NArg() != 0 || *epoch < 0 || *epoch != 0 && args[0] != "show" {
 		return domain.ErrInvalid
 	}
 	if args[0] == "migrate-postgres" {
@@ -149,6 +151,28 @@ func control(ctx context.Context, args []string) error {
 			return e
 		}
 		return printJSON(b)
+	case "report":
+		r, e := db.Load(ctx, *id)
+		if e != nil {
+			return e
+		}
+		events, e := db.Events(ctx, *id)
+		if e != nil {
+			return e
+		}
+		attempts, e := db.Attempts(ctx, *id)
+		if e != nil {
+			return e
+		}
+		audit, e := db.Audit(ctx, *id, objects)
+		if e != nil {
+			return e
+		}
+		report, e := telemetry.Report(r, events, attempts, audit, time.Now())
+		if e != nil {
+			return e
+		}
+		return printJSON(report)
 	case "audit":
 		report, e := db.Audit(ctx, *id, objects)
 		if e != nil {
@@ -216,11 +240,18 @@ func control(ctx context.Context, args []string) error {
 		if e != nil {
 			return e
 		}
-		blobs, e := c.Read(ctx, r)
+		if *epoch == 0 {
+			rec := r.Records[*node]
+			if rec.State != "succeeded" {
+				return fmt.Errorf("select a historical result with -epoch from minka report: %w", domain.ErrInvalid)
+			}
+			*epoch = rec.Epoch
+		}
+		bundle, e := db.ReadAttempt(ctx, r, *node, *epoch, objects)
 		if e != nil {
 			return e
 		}
-		raw, ok := blobs[*node][*file]
+		raw, ok := bundle[*file]
 		if !ok || *file == "service" || *file == "release.bin" {
 			return domain.ErrInvalid
 		}
