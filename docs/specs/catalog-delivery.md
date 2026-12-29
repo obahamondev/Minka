@@ -2,6 +2,8 @@
 
 This is a contract to review, with no completed delivery implied. Admission requires the real PILOT-42 record, distinct measured SPEC and Development turns, exact design approval and both independent checks. The catalog receives a separate request, scope, two sessions, manifest, review and budget. The old catalog example supplies no implementation or evidence.
 
+The [review renewal proposal](../catalog-renewal-review.md) is pending. Revision 04 uses a single admission and time-limited human approval. Expiration stops the run. A review of the proposal cannot authorize an execution or delivery.
+
 The delivery root holds a Go module, static frontend, same-origin Go handler and separately reviewed SQL migration. The release mapping pins every relative path and content digest, the source commit, the design manifest and the immutable test contract. Source and migration review precede publication or application. No credentials, third-party scripts, telemetry, service-role client, automatic migration, anonymous writes or other projects are allowed.
 
 | Endpoint | Required behavior |

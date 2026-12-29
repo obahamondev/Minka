@@ -2,6 +2,8 @@
 
 CAT-18 is the separate [private catalog workload](specs/catalog-delivery.md). The original [PILOT-42 run](pilot-execution.md) must have two distinct measured turns, an approved design, a reviewed child commit and successful independent build and QA. Only the original operator can admit the catalog. A UI import, screenshot or copied JSON cannot authorize a new model call.
 
+**Expired reviews stop here.** The observed CAT-18 SPEC window closed on 29 December 2026 at 13:56:47 UTC without a decision. Keep the original checkout, both private roots, binding and all artifacts. Only read status. See the [review policy proposal](catalog-renewal-review.md) for the unresolved decision. Nothing in that proposal grants authority to continue this run.
+
 ## Check the contract
 
 Use the approved clean checkout for the **catalog**, leaving the original pilot checkout and private state in place. Use a private directory outside any repository. A native macOS build runs the signed CLI in the same read-only structured Answer mode as the pilot. Linux can inspect the contract but cannot supply the native transport.
