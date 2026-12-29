@@ -107,6 +107,7 @@ func serveConsole(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("serve", flag.ContinueOnError)
 	state := f.String("state", defaultConsole, "private control-plane directory")
 	mode := f.String("mode", "local", "local or hosted")
+	openBrowser := f.Bool("open-browser", false, "open the local embedded console using the system browser")
 	listen := f.String("listen", "127.0.0.1:8443", "explicit IP and port, use 127.0.0.1:0 for a free port")
 	origin := f.String("origin", "", "exact hosted HTTPS origin, no trailing slash")
 	cert := f.String("tls-cert", "", "operator TLS chain")
@@ -128,6 +129,9 @@ func serveConsole(ctx context.Context, args []string) error {
 		}
 		dns = host
 	case "hosted":
+		if *openBrowser {
+			return domain.ErrDenied
+		}
 		u, e := url.Parse(*origin)
 		if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || *origin != "https://"+u.Host || *cert == "" || port == "0" {
 			return domain.ErrDenied
@@ -194,7 +198,14 @@ func serveConsole(ctx context.Context, args []string) error {
 			_ = server.Close()
 		}
 	}()
-	fmt.Fprintf(os.Stdout, "Minka API %s · intake only · worker unavailable · ui=%t\n", *origin, service.HasUI())
+	fmt.Fprintf(os.Stdout, "Minka console %s · worker unavailable · ui=%t\n", *origin, service.HasUI())
+	if *openBrowser {
+		if service.HasUI() {
+			go openLocalBrowser(ln.Addr())
+		} else {
+			fmt.Fprintln(os.Stderr, "No embedded UI. Install a console build to open the browser.")
+		}
+	}
 	e = server.ServeTLS(ln, "", "")
 	if errors.Is(e, http.ErrServerClosed) {
 		<-stopped
