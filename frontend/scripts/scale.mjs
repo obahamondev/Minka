@@ -114,21 +114,31 @@ try {
         ),
     )
   await ready(tickets)
-  current = 'initial pagination'
+  current = 'first 32 tickets'
   await expect(page.locator('main .ticket-row')).toHaveCount(32)
   const first = await page.locator('main .ticket-row strong').first().textContent()
   const pager = page.locator('.ticket-pages')
+  current = 'keyboard next page'
   await pager.getByRole('button', { name: 'Next ticket page' }).press('Enter')
   await expect(pager).toContainText('33–64')
   await expect(page.locator('main .ticket-row strong').first()).not.toHaveText(first)
+  current = 'filter page'
   const search = page.getByLabel('Search tickets', { exact: true })
   await search.fill(first)
   await expect(page.locator('main .ticket-row')).toHaveCount(1)
+  current = 'filter reset'
   await search.fill('')
   await expect(pager).toContainText('1–32')
+  current = 'board page'
   await page.getByRole('button', { name: 'Board', exact: true }).click()
   await expect(page.locator('.kanban-ticket')).toHaveCount(32)
-  await pager.getByRole('combobox', { name: 'Ticket page' }).selectOption('31')
+  current = 'last board page'
+  // The option labelled 31 has value 30. A string may match either its
+  // label or its value. Select the last zero-based value explicitly.
+  const boardPage = pager.getByRole('combobox', { name: 'Ticket page', exact: true })
+  await boardPage.selectOption({ value: '31' })
+  await expect(boardPage).toHaveValue('31')
+  await expect(pager.getByRole('status')).toHaveText('993–1000 of 1000')
   await expect(page.locator('.kanban-ticket')).toHaveCount(8)
   for (index = 0; index < samples; index++) {
     current = 'overview'
@@ -212,6 +222,7 @@ try {
         tickets,
         events,
         added: samples,
+        pagination: { page_size: 32, last_page: 32, last_count: 8, keyboard: true, filter_reset: true },
         model_turns: 0,
         external,
         errors,
@@ -230,6 +241,17 @@ try {
   if (!pass) process.exitCode = 1
 } catch (e) {
   // Never include Playwright's DOM snapshots or temporary login data in CI.
+  const p = browser?.contexts()?.[0]?.pages()?.[0]
+  if (p && !p.isClosed()) {
+    const counts = await p
+      .evaluate(() => ({
+        overviewRows: document.querySelectorAll('main .ticket-row').length,
+        boardRows: document.querySelectorAll('.kanban-ticket').length,
+        selected: document.querySelector('.ticket-pages select')?.selectedIndex,
+      }))
+      .catch(() => null)
+    if (counts) console.log('Rendered counts', JSON.stringify(counts))
+  }
   console.error(
     'Scale check failed at',
     current,
