@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { labelFor } from '../labels'
-import { ref, nextTick, watch, onBeforeUnmount } from 'vue'
-import { ArrowRightLeft, X } from 'lucide-vue-next'
+import { ref, nextTick, watch, onBeforeUnmount, onMounted, computed } from 'vue'
+import { ArrowRightLeft, X, Columns3, List, ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import { ApiError, enc, type Client } from '../api'
 import type { Obj, TicketRow } from '../types'
 import Badge from './ui/badge/Badge.vue'
@@ -28,6 +28,46 @@ const target = ref(''),
   moving = ref(''),
   over = ref(''),
   loading = ref(false)
+const board = ref<HTMLElement | null>(null)
+const compact = ref(false)
+const left = ref(false),
+  right = ref(false)
+const overflow = computed(() => !compact.value && (left.value || right.value))
+let resize: ResizeObserver | undefined
+function measure() {
+  const box = board.value
+  left.value = !!box && box.scrollLeft > 1
+  right.value = !!box && box.scrollLeft + box.clientWidth < box.scrollWidth - 1
+}
+onMounted(() => {
+  compact.value = window.matchMedia('(max-width:530px)').matches
+  resize = new ResizeObserver(measure)
+  if (board.value) resize.observe(board.value)
+  measure()
+})
+watch(compact, async () => {
+  await nextTick()
+  board.value?.scrollTo({ left: 0, behavior: 'instant' })
+  measure()
+})
+function pan(dir: number) {
+  const box = board.value
+  const lane = box?.querySelector<HTMLElement>('.kanban-col')
+  if (!box || !lane) return
+  const delta = lane.getBoundingClientRect().width + (parseFloat(getComputedStyle(box).columnGap) || 0)
+  box.scrollBy({
+    left: dir * delta,
+    behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'instant' : 'smooth',
+  })
+}
+function moveKeys(e: KeyboardEvent) {
+  const box = board.value
+  if (!box || e.target !== box || compact.value || e.altKey || e.metaKey || e.ctrlKey) return
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') pan(e.key === 'ArrowLeft' ? -1 : 1)
+  else if (e.key === 'Home' || e.key === 'End') box.scrollLeft = e.key === 'Home' ? 0 : box.scrollWidth
+  else return
+  e.preventDefault()
+}
 let seq = 0
 const allowed = (r: TicketRow) =>
   !!r.can_preview_transition && !r.read_only && props.actor === r.creator && props.fresh
@@ -111,6 +151,7 @@ watch(
   },
 )
 onBeforeUnmount(() => {
+  resize?.disconnect()
   seq++
 })
 function recorded() {
@@ -119,10 +160,48 @@ function recorded() {
 }
 </script>
 <template>
-  <div class="kanban">
+  <div class="lane-actions">
+    <div class="switch" role="group" :aria-label="tr('Board layout', 'Vista del tablero')">
+      <button type="button" :aria-pressed="!compact" @click="compact = false">
+        <Columns3 :size="15" aria-hidden="true" />{{ tr('Columns', 'Columnas') }}
+      </button>
+      <button type="button" :aria-pressed="compact" @click="compact = true">
+        <List :size="15" aria-hidden="true" />{{ tr('Stage list', 'Lista por etapas') }}
+      </button>
+    </div>
+    <div v-if="overflow" class="switch">
+      <button
+        type="button"
+        :disabled="!left"
+        :aria-label="tr('Show previous stages', 'Mostrar etapas anteriores')"
+        @click="pan(-1)"
+      >
+        <ChevronLeft :size="16" />
+      </button>
+      <button
+        type="button"
+        :disabled="!right"
+        :aria-label="tr('Show next stages', 'Mostrar etapas siguientes')"
+        @click="pan(1)"
+      >
+        <ChevronRight :size="16" />
+      </button>
+    </div>
+  </div>
+  <div
+    ref="board"
+    class="kanban"
+    :class="{ 'stage-list': compact }"
+    role="region"
+    :aria-label="tr('Ticket stages', 'Etapas del ticket')"
+    :tabindex="overflow ? 0 : undefined"
+    @scroll.passive="measure"
+    @keydown="moveKeys"
+  >
     <section
       v-for="(s, i) in stages"
       :key="s"
+      :aria-label="labels[i]"
       :class="['kanban-col', `phase-${i}`, { dropping: over === s }]"
       @dragover="drag($event, s)"
       @drop.prevent="drop(s)"
@@ -203,6 +282,130 @@ function recorded() {
   </dialog>
 </template>
 <style scoped>
+.lane-actions,
+.switch,
+.switch button {
+  display: flex;
+  align-items: center;
+}
+.lane-actions {
+  justify-content: space-between;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  margin: 0.8rem 0;
+}
+.switch {
+  gap: 0.12rem;
+  padding: 3px;
+  border-radius: 0.7rem;
+  background: var(--input);
+  border: 1px solid var(--border);
+}
+.switch button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.77rem;
+  line-height: 1.3;
+  min-height: 2rem;
+  min-width: 2.1rem;
+  justify-content: center;
+  padding: 0.4rem 0.66rem;
+  border-radius: 0.5rem;
+  gap: 0.38rem;
+}
+.switch button:is(:hover, :focus-visible):not(:disabled) {
+  color: var(--text);
+}
+.switch button[aria-pressed='true'] {
+  background: var(--active);
+  color: var(--brand);
+  font-weight: 700;
+}
+.switch button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.kanban {
+  overscroll-behavior-x: contain;
+}
+.kanban:focus-visible {
+  outline-offset: 3px;
+}
+.kanban-col .col-heading strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kanban-ticket .badge {
+  justify-self: start;
+}
+.stage-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow: visible;
+  padding-bottom: 0;
+  container-type: inline-size;
+}
+.stage-list .kanban-col {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 0.6rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--phase);
+  padding: 0.65rem 0.8rem;
+}
+.stage-list .col-heading {
+  margin: 0;
+  min-width: 0;
+}
+.stage-list article {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.stage-list .kanban-ticket {
+  margin: 0;
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+.stage-list .ask-stage {
+  width: auto;
+  padding: 0.45rem 0.72rem;
+}
+.stage-list .column-empty {
+  padding: 0.45rem;
+  border-style: none;
+  text-align: left;
+}
+@container (min-width:540px) {
+  .stage-list .kanban-col {
+    grid-template-columns: minmax(130px, 22%) minmax(0, 1fr);
+    column-gap: 1rem;
+  }
+  .stage-list article {
+    grid-column: 2;
+  }
+  .stage-list .kanban-ticket {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .stage-list .kanban-ticket .badge {
+    grid-row: 1 / 3;
+    grid-column: 2;
+  }
+}
+@media (max-width: 530px) {
+  .switch button {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+  }
+}
+
 .kanban-col {
   border-top: 3px solid var(--phase);
 }
