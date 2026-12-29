@@ -19,6 +19,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -226,11 +227,43 @@ func main() {
 	check(checked["manifest"] == links["manifest"] && checked["verified_files"] == float64(len(files)) && checked["status"] == "planned" && checked["execution_authorized"] == false, "invalid design archive")
 	replay := request(scope+"/events?once=1&cursor="+cursor, nil, "", 200)
 	check(bytes.Contains(replay, []byte("manual_design_imported")) && !bytes.Contains(replay, []byte("revision_recorded")), "unexpected SSE replay")
+	// Give two isolated test clients the same synthetic session. Only one
+	// receives Set-Cookie. The other must lose server-side access even if
+	// it never receives the rotation or deletion response.
+	endpoint, e := url.Parse(base + api + "/session")
+	must(e)
+	forkSession := func() http.CookieJar {
+		old := client.Jar
+		peer, e := cookiejar.New(nil)
+		must(e)
+		cookies := old.Cookies(endpoint)
+		for _, c := range cookies {
+			c.Path = "/"
+			c.Secure = true
+		}
+		peer.SetCookies(endpoint, cookies)
+		client.Jar = peer
+		request(api+"/session", nil, "", 200)
+		client.Jar = old
+		return peer
+	}
+	checkRevoked := func(peer http.CookieJar) {
+		active := client.Jar
+		client.Jar = peer
+		request(archiveURL, nil, "", 401)
+		request(api+"/session", nil, "", 401)
+		client.Jar = active
+	}
+	retired := forkSession()
 	csrf = post(api+"/auth/renew", obj{})["csrf"].(string)
+	checkRevoked(retired)
+	renewed := forkSession()
+	check(bytes.Equal(zipData, request(archiveURL, nil, "", 200)), "archive changed on renewal")
 	post(api+"/auth/logout", obj{})
+	checkRevoked(renewed)
 	request(reviewURL, nil, "", 401)
 	request(archiveURL, nil, "", 401)
 	must(srv.Process.Signal(os.Interrupt))
 	must(srv.Wait())
-	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "archive_digest": digest(zipData), "archive_verified": true, "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
+	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "archive_digest": digest(zipData), "archive_verified": true, "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "retired_session": 401, "revoked_session": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
 }

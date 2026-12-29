@@ -103,6 +103,10 @@ Build on the target Linux or macOS host with a C toolchain for SQLite. On macOS 
 
 The strict `minka doctor` and `minka codex` worker path requires Linux. On native macOS those subcommands stop before reading profiles or entering a worker. The [portable pilot](pilot-execution.md) uses a separate binary, an approved scope and a distinct evidence format. Building either executable never grants permission to start a model turn.
 
+## Navigation and contrast checks
+
+Use **Tab** to reach **Skip to content** and **Enter** to move focus to the current view heading. At narrow widths the sidebar keeps its accessible names and pending review count. The Chrome check exercises both languages, both themes and 390, 720, 1024 and 1440 CSS pixel layouts. The 720 px layout checks reflow at half the desktop width. It cannot establish actual browser zoom behavior or screen reader compatibility. A separate test computes contrast for foreground colors and input boundaries against the main surfaces.
+
 ## Private native install on macOS
 
 Use a clean Git checkout at a reviewed commit. Install the Xcode Command Line Tools, a native Go toolchain (CI uses Go 1.26.12) and Node 24. The first three commands download locked dependencies. The packaging step uses those caches offline. Run from the repository root in Bash.
@@ -120,6 +124,6 @@ shasum -a 256 -c SHA256SUMS
 cat evidence/console.json
 ```
 
-The command builds a private folder named after the architecture and the first 12 commit characters. It refuses to replace an existing directory. The app runs from the folder without a Node or Go runtime. Check `evidence/version.json` for the exact commit. The self-test uses a disposable account and an ephemeral HTTPS port. A successful receipt requires a real login, one synthetic local ticket, ten file checks, SSE recovery and an authorization denial after logout. No browser settings, trust stores, CLI profiles or other applications change. The native workflow tests the same steps on a standard macOS runner. It does not publish an unsigned executable, run a worker or open a model session.
+The command builds a private folder named after the architecture and the first 12 commit characters. It refuses to replace an existing directory. The app runs from the folder without a Node or Go runtime. Check `evidence/version.json` for the exact commit. The self-test uses a disposable account and an ephemeral HTTPS port. A successful receipt requires a real login, one synthetic local ticket, ten file checks, SSE recovery and HTTP 401 responses for a second client retaining the previous session after rotation and after logout. A renewed client must still be able to download the exact original archive. No browser settings, trust stores, CLI profiles or other applications change. The native workflow tests the same steps on a standard macOS runner. It does not publish an unsigned executable, run a worker or open a model session.
 
 Read `LEEME.md` in the verified folder for persistent account setup. Use `./bin/minka serve` with an operator-trusted certificate and matching key for the browser. For command-line inspection, the local test certificate can be pinned as described in [the console runbook](console.md). Keep normal TLS verification and Gatekeeper enabled. The optional `-open-browser` flag opens only the local origin.
