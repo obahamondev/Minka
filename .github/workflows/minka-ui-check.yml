@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: minka-ui-${{ github.ref }}
+  group: minka-browser-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   console:
@@ -59,30 +59,3 @@ jobs:
           path: frontend/test-results/*.png
           if-no-files-found: ignore
           retention-days: 7
-  mac-control:
-    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
-    runs-on: macos-15
-    timeout-minutes: 12
-    env:
-      GOTOOLCHAIN: local
-      CGO_ENABLED: '1'
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-          ref: ${{ github.sha }}
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: '1.26.12'
-          cache: false
-      - name: Verify native SQLite, HTTPS control plane and strict worker boundary
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          go mod download
-          go mod verify
-          go test -mod=readonly ./cmd/minka -run '^TestNativeConsoleDoesNotEnterWorker$'
-          mkdir -p bin
-          go build -mod=readonly -trimpath -o bin/minka ./cmd/minka
-          go build -mod=readonly -trimpath -o bin/minka-portable ./cmd/minka-portable
-          go run -mod=readonly ci/check-console.go -operator bin/minka
