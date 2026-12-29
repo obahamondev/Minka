@@ -12,6 +12,9 @@ import (
 	"github.com/obahamondev/Minka"
 )
 
+// HasUI reports whether the embedded console and CSP manifest loaded.
+func (c *Server) HasUI() bool { return c.ui != nil }
+
 type frontendBundle struct {
 	files fs.FS
 	html  []byte

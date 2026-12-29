@@ -194,7 +194,7 @@ func serveConsole(ctx context.Context, args []string) error {
 			_ = server.Close()
 		}
 	}()
-	fmt.Fprintf(os.Stdout, "Minka API %s · intake only · worker unavailable · UI pending\n", *origin)
+	fmt.Fprintf(os.Stdout, "Minka API %s · intake only · worker unavailable · ui=%t\n", *origin, service.HasUI())
 	e = server.ServeTLS(ln, "", "")
 	if errors.Is(e, http.ErrServerClosed) {
 		<-stopped
