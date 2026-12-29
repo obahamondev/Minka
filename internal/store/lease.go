@@ -86,6 +86,17 @@ func (s *DB) Claim(ctx context.Context, id string, duration time.Duration) (*Lea
 		if r.Terminal() || r.State == "blocked" || r.State == "reconcile" {
 			return nil
 		}
+		if r.State == "running" {
+			if r.LeaseUntil > t.now {
+				return domain.ErrBusy
+			}
+			if e = t.expire(r); e != nil {
+				return e
+			}
+			if r.State != "queued" {
+				return nil
+			}
+		}
 		var revoked int
 		if e = t.row("SELECT COUNT(*) FROM revocations WHERE policy_hash=?", r.Profile.Policy).Scan(&revoked); e != nil {
 			return e
@@ -115,9 +126,6 @@ func (s *DB) Claim(ctx context.Context, id string, duration time.Duration) (*Lea
 			}
 			return t.stop(r, "waiting", "dependencies")
 		}
-		if r.State == "running" && r.LeaseUntil > t.now {
-			return domain.ErrBusy
-		}
 		n, e := r.Next()
 		if e != nil {
 			return e
@@ -140,32 +148,12 @@ func (s *DB) Claim(ctx context.Context, id string, duration time.Duration) (*Lea
 			if expires > t.now {
 				return domain.ErrBusy
 			}
-			expired := r
-			if owner != id {
-				expired, e = t.load(owner)
-				if e != nil {
-					return e
-				}
+			expired, err := t.load(owner)
+			if err != nil {
+				return err
 			}
-			old := expired.Active
-			if e = t.release(expired, "expired"); e != nil {
+			if e = t.expire(expired); e != nil {
 				return e
-			}
-			expired.State = "queued"
-			expired.Reason = "expired"
-			var pending int
-			if e = t.row("SELECT COUNT(*) FROM operations WHERE run_id=? AND state IN ('started','unknown')", owner).Scan(&pending); e != nil {
-				return e
-			}
-			if pending > 0 {
-				expired.State = "reconcile"
-				expired.Reason = "unknown_effect"
-			}
-			if e = t.save(expired, old, "expired"); e != nil {
-				return e
-			}
-			if owner == id && pending > 0 {
-				return nil
 			}
 		}
 		l, e = t.allocate(r, n, seconds)

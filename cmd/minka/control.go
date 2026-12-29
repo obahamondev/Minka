@@ -16,7 +16,7 @@ import (
 	"strings"
 )
 
-const help = `minka list|tick [-state DIR]
+const help = `minka list|tick|recover [-state DIR]
 minka audit -id RUN [-state DIR]
 minka backup -out NEW_DIR [-state DIR]
 minka verify-backup -from DIR [-digest SHA256]
@@ -78,7 +78,7 @@ func control(ctx context.Context, args []string) error {
 		}
 		return printJSON(b)
 	}
-	if args[0] != "run" && args[0] != "tick" && args[0] != "list" && args[0] != "backup" && !domain.Digest(*id) {
+	if args[0] != "run" && args[0] != "recover" && args[0] != "tick" && args[0] != "list" && args[0] != "backup" && !domain.Digest(*id) {
 		return fmt.Errorf("supply -id with the full run digest")
 	}
 	if e := os.MkdirAll(*dir, 0700); e != nil {
@@ -101,6 +101,12 @@ func control(ctx context.Context, args []string) error {
 	fixture := &engine.Fixture{State: db, Objects: objects, WorkDir: *dir}
 	c := engine.Controller{State: db, Objects: objects, Worker: fixture, Observe: func(step, status string) { fmt.Fprintln(os.Stderr, step, status) }}
 	switch args[0] {
+	case "recover":
+		changes, e := db.Recover(ctx, 100)
+		if e != nil {
+			return e
+		}
+		return printJSON(changes)
 	case "tick":
 		r, e := c.Tick(ctx)
 		if e != nil || r == nil {

@@ -189,7 +189,7 @@ func (s *DB) Resolve(ctx context.Context, p Pending, receipt string) error {
 		if n, e := res.RowsAffected(); e != nil || n != 1 {
 			return domain.ErrStale
 		}
-		if !r.Terminal() {
+		if !r.Terminal() && r.Reason != "unknown_turn" {
 			r.State = "queued"
 			r.Reason = ""
 		}

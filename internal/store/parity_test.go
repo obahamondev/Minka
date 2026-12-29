@@ -58,6 +58,9 @@ func parity(t *testing.T, s *DB) {
 	if e != nil || !dup.Duplicate || a.ID != dup.ID {
 		t.Fatal(dup, e)
 	}
+	if expired, e := s.Recover(ctx, 5); e != nil || len(expired) != 0 {
+		t.Fatal(expired, e)
+	}
 	ids, e := s.Queue(ctx, time.Now().Unix(), 100)
 	if e != nil || len(ids) == 0 {
 		t.Fatal(ids, e)
