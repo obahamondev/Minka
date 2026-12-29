@@ -55,6 +55,7 @@ type Binding struct {
 	PublisherID                                                             int64 `json:",omitempty"`
 }
 type Client struct {
+	JiraBasic   bool // Only for private Atlassian site credentials (base64 email + API token).
 	PublicRead  bool
 	Binding     Binding
 	Credentials Credentials
@@ -109,19 +110,40 @@ func (c Client) now() time.Time {
 	return time.Now()
 }
 func (c Client) call(ctx context.Context, method, path string, payload, out any, write bool) error {
+	scope := "read"
+	if write {
+		scope = "comment"
+	}
+	return c.exchange(ctx, method, path, payload, out, scope)
+}
+
+func (c Client) exchange(ctx context.Context, method, path string, payload, out any, scope string) error {
 	base, e := c.base()
 	if e != nil {
 		return e
 	}
+	write := scope == "comment" || scope == "create"
+	if scope == "create" || scope == "publisher" {
+		if c.PublicRead || c.Binding.Provider != "github" || c.Binding.PublisherID <= 0 || c.Binding.AllowComments {
+			return Denied
+		}
+		if scope == "publisher" {
+			if method != "GET" || path != "/user" || payload != nil {
+				return Denied
+			}
+			base = "https://api.github.com"
+			scope = "create"
+		} else if method != "POST" || path != "/issues" {
+			return Denied
+		}
+	} else if scope != "read" && scope != "comment" {
+		return Denied
+	}
 	if c.PublicRead && (c.Binding.Provider != "github" || method != "GET" || write || payload != nil || c.Binding.AllowComments || c.Credentials != nil) {
 		return Denied
 	}
-	if write && !c.Binding.AllowComments || !c.PublicRead && c.Credentials == nil {
+	if scope == "comment" && !c.Binding.AllowComments || !c.PublicRead && c.Credentials == nil {
 		return Denied
-	}
-	scope := "read"
-	if write {
-		scope = "comment"
 	}
 	var token []byte
 	if !c.PublicRead {
@@ -144,6 +166,9 @@ func (c Client) call(ctx context.Context, method, path string, payload, out any,
 	}
 	if !c.PublicRead {
 		req.Header.Set("Authorization", "Bearer "+string(token))
+	}
+	if c.Binding.Provider == "jira" && c.JiraBasic {
+		req.Header.Set("Authorization", "Basic "+string(token))
 	}
 	if c.Binding.Provider == "linear" {
 		req.Header.Set("Authorization", string(token))
@@ -194,6 +219,9 @@ func (c Client) call(ctx context.Context, method, path string, payload, out any,
 			return domain.ErrUnknown
 		}
 		return Transient
+	}
+	if scope == "create" && write && resp.StatusCode >= 200 && resp.StatusCode < 300 && resp.StatusCode != http.StatusCreated {
+		return domain.ErrUnknown
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return Malformed

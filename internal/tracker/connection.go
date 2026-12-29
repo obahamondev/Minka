@@ -1,0 +1,223 @@
+package tracker
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/obahamondev/Minka/internal/domain"
+)
+
+// Connection is evidence of a read at a point in time. It never grants a write.
+type Connection struct {
+	Provider     string   `json:"provider"`
+	Resource     string   `json:"resource_id"`
+	Scope        string   `json:"scope"`
+	Branch       string   `json:"branch,omitempty"`
+	Head         string   `json:"head,omitempty"`
+	Capabilities []string `json:"verified_reads"`
+}
+
+func (c Client) Probe(ctx context.Context, branch string) (Connection, error) {
+	b, err := c.Source()
+	if err != nil || c.PublicRead || c.Credentials == nil {
+		return Connection{}, Denied
+	}
+	out := Connection{Provider: b.Provider, Scope: b.Scope}
+	switch b.Provider {
+	case "github":
+		if !domain.ID(branch) || branch == "HEAD" {
+			return Connection{}, Denied
+		}
+		for _, part := range strings.Split(branch, "/") {
+			if !atom.MatchString(part) || strings.HasSuffix(part, ".") || strings.HasSuffix(part, ".lock") {
+				return Connection{}, Denied
+			}
+		}
+		var repo struct {
+			ID                 int64
+			Name               string `json:"full_name"`
+			Issues             bool   `json:"has_issues"`
+			Archived, Disabled bool
+		}
+		if err := c.call(ctx, "GET", "", nil, &repo, false); err != nil {
+			return Connection{}, err
+		}
+		if repo.ID < 1 || repo.Name != b.Scope || !repo.Issues || repo.Archived || repo.Disabled {
+			return Connection{}, Denied
+		}
+		var issues []json.RawMessage
+		if err := c.call(ctx, "GET", "/issues?state=all&per_page=1", nil, &issues, false); err != nil {
+			return Connection{}, err
+		}
+		if issues == nil || len(issues) > 1 {
+			return Connection{}, Malformed
+		}
+		var ref struct {
+			Ref    string
+			Object struct{ Type, SHA string }
+		}
+		if err := c.call(ctx, "GET", "/git/ref/heads/"+branch, nil, &ref, false); err != nil {
+			return Connection{}, err
+		}
+		if ref.Ref != "refs/heads/"+branch || ref.Object.Type != "commit" || !domain.SHA(ref.Object.SHA) {
+			return Connection{}, Denied
+		}
+		out.Resource = strconv.FormatInt(repo.ID, 10)
+		out.Branch, out.Head = branch, ref.Object.SHA
+		out.Capabilities = []string{"metadata", "issues", "contents"}
+	case "jira":
+		var p struct {
+			ID, Key  string
+			Archived bool
+		}
+		if err := c.call(ctx, "GET", "/project/"+b.Scope, nil, &p, false); err != nil {
+			return Connection{}, err
+		}
+		if p.Key != b.Scope || p.Archived || !number.MatchString(p.ID) {
+			return Connection{}, Denied
+		}
+		var permissions struct {
+			Permissions map[string]struct {
+				Allowed bool `json:"havePermission"`
+			}
+		}
+		if err := c.call(ctx, "GET", "/mypermissions?projectId="+p.ID+"&permissions=BROWSE_PROJECTS", nil, &permissions, false); err != nil {
+			return Connection{}, err
+		}
+		if !permissions.Permissions["BROWSE_PROJECTS"].Allowed {
+			return Connection{}, Denied
+		}
+		out.Resource = p.ID
+		out.Capabilities = []string{"browse_projects"}
+	case "linear":
+		var result struct {
+			Data struct {
+				Team struct {
+					ID     string
+					Issues struct{ Nodes []json.RawMessage }
+				}
+			}
+			Errors []json.RawMessage
+		}
+		body := object{"query": "query ValidateTeam($id: String!) { team(id: $id) { id issues(first: 1) { nodes { id } } } }", "variables": object{"id": b.Scope}}
+		if err := c.call(ctx, "POST", "", body, &result, false); err != nil {
+			return Connection{}, err
+		}
+		if len(result.Errors) != 0 || result.Data.Team.ID != b.Scope || result.Data.Team.Issues.Nodes == nil {
+			return Connection{}, Denied
+		}
+		out.Resource = b.Scope
+		out.Capabilities = []string{"team", "issues"}
+	default:
+		return Connection{}, Unsupported
+	}
+	return out, nil
+}
+
+// IssueDraft contains the exact public content shown at preview. The marker
+// identifies a delivery without exposing a workspace, actor or ticket ID.
+type IssueDraft struct {
+	Title  string `json:"title"`
+	Body   string `json:"body"`
+	Marker string `json:"marker"`
+}
+
+func (d IssueDraft) Valid() bool {
+	text := d.Title + "\n" + d.Body
+	return len(d.Title) > 0 && len(d.Title) <= 240 && len(d.Body) > 0 && len(d.Body) <= 60000 &&
+		strings.TrimSpace(d.Title) == d.Title && strings.TrimSpace(d.Body) == d.Body &&
+		!strings.ContainsAny(d.Title, "\r\n") && !strings.ContainsAny(text, "@\x00\r") &&
+		!strings.Contains(text, "<!--") && utf8.ValidString(text) && !domain.Sensitive([]byte(text)) && domain.Digest(d.Marker)
+}
+func (d IssueDraft) Content() string { return d.Body + "\n\n<!-- minka-issue " + d.Marker + " -->" }
+
+type IssueReceipt struct {
+	ID     string `json:"id"`
+	Number string `json:"number"`
+	URL    string `json:"url"`
+}
+type issued struct {
+	githubIssue
+	User struct{ ID int64 }
+}
+
+func (c Client) validDelivery(d IssueDraft) bool {
+	_, err := c.base()
+	return err == nil && c.Binding.Provider == "github" && c.Binding.PublisherID > 0 && !c.Binding.AllowComments && !c.PublicRead && c.Credentials != nil && d.Valid()
+}
+func (c Client) match(d IssueDraft, i issued) (IssueReceipt, error) {
+	base, err := c.base()
+	num := strconv.FormatInt(i.Number, 10)
+	if err != nil || i.User.ID != c.Binding.PublisherID || i.Title != d.Title || i.Body != d.Content() ||
+		i.Repository != base || i.URL != "https://github.com/"+c.Binding.Scope+"/issues/"+num ||
+		i.ID <= 0 || i.Number <= 0 || i.State != "open" || len(i.Pull) > 0 && string(i.Pull) != "null" {
+		return IssueReceipt{}, domain.ErrUnknown
+	}
+	return IssueReceipt{strconv.FormatInt(i.ID, 10), num, i.URL}, nil
+}
+
+// CreateIssue requires a caller-owned durable reservation. Never retry a POST
+// after an ambiguous outcome. Identity and repository are checked first.
+func (c Client) CreateIssue(ctx context.Context, d IssueDraft, pin Connection) (IssueReceipt, error) {
+	if !c.validDelivery(d) || pin.Provider != "github" || pin.Scope != c.Binding.Scope || !number.MatchString(pin.Resource) || !domain.SHA(pin.Head) {
+		return IssueReceipt{}, Denied
+	}
+	var who struct{ ID int64 }
+	if err := c.exchange(ctx, "GET", "/user", nil, &who, "publisher"); err != nil {
+		return IssueReceipt{}, err
+	}
+	if who.ID != c.Binding.PublisherID {
+		return IssueReceipt{}, Denied
+	}
+	fresh, err := c.Probe(ctx, pin.Branch)
+	if err != nil {
+		return IssueReceipt{}, err
+	}
+	if fresh.Resource != pin.Resource || fresh.Head != pin.Head {
+		return IssueReceipt{}, domain.ErrStale
+	}
+	var i issued
+	if err = c.exchange(ctx, "POST", "/issues", object{"title": d.Title, "body": d.Content()}, &i, "create"); err != nil {
+		return IssueReceipt{}, err
+	}
+	return c.match(d, i)
+}
+
+// InspectIssue is deliberately read-only. Failure to locate a unique receipt
+// in the bounded window is not proof that a previous write failed.
+func (c Client) InspectIssue(ctx context.Context, d IssueDraft) (IssueReceipt, error) {
+	if !c.validDelivery(d) {
+		return IssueReceipt{}, Denied
+	}
+	var matched IssueReceipt
+	for page := 1; page <= 5; page++ {
+		var list []issued
+		path := "/issues?state=all&sort=created&direction=desc&per_page=100&page=" + strconv.Itoa(page)
+		if err := c.call(ctx, "GET", path, nil, &list, false); err != nil {
+			return IssueReceipt{}, err
+		}
+		if list == nil || len(list) > 100 {
+			return IssueReceipt{}, Malformed
+		}
+		for _, i := range list {
+			if i.User.ID != c.Binding.PublisherID || !strings.Contains(i.Body, d.Marker) {
+				continue
+			}
+			receipt, e := c.match(d, i)
+			if e != nil || matched.ID != "" {
+				return IssueReceipt{}, domain.ErrUnknown
+			}
+			matched = receipt
+		}
+		if len(list) < 100 {
+			break
+		}
+	}
+	if matched.ID == "" {
+		return IssueReceipt{}, domain.ErrUnknown
+	}
+	return matched, nil
+}
