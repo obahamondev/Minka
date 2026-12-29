@@ -37,6 +37,9 @@ minka review -binding FILE -policy FILE -pr NUMBER -sha HEAD -base BASE -spec DI
 minka ci -repo OWNER/REPO -run ID -sha COMMIT [-branch BRANCH] [-full | -protocol | -suite integration|browser|macos]
 minka poll -binding FILE -base SHA [-state DIR] [-public-read]
 minka refresh -binding FILE -id RUN [-state DIR] [-public-read]
+minka import-pilot -workspace ID -project ID -owner ID -policy DIGEST -request DIGEST -manifest DIGEST
+  (-state PRIVATE_DIR | -packet FILE -packet-sha256 DIGEST) (-console PRIVATE_DIR | -export FILE)
+  [-sha COMMIT -run ID -attempt N] [-catalog-state PRIVATE_DIR -inventory DIGEST]
 minka access-check [-origin HTTPS_ORIGIN] [-login-providers FILE] [-require-login github|google|microsoft]
   [-tracker-bindings DIR -workspace ID -project ID -actor ID -alias NAME [-require-create]]
 minka user init|add -name USER -password-stdin [-state PRIVATE_DIR]

@@ -1,192 +1,22 @@
-// minka-import-pilot moves a redacted PILOT-42 or CAT-18 observation into a private
-// console. It has no model, provider login, publication or deployment path.
+// Command minka-import-pilot is the standalone form of minka import-pilot.
 package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
+	"github.com/obahamondev/Minka/internal/pilotimport"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
-
-	"github.com/obahamondev/Minka/internal/console"
-	"github.com/obahamondev/Minka/internal/domain"
-	"github.com/obahamondev/Minka/internal/portable"
 )
 
 func main() {
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if e := run(ctx, os.Args[1:], os.Stdout); e != nil {
-		if errors.Is(e, flag.ErrHelp) {
-			return
-		}
-		message := "import failed"
-		switch {
-		case errors.Is(e, domain.ErrInvalid):
-			message = "check paths, destination and required pins"
-		case errors.Is(e, domain.ErrDenied):
-			message = "operator access or evidence denied"
-		case errors.Is(e, domain.ErrWait):
-			message = "approved development or independent checks unavailable"
-		case errors.Is(e, domain.ErrStale):
-			message = "project or journal does not match supplied pins"
-		case errors.Is(e, domain.ErrCorrupt):
-			message = "inconsistent pilot evidence"
-		case errors.Is(e, domain.ErrConflict):
-			message = "existing ticket or packet conflicts with import"
-		}
-		fmt.Fprintln(os.Stderr, "minka-import-pilot:", message)
+	if e := pilotimport.Run(ctx, os.Args[1:], os.Stdout); e != nil && !errors.Is(e, flag.ErrHelp) {
+		fmt.Fprintln(os.Stderr, "minka-import-pilot:", e)
 		os.Exit(1)
 	}
-}
-
-func privateDir(path string) bool {
-	actual, e := filepath.EvalSymlinks(path)
-	if e != nil || !filepath.IsAbs(path) || path == "/" || path != actual {
-		return false
-	}
-	st, e := os.Lstat(path)
-	return e == nil && st.IsDir() && st.Mode().Perm() == 0700 && st.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid())
-}
-
-func read(path string, packet bool) ([]byte, error) {
-	if packet && !privateDir(filepath.Dir(path)) {
-		return nil, domain.ErrDenied
-	}
-	f, e := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if e != nil {
-		return nil, domain.ErrInvalid
-	}
-	defer f.Close()
-	st, e := f.Stat()
-	if e != nil || !st.Mode().IsRegular() || st.Size() > portable.MaxTransferBytes {
-		return nil, domain.ErrInvalid
-	}
-	if packet && (st.Mode().Perm() != 0600 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || st.Sys().(*syscall.Stat_t).Nlink != 1) {
-		return nil, domain.ErrDenied
-	}
-	data, e := io.ReadAll(io.LimitReader(f, portable.MaxTransferBytes+1))
-	if e != nil || len(data) > portable.MaxTransferBytes {
-		return nil, domain.ErrInvalid
-	}
-	return data, nil
-}
-
-func save(path string, b []byte) error {
-	if !privateDir(filepath.Dir(path)) {
-		return domain.ErrDenied
-	}
-	f, e := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0600)
-	if e != nil {
-		return domain.ErrConflict
-	}
-	if _, e = f.Write(b); e == nil {
-		e = f.Sync()
-	}
-	if closeErr := f.Close(); e != nil || closeErr != nil {
-		return domain.ErrUnknown
-	}
-	return nil
-}
-
-func run(ctx context.Context, args []string, out io.Writer) error {
-	var in console.PilotImport
-	var root, from, to, catalog, inventory string
-	f := flag.NewFlagSet("minka-import-pilot", flag.ContinueOnError)
-	f.SetOutput(io.Discard)
-	f.StringVar(&root, "console", "", "existing private control plane directory")
-	f.StringVar(&in.Workspace, "workspace", "", "destination workspace ID")
-	f.StringVar(&in.Project, "project", "", "destination project ID")
-	f.StringVar(&in.Owner, "owner", "", "existing workspace owner ID")
-	f.StringVar(&in.Policy, "policy", "", "current destination plan digest")
-	f.StringVar(&in.State, "state", "", "private portable journal on original host")
-	f.StringVar(&catalog, "catalog-state", "", "original private CAT-18 journal alongside the pilot in -state")
-	f.StringVar(&inventory, "inventory", "", "reviewed CAT-18 release inventory digest (local read-only import)")
-	f.StringVar(&in.Request, "request", "", "approved request digest")
-	f.StringVar(&in.Manifest, "manifest", "", "approved SPEC manifest digest")
-	f.StringVar(&to, "export", "", "create one private, sanitized transfer file only")
-	f.StringVar(&from, "packet", "", "private transfer file instead of -state")
-	f.StringVar(&in.PacketDigest, "packet-sha256", "", "independent digest printed by the exporting operator")
-	f.StringVar(&in.Actions.SHA, "sha", "", "exact candidate commit")
-	f.Int64Var(&in.Actions.Run, "run", 0, "public GitHub Actions run ID")
-	f.IntVar(&in.Actions.Attempt, "attempt", 0, "exact Actions attempt")
-	f.Usage = func() { f.SetOutput(out); f.PrintDefaults() }
-	if e := f.Parse(args); e != nil {
-		return e
-	}
-	ci := in.Actions != (portable.Actions{})
-	if f.NArg() != 0 || in.Pin() == "" || !domain.Digest(in.Request) || !domain.Digest(in.Manifest) ||
-		(in.State == "") == (from == "") || in.State != "" && (!privateDir(in.State) || in.PacketDigest != "") ||
-		from != "" && (!domain.Digest(in.PacketDigest) || !ci) ||
-		ci && (!domain.SHA(in.Actions.SHA) || in.Actions.Run < 1 || in.Actions.Attempt < 1) {
-		return domain.ErrInvalid
-	}
-	controller := ""
-	if catalog != "" || inventory != "" {
-		if !ci || !domain.Digest(inventory) || from != "" || to != "" || !privateDir(catalog) || catalog == in.State || root == catalog || root == in.State {
-			return domain.ErrInvalid
-		}
-		controller = portable.ControllerRevision()
-		if !domain.SHA(controller) {
-			return domain.ErrDenied
-		}
-	}
-	var e error
-	in.Ticket, e = read("testdata/model-pilot.json", false)
-	if e != nil || domain.Hash(in.Ticket) != portable.TicketHash {
-		return domain.ErrInvalid
-	}
-	if to != "" {
-		if root != "" || in.State == "" || ci || !filepath.IsAbs(to) || filepath.Clean(to) != to {
-			return domain.ErrInvalid
-		}
-		if rel, e := filepath.Rel(in.State, to); e != nil || filepath.IsLocal(rel) {
-			return domain.ErrDenied
-		}
-		x := portable.Run{State: in.State, Ticket: in.Ticket}
-		data, e := x.Export(in.Request, in.Manifest, in.Pin())
-		if e != nil {
-			return e
-		}
-		if e = save(to, data); e != nil {
-			return e
-		}
-		return json.NewEncoder(out).Encode(map[string]any{"ticket": "PILOT-42", "packet_sha256": domain.Hash(data), "status": "exported", "ci": "unverified"})
-	}
-	if !privateDir(root) {
-		return domain.ErrDenied
-	}
-	if st, e := os.Lstat(filepath.Join(root, "console.sqlite")); e != nil || !st.Mode().IsRegular() {
-		return domain.ErrDenied
-	}
-	if from != "" {
-		in.Packet, e = read(from, true)
-		if e != nil {
-			return e
-		}
-	}
-	db, e := console.Open(ctx, root)
-	if e != nil {
-		return e
-	}
-	defer db.Close()
-	var receipt map[string]any
-	if catalog != "" {
-		receipt, e = db.ImportCatalog(ctx, console.CatalogImport{
-			PilotTarget: in.PilotTarget, PilotState: in.State, State: catalog, Request: in.Request,
-			Manifest: in.Manifest, Inventory: inventory, ControllerSHA: controller, PilotTicket: in.Ticket, Actions: in.Actions,
-		})
-	} else {
-		receipt, e = db.ImportPilot(ctx, in)
-	}
-	if e != nil {
-		return e
-	}
-	return json.NewEncoder(out).Encode(receipt)
 }

@@ -76,6 +76,8 @@ go build -trimpath -o minka ./cmd/minka
 
 PILOT-42 asks for `GET /ready` and a JSON status of `ready`. Preparation runs the local contract and triage checks, pins three HTTP cases and returns a request digest. It starts zero turns. A failed readiness check is expected without an isolated operator installation. Follow the [worker guide](docs/specs/worker.md) for authorization, manual spec review and the independent `codex receipt` check. A valid receipt requires a sealed architect session and a separate developer session plus a real build and QA report on the same candidate.
 
+After both pilot sessions finish, `minka import-pilot -h` lists the [operator-only import options](docs/specs/pilot-import.md). The command rechecks the approved revision and its manifest against the embedded ticket, then records the observation in the authorized project. A portable observation cannot unlock a strict Linux worker. Cross-host transfer requires a verified candidate receipt.
+
 ## Run the four-step template example
 
 Use Linux, Go 1.26, Git at `/usr/bin/git` and a C compiler for SQLite. Run from the checkout root. On first use, Go downloads the pinned controller dependencies.

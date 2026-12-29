@@ -48,6 +48,12 @@ En la primera sesión crea un espacio y un proyecto, elige el tracker local, con
 
 Abre `CAT-17/review.es.html` o `CAT-17/review.html` en un navegador local. Conserva los archivos juntos. El lector incluye el resumen funcional, la arquitectura, el modelo de datos y el documento técnico. El contenido del ejemplo está en inglés y los controles del lector están disponibles en español e inglés. Vuelve a generar el diseño solo en una carpeta nueva. El comando protege el directorio anterior.
 
+## Importar un piloto completado
+
+El paquete incluye `./bin/minka import-pilot -h`. Se puede usar desde una carpeta ajena al repositorio. El binario comprueba el hash del contrato integrado de PILOT-42 antes de leer la evidencia.
+
+Solo el operador debe ejecutar la [importación local](https://github.com/obahamondev/Minka/blob/codex/product-integration/docs/specs/pilot-import.md). Se requieren una especificación aprobada, una segunda sesión de desarrollo completada, un proyecto configurado y los identificadores exactos de la política y del manifiesto. El traspaso entre equipos exige además el comprobante de GitHub Actions para ese mismo candidato. Conserva el diario, el perfil del agente y las credenciales en su equipo de origen. El comando nunca abre una sesión de modelo ni concede autorización al worker.
+
 ## Qué demuestra
 
 La admisión persistente, TLS, la autorización de acceso, el compilador documental y los hashes se verifican con código real. El ticket y la respuesta de arquitectura son datos sintéticos. El caso utiliza una entrada manual y no necesita conexión a un modelo. El perfil `intake_only` impide ejecutar agentes. Un recibo verde de CI no certifica inferencia, acceso a un tracker, seguridad del worker ni despliegue en producción.

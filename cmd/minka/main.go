@@ -9,6 +9,7 @@ import (
 	"github.com/obahamondev/Minka"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/pilot"
+	"github.com/obahamondev/Minka/internal/pilotimport"
 	"github.com/obahamondev/Minka/internal/workflow"
 	"syscall"
 
@@ -46,6 +47,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	if args[0] == "ci" {
 		return developmentCI(ctx, args[1:])
+	}
+	if args[0] == "import-pilot" {
+		return pilotimport.Run(ctx, args[1:], os.Stdout)
 	}
 	if args[0] == "access-check" {
 		return accessCheck(args[1:], os.Stdout)

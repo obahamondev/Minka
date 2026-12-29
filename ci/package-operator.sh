@@ -60,6 +60,9 @@ else
     -ldflags='-s -w' -o "$out/bin/minka" ./cmd/minka
 fi
 CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -ldflags='-s -w' -o "$out/bin/check" ci/check-console.go
+# Verify the packaged observation command works outside the repository.
+# No journal, worker, profile or account is needed to read its contract.
+(cd "$out" && ./bin/minka import-pilot -h | grep -F -- '-catalog-state' >/dev/null)
 "$out/bin/minka" version > "$out/evidence/version.json"
 node -e '
  const [path, head, host] = process.argv.slice(1)

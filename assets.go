@@ -27,3 +27,9 @@ func Favicon() string { return favicon }
 var preview string
 
 func PreviewWorkflow() []byte { return []byte(preview) }
+
+//go:embed testdata/model-pilot.json
+var portableTicket string
+
+// PortableTicket returns a copy of the fixed public PILOT-42 contract.
+func PortableTicket() []byte { return []byte(portableTicket) }

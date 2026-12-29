@@ -4,16 +4,18 @@ The [macOS pilot](portable-pilot.md) measures two distinct Codex turns. This ope
 
 ## Trust and prerequisites
 
-- Run from the repository root with the original `testdata/model-pilot.json`. The importer rejects every other ticket and revision. Finish SPEC, approve its reviewed manifest, and finish Development before exporting.
+- The built-in [ticket](../../testdata/model-pilot.json) is checked against the pinned PILOT-42 digest, independently of the working directory. The importer rejects every other ticket and revision. Finish SPEC, approve its reviewed manifest, and finish Development before exporting.
 - Use the existing private console owner account and a configured project with the local tracker, repository `obahamondev/Minka`, the exact approved parent commit and the original model ID. A project created after the pilot is valid. The project policy identifies the destination. Its current limits do not retroactively authorize the observed work.
 - The local OS operator must control the private console directory and SQLite file. The operator supplies the existing workspace owner ID for attribution. The importer checks that ID against the workspace and project before public reads and again at commit. This command assumes a trusted database operator. It has no browser login or HTTP import endpoint.
 - Obtain `OWNER` from the owner's authenticated session, `W` and `P` from the destination workspace and project, and `POLICY` from the current `plan.digest`. Keep the approved `REQUEST` and `MANIFEST` pins from the source review. Use canonical absolute paths, directories of mode 0700 and files of mode 0600. Keep these files outside the repository.
-- Build on each host. A native SQLite import requires CGO and a C compiler. An export-only build can use `CGO_ENABLED=0`.
+- Use the packaged control binary on each host or build from a reviewed clean checkout with a C compiler for SQLite. The standalone `cmd/minka-import-pilot` command retains the same flags and validates the same evidence. For that binary omit the `import-pilot` subcommand. An export-only build can use `CGO_ENABLED=0`.
 
 ```sh
 umask 077
-go build -mod=readonly -buildvcs=false -trimpath -o ./bin/minka-import-pilot ./cmd/minka-import-pilot
-I=./bin/minka-import-pilot
+# Skip this build when using the operator kit.
+go build -mod=readonly -buildvcs=true -trimpath -o ./bin/minka ./cmd/minka
+I=./bin/minka
+"$I" import-pilot -h
 set -- -workspace "$W" -project "$P" -owner "$OWNER" -policy "$POLICY" \
        -request "$REQUEST" -manifest "$MANIFEST"
 ```
@@ -23,13 +25,13 @@ set -- -workspace "$W" -project "$P" -owner "$OWNER" -policy "$POLICY" \
 Use this path only when the console and the trusted original journal already share a host. Set `CONSOLE` to the control-plane state directory and `STATE` to the private pilot journal. The first command is offline. It rechecks claims, time bounds, typed answers, reviewed bytes, the exact decision, candidate source and measured usage.
 
 ```sh
-"$I" "$@" -console "$CONSOLE" -state "$STATE"
+"$I" import-pilot "$@" -console "$CONSOLE" -state "$STATE"
 ```
 
 The status remains `waiting_for_independent_ci` until verification. With the actual candidate SHA, Actions run ID and attempt number, import or advance the same observation in one command.
 
 ```sh
-"$I" "$@" -console "$CONSOLE" -state "$STATE" \
+"$I" import-pilot "$@" -console "$CONSOLE" -state "$STATE" \
   -sha "$SHA" -run "$RUN" -attempt "$ATTEMPT"
 ```
 
@@ -38,7 +40,7 @@ The status remains `waiting_for_independent_ci` until verification. With the act
 On the source host choose a new output file in its own private directory. The command refuses to overwrite an existing file. The destination pins must be those of the receiving console.
 
 ```sh
-"$I" "$@" -state "$STATE" -export "$FILE"
+"$I" import-pilot "$@" -state "$STATE" -export "$FILE"
 ```
 
 Review the packet before transfer. It contains the approved synthetic narrative, model, timing, usage, base commit and scoped digests. It excludes the private journal, CLI profile, account binding, salt, raw decision ID, source code, raw thread and turn IDs, prompts, HTML and CI results. Keep it private. Supply the printed `packet_sha256` separately over an authenticated channel alongside the trusted request and manifest pins. A digest calculated from an untrusted download cannot authenticate the exporter.
@@ -46,7 +48,7 @@ Review the packet before transfer. It contains the approved synthetic narrative,
 On the destination host build the same importer and set the same six destination and review parameters. Set `FILE` to the private transferred file and `PACKET_SHA256` to the independently received digest. The receiving command requires all three CI coordinates.
 
 ```sh
-"$I" "$@" -console "$CONSOLE" -packet "$FILE" -packet-sha256 "$PACKET_SHA256" \
+"$I" import-pilot "$@" -console "$CONSOLE" -packet "$FILE" -packet-sha256 "$PACKET_SHA256" \
   -sha "$SHA" -run "$RUN" -attempt "$ATTEMPT"
 ```
 

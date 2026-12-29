@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/store"
 	"os"
@@ -65,5 +67,18 @@ func TestCLIApprovalResumeAndRestore(t *testing.T) {
 	}
 	if e = run(ctx, []string{"show", "-state", copyDir, "-id", id, "-node", "implement", "-file", "candidate.json"}); e != nil {
 		t.Fatal(e)
+	}
+}
+
+func TestOperatorImportCommand(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if e := run(t.Context(), []string{"import-pilot", "-h"}); !errors.Is(e, flag.ErrHelp) {
+		t.Fatal("missing import-pilot command")
+	}
+	if e := run(t.Context(), []string{"import-pilot", "-packet", "unverified-file"}); e == nil || e.Error() != "check paths, destination and required pins" {
+		t.Fatal("accepted an unbound observation")
+	}
+	if files, e := os.ReadDir("."); e != nil || len(files) != 0 {
+		t.Fatal("unexpected state on rejected import")
 	}
 }
