@@ -1,0 +1,142 @@
+package agent
+
+import (
+	"context"
+	"github.com/obahamondev/Minka/internal/domain"
+	"io"
+	"strings"
+	"time"
+)
+
+// Preflight contains only capability results. It never includes account
+// details, catalog contents, prompts, session history or provider responses.
+type Preflight struct {
+	Initialized    bool `json:"initialized"`
+	ChatGPT        bool `json:"chatgpt_account"`
+	ModelAndEffort bool `json:"model_and_effort"`
+	IncludedUsage  bool `json:"ordinary_usage_allowed"`
+}
+type limits struct {
+	Primary, Secondary   *struct{ UsedPercent *float64 }
+	SpendControlReached  *bool
+	RateLimitReachedType *string
+}
+
+func (w *wire) limits(v limits) error {
+	if v.SpendControlReached != nil && *v.SpendControlReached || v.RateLimitReachedType != nil {
+		return ErrQuota
+	}
+	if v.Primary != nil {
+		w.meter.PrimaryPercent = v.Primary.UsedPercent
+	}
+	if v.Secondary != nil {
+		w.meter.SecondaryPercent = v.Secondary.UsedPercent
+	}
+	for _, used := range []*float64{w.meter.PrimaryPercent, w.meter.SecondaryPercent} {
+		if used == nil {
+			continue
+		}
+		if *used < 0 {
+			return ErrProtocol
+		}
+		if *used >= 100 {
+			return ErrQuota
+		}
+	}
+	return nil
+}
+
+// inspect runs before thread/start, on an isolated and explicitly authorized
+// supervisor connection. This never starts a login or requests a token refresh.
+func (w *wire) inspect(ctx context.Context, model, effort string, report *Preflight) error {
+	var hello struct{ UserAgent string }
+	if e := w.rpc(ctx, 1, "initialize", fields{"clientInfo": fields{"name": "minka", "title": "Minka", "version": "0.1.0"}}, &hello); e != nil {
+		return e
+	}
+	if strings.TrimSpace(hello.UserAgent) == "" {
+		return ErrProtocol
+	}
+	if e := w.send(ctx, fields{"method": "initialized", "params": fields{}}); e != nil {
+		return e
+	}
+
+	report.Initialized = true
+	var identity struct {
+		Account            *struct{ Type string }
+		RequiresOpenAIAuth *bool
+	}
+	if e := w.rpc(ctx, 10, "account/read", fields{"refreshToken": false}, &identity); e != nil {
+		return e
+	}
+	if identity.Account == nil || identity.Account.Type != "chatgpt" || identity.RequiresOpenAIAuth == nil || !*identity.RequiresOpenAIAuth {
+		return domain.ErrDenied
+	}
+	report.ChatGPT = true
+	params := fields{"limit": 100, "includeHidden": false, "modelProvider": "openai"}
+	for i := 0; i < 4; i++ {
+		var page struct {
+			Data []struct {
+				Model                     string
+				Hidden                    bool
+				SupportedReasoningEfforts []struct{ ReasoningEffort string }
+			}
+			NextCursor *string
+		}
+		if e := w.rpc(ctx, 11+i, "model/list", params, &page); e != nil {
+			return e
+		}
+		for _, entry := range page.Data {
+			if !entry.Hidden && entry.Model == model {
+				for _, option := range entry.SupportedReasoningEfforts {
+					if option.ReasoningEffort == effort {
+						report.ModelAndEffort = true
+					}
+				}
+			}
+		}
+		if report.ModelAndEffort || page.NextCursor == nil || *page.NextCursor == "" {
+			break
+		}
+		if len(*page.NextCursor) > 1024 || *page.NextCursor == params["cursor"] {
+			return ErrProtocol
+		}
+		params["cursor"] = *page.NextCursor
+	}
+	if !report.ModelAndEffort {
+		return domain.ErrDenied
+	}
+	var state struct {
+		OrdinaryUsageAllowed *bool
+		RateLimits           *limits
+	}
+	if e := w.rpc(ctx, 15, "account/rateLimits/read", fields{}, &state); e != nil {
+		return e
+	}
+	if state.OrdinaryUsageAllowed == nil || !*state.OrdinaryUsageAllowed || state.RateLimits == nil {
+		return ErrQuota
+	}
+	if e := w.limits(*state.RateLimits); e != nil {
+		return e
+	}
+	report.IncludedUsage = true
+	return nil
+}
+
+// ProbeAppServer consumes and closes a dedicated, non-turn channel.
+func ProbeAppServer(ctx context.Context, conn io.ReadWriteCloser, model, effort string) (Preflight, error) {
+	var report Preflight
+	if conn == nil {
+		return report, domain.ErrDenied
+	}
+	defer conn.Close()
+	if !domain.ID(model) || effort != "low" && effort != "medium" && effort != "high" {
+		return report, domain.ErrDenied
+	}
+	ctx, stop := context.WithTimeout(ctx, 30*time.Second)
+	defer stop()
+	w := &wire{conn: conn, frames: make(chan frame, 8), progress: time.Now(), idle: 10 * time.Second, done: make(chan struct{})}
+	defer close(w.done)
+	go w.read()
+	e := w.inspect(ctx, model, effort, &report)
+	return report, e
+}

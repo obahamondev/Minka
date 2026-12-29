@@ -162,7 +162,7 @@ func (p Profile) exchange(ctx context.Context, r Request) (Response, io.ReadWrit
 	if !v.Authorized {
 		return v, nil, domain.ErrDenied
 	}
-	if r.Action != "open" {
+	if r.Action != "open" && r.Action != "preflight" {
 		return v, nil, nil
 	}
 	if !v.WorkerIsolated || !v.ModelTransport || !v.AccountAuthorized || !v.CheckerReady || reader.Buffered() != 0 {

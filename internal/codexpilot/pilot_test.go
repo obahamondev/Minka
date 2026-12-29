@@ -82,7 +82,7 @@ func (s *testLink) Open(_ context.Context, scope agent.Scope) (io.ReadWriteClose
 			sandbox, kind, expect = "workspace-write", "workspaceWrite", "Decision from approved spec"
 			result = engine.Fact{Summary: "Wrote one file", Evidence: []string{"main.go"}}
 		}
-		for _, method := range []string{"initialize", "initialized", "thread/start", "turn/start"} {
+		for _, method := range []string{"initialize", "initialized", "account/read", "model/list", "account/rateLimits/read", "thread/start", "turn/start"} {
 			var msg struct {
 				ID     int
 				Method string
@@ -110,11 +110,17 @@ func (s *testLink) Open(_ context.Context, scope agent.Scope) (io.ReadWriteClose
 				response = object{"userAgent": "in-memory"}
 			case "initialized":
 				continue
+			case "account/read":
+				response = object{"account": object{"type": "chatgpt"}, "requiresOpenaiAuth": true}
+			case "model/list":
+				response = object{"data": []object{{"model": scope.Model, "supportedReasoningEfforts": []object{{"reasoningEffort": scope.Effort}}}}}
+			case "account/rateLimits/read":
+				response = object{"ordinaryUsageAllowed": true, "rateLimits": object{}}
 			case "thread/start":
 				if p.Cwd != "/work" || p.Sandbox != sandbox || p.Model != scope.Model || p.ApprovalPolicy != "on-request" {
 					return
 				}
-				response = object{"thread": object{"id": thread}, "model": scope.Model, "cwd": "/work", "approvalPolicy": "on-request", "sandbox": object{"type": kind, "networkAccess": false}}
+				response = object{"thread": object{"id": thread}, "model": scope.Model, "modelProvider": "openai", "cwd": "/work", "approvalPolicy": "on-request", "sandbox": object{"type": kind, "networkAccess": false}}
 			case "turn/start":
 				policy := p.SandboxPolicy
 				if p.ThreadID != thread || p.ApprovalPolicy != "on-request" || policy.Type != kind || policy.NetworkAccess == nil || *policy.NetworkAccess || p.OutputSchema.AdditionalProperties == nil || *p.OutputSchema.AdditionalProperties || len(p.OutputSchema.Required) == 0 || len(p.Input) != 1 || !strings.Contains(p.Input[0].Text, expect) {

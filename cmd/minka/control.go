@@ -25,7 +25,7 @@ minka backup -out NEW_DIR [-state DIR]
 minka verify-backup -from DIR [-digest SHA256]
 minka restore -from DIR -out NEW_DIR -digest SHA256
 minka migrate-postgres -from DIR -out NEW_DIR -digest SHA256 -postgres PRIVATE_FILE
-minka doctor [-worker PRIVATE_PROFILE] [-json]
+minka doctor [-worker PRIVATE_PROFILE [-app]] [-json]
 minka codex run -worker PROFILE -ticket FILE [-state DIR]
 minka codex approve|reject -worker PROFILE -ticket FILE -id RUN -subject DIGEST -actor ALIAS -decision ID [-state DIR]
 minka review -binding FILE -policy FILE -pr NUMBER -sha HEAD -base BASE -spec DIGEST [-public-read]

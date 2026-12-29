@@ -29,11 +29,10 @@ type notification struct {
 		ID, Status string
 		Error      json.RawMessage
 	}
-	Item       struct{ Type, Text, Phase string }
-	TokenUsage struct{ Total UsageSnapshot }
-	RateLimits struct {
-		Primary, Secondary *struct{ UsedPercent *float64 }
-	}
+	Item                 struct{ Type, Text, Phase string }
+	TokenUsage           struct{ Total UsageSnapshot }
+	RateLimits           limits
+	OrdinaryUsageAllowed *bool
 }
 
 const frameLimit = 2 << 20
@@ -126,7 +125,7 @@ func (w *wire) receive(ctx context.Context) (frame, error) {
 			}
 			return frame{}, domain.ErrDenied
 		}
-		if m.Method == "model/rerouted" {
+		if m.Method == "model/rerouted" || m.Method == "account/updated" {
 			return frame{}, domain.ErrDenied
 		}
 		if m.Method == "account/rateLimits/updated" {
@@ -134,25 +133,13 @@ func (w *wire) receive(ctx context.Context) (frame, error) {
 			if json.Unmarshal(m.Params, &n) != nil {
 				return frame{}, ErrProtocol
 			}
-			a, b := n.RateLimits.Primary, n.RateLimits.Secondary
-			if a != nil {
-				w.meter.PrimaryPercent = a.UsedPercent
+			if n.OrdinaryUsageAllowed != nil && !*n.OrdinaryUsageAllowed {
+				return frame{}, ErrQuota
 			}
-			if b != nil {
-				w.meter.SecondaryPercent = b.UsedPercent
+			if e := w.limits(n.RateLimits); e != nil {
+				return frame{}, e
 			}
 			w.notify("rate")
-			for _, value := range []*float64{w.meter.PrimaryPercent, w.meter.SecondaryPercent} {
-				if value == nil {
-					continue
-				}
-				if *value < 0 {
-					return frame{}, ErrProtocol
-				}
-				if *value >= 100 {
-					return frame{}, ErrQuota
-				}
-			}
 		}
 		if m.Method == "error" || len(m.Error) > 0 && string(m.Error) != "null" {
 			if strings.Contains(string(m.Error)+string(m.Params), "usageLimitExceeded") {
@@ -196,14 +183,7 @@ func (w *wire) rpc(ctx context.Context, id int, method string, params fields, ou
 }
 func (w *wire) start(ctx context.Context) error {
 	r := w.request
-	var hello struct{ UserAgent string }
-	if e := w.rpc(ctx, 1, "initialize", fields{"clientInfo": fields{"name": "minka", "title": "Minka", "version": "0.1.0"}}, &hello); e != nil {
-		return e
-	}
-	if strings.TrimSpace(hello.UserAgent) == "" {
-		return ErrProtocol
-	}
-	if e := w.send(ctx, fields{"method": "initialized", "params": fields{}}); e != nil {
+	if e := w.inspect(ctx, r.Scope.Model, r.Scope.Effort, &w.meter.Access); e != nil {
 		return e
 	}
 	method := "thread/start"
@@ -213,15 +193,15 @@ func (w *wire) start(ctx context.Context) error {
 		sandbox = "workspace-write"
 		policy = fields{"type": "workspaceWrite", "writableRoots": []string{"/work"}, "networkAccess": false, "excludeSlashTmp": true, "excludeTmpdirEnvVar": true}
 	}
-	params := fields{"cwd": "/work", "model": r.Scope.Model, "approvalPolicy": "on-request", "sandbox": sandbox}
+	params := fields{"cwd": "/work", "model": r.Scope.Model, "modelProvider": "openai", "approvalPolicy": "on-request", "sandbox": sandbox}
 	if r.Resume != nil {
 		method = "thread/resume"
 		params["threadId"] = r.Resume.Thread
 	}
 	var thread struct {
-		Thread                     struct{ ID string }
-		Model, Cwd, ApprovalPolicy string
-		Sandbox                    struct {
+		Thread                                    struct{ ID string }
+		Model, ModelProvider, Cwd, ApprovalPolicy string
+		Sandbox                                   struct {
 			Type          string
 			NetworkAccess *bool
 			WritableRoots []string
@@ -234,7 +214,7 @@ func (w *wire) start(ctx context.Context) error {
 		return ErrProtocol
 	}
 	// Refuse an unexpected effective policy before sending the prompt.
-	if thread.Cwd != "/work" || thread.ApprovalPolicy != "on-request" || thread.Sandbox.Type != policy["type"] || thread.Sandbox.NetworkAccess == nil || *thread.Sandbox.NetworkAccess {
+	if thread.ModelProvider != "openai" || thread.Cwd != "/work" || thread.ApprovalPolicy != "on-request" || thread.Sandbox.Type != policy["type"] || thread.Sandbox.NetworkAccess == nil || *thread.Sandbox.NetworkAccess {
 		return domain.ErrDenied
 	}
 	for _, path := range thread.Sandbox.WritableRoots {

@@ -28,9 +28,15 @@ func (p peer) Open(ctx context.Context, _ Scope) (io.ReadWriteCloser, error) {
 			switch f.Method {
 			case "initialize":
 				fmt.Fprintln(server, `{"id":1,"result":{"userAgent":"stub"}}`)
+			case "account/read":
+				fmt.Fprintln(server, `{"id":10,"result":{"requiresOpenaiAuth":true,"account":{"type":"chatgpt"}}}`)
+			case "model/list":
+				fmt.Fprintln(server, `{"id":11,"result":{"data":[{"model":"example","supportedReasoningEfforts":[{"reasoningEffort":"medium"}]}]}}`)
+			case "account/rateLimits/read":
+				fmt.Fprintln(server, `{"id":15,"result":{"ordinaryUsageAllowed":true,"rateLimits":{}}}`)
 			case "thread/start", "thread/resume":
 				network := p.scenario == "unsafe"
-				fmt.Fprintf(server, `{"id":2,"result":{"thread":{"id":"thread-1"},"model":"example","cwd":"/work","approvalPolicy":"on-request","sandbox":{"type":"readOnly","networkAccess":%t}}}`+"\n", network)
+				fmt.Fprintf(server, `{"id":2,"result":{"thread":{"id":"thread-1"},"model":"example","modelProvider":"openai","cwd":"/work","approvalPolicy":"on-request","sandbox":{"type":"readOnly","networkAccess":%t}}}`+"\n", network)
 			case "turn/start":
 				fmt.Fprint(server, `{"id":3,"result":{"turn":`)
 				fmt.Fprintln(server, `{"id":"turn-1"}}}`)

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 
+	"github.com/obahamondev/Minka/internal/agent"
 	"github.com/obahamondev/Minka/internal/codexpilot"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/workspace"
@@ -15,13 +16,14 @@ import (
 // Readiness keeps OS isolation separate from the model transport, approved
 // account and independent checker. A probe never sends a ticket or prompt.
 type Readiness struct {
-	Isolation  string `json:"os_isolation"`
-	Supervisor string `json:"supervisor"`
-	Worker     string `json:"worker_isolation"`
-	Transport  string `json:"model_transport"`
-	Account    string `json:"model_authorization"`
-	Checker    string `json:"independent_checker"`
-	Ready      bool   `json:"ready_for_admission"`
+	App        *agent.Preflight `json:"app_server,omitempty"`
+	Isolation  string           `json:"os_isolation"`
+	Supervisor string           `json:"supervisor"`
+	Worker     string           `json:"worker_isolation"`
+	Transport  string           `json:"model_transport"`
+	Account    string           `json:"model_authorization"`
+	Checker    string           `json:"independent_checker"`
+	Ready      bool             `json:"ready_for_admission"`
 }
 
 func Diagnose(ctx context.Context, p *Profile) (Readiness, error) {
@@ -66,6 +68,23 @@ func (r Readiness) assess(osErr error, v Response, checker bool) (Readiness, err
 		e = errors.Join(e, domain.ErrDenied)
 	}
 	e = errors.Join(osErr, e)
+	r.Ready = e == nil
+	return r, e
+}
+
+// DiagnoseApp uses a new, isolated connection without any ticket, thread or turn.
+func DiagnoseApp(ctx context.Context, p *Profile) (Readiness, error) {
+	r, e := Diagnose(ctx, p)
+	if e != nil {
+		return r, e
+	}
+	_, conn, e := p.exchange(ctx, Request{Action: "preflight"})
+	if e != nil {
+		r.Ready = false
+		return r, e
+	}
+	report, e := agent.ProbeAppServer(ctx, conn, p.Model, p.Effort)
+	r.App = &report
 	r.Ready = e == nil
 	return r, e
 }

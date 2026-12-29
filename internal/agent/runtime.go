@@ -48,6 +48,7 @@ func (u UsageSnapshot) valid() bool {
 }
 
 type Metrics struct {
+	Access                                   Preflight
 	WallMS                                   int64
 	Cumulative                               *UsageSnapshot
 	PrimaryPercent, SecondaryPercent         *float64

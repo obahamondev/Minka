@@ -20,6 +20,7 @@ import (
 func doctor(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	config := f.String("worker", "", "private Linux worker profile")
+	app := f.Bool("app", false, "check authorized App Server before creating any thread or turn")
 	jsonOut := f.Bool("json", false, "machine-readable readiness")
 	if e := f.Parse(args); e != nil {
 		return e
@@ -35,13 +36,23 @@ func doctor(ctx context.Context, args []string) error {
 		}
 		profile = &v
 	}
-	r, e := worker.Diagnose(ctx, profile)
+	diagnose := worker.Diagnose
+	if *app {
+		if profile == nil {
+			return domain.ErrDenied
+		}
+		diagnose = worker.DiagnoseApp
+	}
+	r, e := diagnose(ctx, profile)
 	if *jsonOut {
 		if err := printJSON(r); err != nil {
 			return err
 		}
 	} else {
 		fmt.Printf("OS isolation  %s\nSupervisor    %s\nWorker        %s\nTransport     %s\nAccount       %s\nGo checker    %s\n", r.Isolation, r.Supervisor, r.Worker, r.Transport, r.Account, r.Checker)
+		if r.App != nil {
+			fmt.Printf("App Server    %t\nAccount type  %t\nModel/effort  %t\nIncluded use  %t\n", r.App.Initialized, r.App.ChatGPT, r.App.ModelAndEffort, r.App.IncludedUsage)
+		}
 	}
 	return e
 }
