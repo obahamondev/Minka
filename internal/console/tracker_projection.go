@@ -18,6 +18,7 @@ type trackerSummary struct {
 	Updated           int64          `json:"updated"`
 	Title             string         `json:"title,omitempty"`
 	State             string         `json:"state"`
+	SourceState       string         `json:"source_state,omitempty"`
 	DependenciesClear bool           `json:"dependencies_clear"`
 	Ticket            string         `json:"ticket,omitempty"`
 	Change            *trackerChange `json:"change,omitempty"`
@@ -45,7 +46,7 @@ func (s trackerSummary) reference(g trackerGrant) tracker.IssueReceipt {
 }
 func (s trackerSummary) valid(g trackerGrant) bool {
 	return s.reference(g).Matches(g.binding(), g.target()) && domain.Digest(s.Revision) &&
-		(s.Title == "" || visibleTitle(g, s.Title)) && (s.State == "ready" || s.State == "closed" || s.State == "open" || s.State == "unknown") &&
+		(s.Title == "" || visibleTitle(g, s.Title)) && (s.SourceState == "" || slug.MatchString(s.SourceState)) && (s.State == "ready" || s.State == "closed" || s.State == "open" || s.State == "unknown") &&
 		(s.Ticket == "" || slug.MatchString(s.Ticket) && len(s.Ticket) == 26) &&
 		(s.Change == nil || s.Ticket != "" && s.Change.Status == "review_required" && domain.Digest(s.Change.Base) && domain.Digest(s.Change.ID) && s.Change.Sequence > 0 && s.Change.Observed == s.Revision)
 }
@@ -56,6 +57,9 @@ func (q *request) ingestPage(p Plan, g trackerGrant, page tracker.Page) error {
 	for _, item := range page.Items {
 		s := trackerSummary{ID: item.Native, Number: item.External, URL: item.URL, Updated: item.Updated.Unix(), Revision: item.ContentRevision(), State: item.State,
 			DependenciesClear: item.DependenciesKnown && len(item.BlockedBy) == 0}
+		if slug.MatchString(item.SourceState) && !domain.Sensitive([]byte(item.SourceState)) {
+			s.SourceState = item.SourceState
+		}
 		if visibleTitle(g, item.Title) {
 			s.Title = item.Title
 		}

@@ -86,7 +86,7 @@ type linearIssue struct {
 				State struct{ Type string }
 			}
 		}
-		PageInfo struct{ HasNextPage bool }
+		PageInfo struct{ HasNextPage *bool }
 	}
 }
 
@@ -99,7 +99,7 @@ type graphResponse struct {
 		Issues struct {
 			Nodes    []linearIssue
 			PageInfo struct {
-				HasNextPage bool
+				HasNextPage *bool
 				EndCursor   string
 			}
 		}
@@ -170,7 +170,8 @@ func (c Client) normalize(raw any) (domain.Item, error) {
 		}
 		i.Updated = v.UpdatedAt
 		closed = v.State.Type == "canceled" || v.State.Type == "completed"
-		i.DependenciesKnown = v.InverseRelations.Nodes != nil && !v.InverseRelations.PageInfo.HasNextPage
+		more := v.InverseRelations.PageInfo.HasNextPage
+		i.DependenciesKnown = v.InverseRelations.Nodes != nil && (more != nil && !*more || more == nil && c.Target.ResourceID == "")
 		for _, rel := range v.InverseRelations.Nodes {
 			if rel.Type != "blocks" {
 				continue

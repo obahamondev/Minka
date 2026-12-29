@@ -240,6 +240,15 @@ func TestGitHubIdentityOnly(t *testing.T) {
 	}
 }
 
+func TestLinkTracksRegisteredTenant(t *testing.T) {
+	reg := microsoftBase + tid + "/v2.0"
+	d := Directory{providers: map[string]*provider{"microsoft": {issuer: reg}}}
+	other := microsoftBase + "b499cfe6-356a-4160-9eb3-3f2ada401775/v2.0"
+	if !d.Accepts("microsoft", Identity{reg, "user"}) || d.Accepts("microsoft", Identity{other, "user"}) || d.Accepts("github", Identity{githubIssuer, "99"}) {
+		t.Fatal("stale or disabled registration")
+	}
+}
+
 func TestProviderMixUp(t *testing.T) {
 	identities := map[string]Identity{"github": {githubIssuer, "77"}, "google": {googleIssuer, "77"}, "microsoft": {microsoftBase + tid + "/v2.0", "77"}}
 	for name := range identities {

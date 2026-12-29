@@ -171,7 +171,16 @@ func OpenTrackerBindings(dir string) (*TrackerBindings, error) {
 		return nil, domain.ErrInvalid
 	}
 	refs := map[string]bool{}
+	destinations := map[string]string{}
 	for _, g := range entries {
+		// Different actors may hold different rights to one alias. One alias
+		// cannot silently select another site, board or provider project.
+		key := domain.Key(g.Workspace, g.Project, g.Alias)
+		dest := domain.Key(g.Provider, g.Scope, g.Resource, g.Tenant, g.Board, g.LinearProject, g.Ready)
+		if prior, ok := destinations[key]; ok && prior != dest {
+			return nil, domain.ErrInvalid
+		}
+		destinations[key] = dest
 		if _, ok := b.grants[g.key()]; ok || !g.valid() || refs[g.Read] || refs[g.Create] {
 			return nil, domain.ErrInvalid
 		}

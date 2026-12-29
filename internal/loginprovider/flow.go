@@ -56,6 +56,12 @@ func ValidForProvider(name string, id Identity) bool {
 	return false
 }
 
+// Accepts pins existing links to the active registration, including the
+// exact Microsoft tenant after configuration changes or a process restart.
+func (d *Directory) Accepts(name string, id Identity) bool {
+	return d != nil && d.providers[name] != nil && d.providers[name].issuer == id.Issuer && ValidForProvider(name, id)
+}
+
 func (d *Directory) Begin(name string) (Flow, error) { return d.begin(name, false) }
 
 // BeginLink requests explicit account selection in addition to fresh PKCE.

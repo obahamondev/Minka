@@ -1,6 +1,6 @@
 # Interactive login providers
 
-The [project identity contract](project.md#identity-and-project-setup) uses a persistent Minka user ID. Each external login resolves to one exact issuer and subject already linked to a user by the operator. It does not create an account from a matching email, add workspace membership, connect a tracker, authorize Codex or grant publishing permissions.
+The [project identity contract](project.md#identity-and-project-setup) uses a persistent Minka user ID. Each external login resolves to one exact issuer and subject explicitly linked to a provisioned user. It does not create an account from a matching email, add workspace membership, connect a tracker, authorize Codex or grant publishing permissions.
 
 | Provider | Protocol and request | Stable identity |
 |---|---|---|
@@ -49,9 +49,21 @@ Google and Microsoft discovery uses the fixed issuer and validates the token, au
 3. Require a single valid callback code and state. Reject provider errors, missing bindings, expired requests, mismatches and replay. Atomically consume the matching browser-bound request before calling `Finish(ctx, provider, code, nonce, verifier)`. The nonce and verifier come from server state. GitHub OAuth has no ID-token nonce.
 4. Resolve the resulting issuer and subject to a provisioned user before issuing a new Minka session. After exchange, redirect to `/api/v1/auth/complete` without a code or state. This public landing response supplies only the same-origin session URL. Request it separately so the browser can send the Strict cookie. Only a validated session establishes login. Recheck ordinary tenant authorization on every operation. Do not persist provider access tokens, log callback queries or return upstream error bodies.
 
+## Link an external identity to a local account
+
+The v4 migration retains existing issuer and subject mappings. Trusted command-line provisioning remains a separate operator action that relies on independent identity verification. For self-service linking, the person must have an active Minka session and confirm their local password. Use the same HTTPS origin throughout.
+
+1. `GET /api/v1/auth/links` returns configured providers and each provider's `linked` flag for the current account. It does not search other accounts.
+2. After the user chooses a provider, `POST /api/v1/auth/link/{provider}/start` with a JSON `password` field, the current `X-CSRF-Token` and the exact Origin. Never put the password in a URL, analytics, command cache or log. The server rate-limits reauthentication and binds a fresh PKCE flow to this exact session for up to five minutes. Send the browser to the returned `authorization_url`. A second attempt supersedes the previous pending link.
+3. The standard provider callback verifies single-use state, the Lax flow cookie, provider, session validity and the nonce for OIDC. The provider account selection request is separate from ordinary login. The callback redirects to `/api/v1/auth/complete` without creating a session or linking an account.
+4. From the same origin, refresh `GET /api/v1/auth/links` with the original Strict session cookie. Only the initiating session can see `pending` with a masked `subject_hint`, `expires` and `confirmation_id`. Show the provider and hint to the user and ask for confirmation.
+5. After confirmation, `POST /api/v1/auth/link/{provider}/confirm` with JSON `confirmation_id`, the same session, Origin and CSRF header. A successful response contains `linked` set to true. Conflicts never replace or transfer an identity. Replay, expiry, rotation, logout and revocation invalidate a pending confirmation. Restart the flow after any of these changes.
+
+The login provider directory checks the current issuer before showing or approving a pending link, including the registered Microsoft tenant. The public API never returns an access token or a full external subject. No tracker permission, workspace role or Codex authorization follows from linking.
+
 ## Verification boundary
 
-`go test -race ./internal/loginprovider` exercises discovery, a signed local ID token and JWKS, nonce and issuer checks, wrong tenant, stale or wrong audience, PKCE, GitHub ID lookup, scope rejection, redirects and private-file validation. The transport is in memory. Real app registration, provider consent, hosted callback routing and a live user sign-in require operator-provisioned clients and a separate approved test.
+`go test -race ./internal/loginprovider` exercises discovery, a signed local ID token and JWKS, nonce and issuer checks, wrong tenant, stale or wrong audience, PKCE, GitHub ID lookup, scope rejection, redirects and private-file validation. The transport is in memory. The console's `TestLinkUpgradePreservesV3Identities` exercises an existing account through migration, callback and authenticated session lookup. The remaining `TestLink` cases cover reauthentication, one-time confirmation, session isolation, expiry, collision and revocation. Real app registration, provider consent, hosted callback routing and a live user sign-in require operator-provisioned clients and a separate approved test.
 
 ## Release acceptance revision 03
 [R3](production-readiness.md#r3--identity-onboarding-and-tracker-sync) requires real authorized Google, GitHub and Microsoft sign-in, callback, session and tenant authorization checks with explicitly provisioned clients. If a provider is not configured or approved, show unavailable/needs setup, never a fake authorization or raw token.

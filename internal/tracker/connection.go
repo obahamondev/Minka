@@ -126,7 +126,7 @@ func (c Client) Probe(ctx context.Context, branch string) (Connection, error) {
 		if err := c.call(ctx, "POST", "", body, &result, false); err != nil {
 			return Connection{}, err
 		}
-		if len(result.Errors) != 0 || result.Data.Team.ID != b.Scope || result.Data.Team.Issues.Nodes == nil {
+		if len(result.Errors) != 0 || result.Data.Team.ID != b.Scope || result.Data.Team.Issues.Nodes == nil || len(result.Data.Team.Issues.Nodes) > 1 {
 			return Connection{}, Denied
 		}
 		out.Resource = b.Scope

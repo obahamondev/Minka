@@ -74,7 +74,7 @@ func (c Client) Source() (Binding, error) {
 }
 func (c Client) base() (string, error) {
 	b := c.Binding
-	if !domain.ID(b.ID) || !domain.ID(b.Project) || b.Ready == "" || !atom.MatchString(b.Scope) && b.Provider != "github" {
+	if !c.Target.ValidFor(b) || !domain.ID(b.ID) || !domain.ID(b.Project) || b.Ready == "" || !atom.MatchString(b.Scope) && b.Provider != "github" {
 		return "", Denied
 	}
 	switch b.Provider {
@@ -206,7 +206,22 @@ func (c Client) exchange(ctx context.Context, method, path string, payload, out 
 	defer resp.Body.Close()
 	// GitHub also reports exhausted limits with HTTP 403. Honor the
 	// advertised pause without sleeping inside an agent or SQL transaction.
-	if resp.StatusCode == 429 || resp.StatusCode == 403 && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0") {
+	linearLimit := false
+	if c.Binding.Provider == "linear" && (resp.StatusCode == 400 || resp.StatusCode == 429) {
+		// Linear can report rate limiting through GraphQL's error extension
+		// with HTTP 400 instead of HTTP 429. Do not return upstream messages.
+		var limited struct {
+			Errors []struct{ Extensions struct{ Code string } }
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&limited) == nil {
+			for _, v := range limited.Errors {
+				if v.Extensions.Code == "RATELIMITED" {
+					linearLimit = true
+				}
+			}
+		}
+	}
+	if linearLimit || resp.StatusCode == 429 || resp.StatusCode == 403 && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0") {
 		seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
 		if seconds <= 0 {
 			if until, e := http.ParseTime(resp.Header.Get("Retry-After")); e == nil {
@@ -216,7 +231,17 @@ func (c Client) exchange(ctx context.Context, method, path string, payload, out 
 		if reset, e := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); e == nil && reset > c.now().Unix() {
 			seconds = max(seconds, int(reset-c.now().Unix()))
 		}
-		return RetryAfter{time.Duration(max(10, min(seconds, 3600))) * time.Second}
+		if c.Binding.Provider == "linear" {
+			for _, name := range []string{"X-RateLimit-Requests-Reset", "X-RateLimit-Complexity-Reset"} {
+				if stamp, e := strconv.ParseInt(resp.Header.Get(name), 10, 64); e == nil && stamp > c.now().UnixMilli() {
+					seconds = max(seconds, int((stamp-c.now().UnixMilli()-1)/1000)+1)
+				}
+			}
+			if seconds <= 0 {
+				seconds = 60
+			}
+		}
+		return RetryAfter{time.Duration(max(10, min(seconds, 86400))) * time.Second}
 	}
 	switch resp.StatusCode {
 	case 404:

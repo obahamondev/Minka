@@ -86,7 +86,11 @@ func (c Client) linearPage(ctx context.Context, cursor string, recovering bool) 
 		return nil, "", Malformed
 	}
 	next := ""
-	if issues.PageInfo.HasNextPage {
+	more := issues.PageInfo.HasNextPage
+	if more == nil && c.Target.ResourceID != "" {
+		return nil, "", Malformed
+	}
+	if more != nil && *more {
 		next = issues.PageInfo.EndCursor
 		if next == "" || !validNext(cursor, next) {
 			return nil, "", Malformed

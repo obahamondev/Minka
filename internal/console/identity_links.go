@@ -182,6 +182,15 @@ func pendingIdentity(tx *sql.Tx, s session, now int64) (linkRequest, error) {
 	return l, e
 }
 
+func (c *Server) acceptsIdentity(provider string, id loginprovider.Identity) bool {
+	if dir, ok := c.providers.(interface {
+		Accepts(string, loginprovider.Identity) bool
+	}); ok {
+		return dir.Accepts(provider, id)
+	}
+	return loginprovider.ValidForProvider(provider, id)
+}
+
 func (c *Server) links(w http.ResponseWriter, r *http.Request) {
 	options := []object{}
 	err := c.s.write(r.Context(), func(tx *sql.Tx) error {
@@ -207,7 +216,7 @@ func (c *Server) links(w http.ResponseWriter, r *http.Request) {
 				return e
 			}
 			for _, p := range names {
-				if loginprovider.ValidForProvider(p, id) {
+				if c.acceptsIdentity(p, id) {
 					linked[p] = true
 				}
 			}
@@ -217,7 +226,7 @@ func (c *Server) links(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, p := range names {
 			info := object{"provider": p, "linked": linked[p]}
-			if l.provider == p {
+			if l.provider == p && c.acceptsIdentity(p, l.identity) {
 				hint := "••••"
 				if n := len(l.identity.Subject); n >= 8 {
 					hint += l.identity.Subject[n-4:]
@@ -264,7 +273,7 @@ func (c *Server) linkConfirm(w http.ResponseWriter, r *http.Request) {
 		if e != nil {
 			return e
 		}
-		if l.provider != p || !slices.Contains(c.providers.Names(), p) || subtle.ConstantTimeCompare([]byte(l.confirmation(active)), []byte(input.ID)) != 1 {
+		if l.provider != p || !slices.Contains(c.providers.Names(), p) || !c.acceptsIdentity(p, l.identity) || subtle.ConstantTimeCompare([]byte(l.confirmation(active)), []byte(input.ID)) != 1 {
 			return domain.ErrStale
 		}
 		if _, e = tx.Exec("DELETE FROM identity_links WHERE request_id=?", l.id); e != nil {

@@ -204,7 +204,8 @@ func (c Client) matchProjectIssue(d IssueDraft, raw any) (IssueReceipt, error) {
 			return IssueReceipt{}, domain.ErrUnknown
 		}
 		out.ID, out.Number, out.URL = i.ID, i.Identifier, linearURL(i.URL, i.Identifier)
-		out.DependenciesClear = i.InverseRelations.Nodes != nil && len(i.InverseRelations.Nodes) == 0 && !i.InverseRelations.PageInfo.HasNextPage
+		more := i.InverseRelations.PageInfo.HasNextPage
+		out.DependenciesClear = i.InverseRelations.Nodes != nil && len(i.InverseRelations.Nodes) == 0 && more != nil && !*more
 	default:
 		return IssueReceipt{}, domain.ErrUnknown
 	}
