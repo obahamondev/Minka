@@ -18,6 +18,12 @@ These results are pinned to their own source revisions. Run checks for any newer
 | S1 | **PASS, isolated drill only.** The [packaged console test](https://github.com/obahamondev/Minka/actions/runs/52621878863/job/162838195786) on `9ad0b98` exercised local TLS, scoped events, backup and restore. | **PENDING, staging.** Service owner supplies the approved installation, credentials, reversible data plan, SLO window and alert recipient. |
 | P1 | **PENDING.** No traffic, production URL, live observation window or approved rollback destination. | Release owner authorizes the exact candidate, environment and cost limit after S1. |
 
+### Frontend build inputs
+
+On [17817f8](https://github.com/obahamondev/Minka/actions/runs/52626067165/job/162852378259), the final image passed its scan. The separate frontend inventory reported 21 HIGH or CRITICAL findings and three other findings. The quality lock had none. That distinction matters when assessing the build environment.
+
+This branch pins the archive dependency of `@mapbox/node-pre-gyp@2.0.3` and the glob matcher of `readdir-glob@3.0.1` under those two parents only. Check `npm ci --ignore-scripts --no-audit --no-fund` and `npm ls tar minimatch --all` from `frontend`. Review the Nuxt build and browser journey plus both per-lock counts in the new SHA's `npm.json`. Retire each override when that parent supports a patched release directly. Keep the prior pair of package files together for rollback to a private checkout. A rollback requires a fresh scan before promotion.
+
 ## Authorized rehearsal sequence
 
 1. **Freeze the source.** Use a clean, isolated checkout of the approved SHA. Verify [all four CI suites](../README.md#verify-an-integration-run) against the same branch and attempt of each run. Retain job links, hashes and the reviewed SBOM before expiry. Capture the Docker configuration and uncompressed layer digests. A transport archive can have different headers. Offline CDK output compares templates only.
