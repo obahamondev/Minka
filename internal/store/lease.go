@@ -31,7 +31,7 @@ func (t *transaction) check(id, node string, epoch int64) (*Run, error) {
 func (t *transaction) wait(r *Run, n workflow.Node, kind string, watch *Watch) error {
 	subject := domain.Key(r.ID, n.ID, kind, r.Input(n), r.Version, r.Profile.Policy, r.Deadline)
 	if watch != nil {
-		if kind != "source_signal" || !watch.valid(n.ID) || r.Workflow.Mode == "fixture" || r.Workflow.Mode == "pilot" || n.Kind != "check" {
+		if kind != "source_signal" || !watch.valid(n.ID) || r.Workflow.Mode == "fixture" || r.Workflow.Mode == "pilot" || n.Kind != "check" && n.ID != "merge" {
 			return domain.ErrDenied
 		}
 		subject = domain.Key(subject, *watch)
@@ -47,6 +47,13 @@ func (t *transaction) wait(r *Run, n workflow.Node, kind string, watch *Watch) e
 		}
 	}
 	if watch != nil {
+		if n.ID == "merge" {
+			gate := r.Records["ci_merge_gate"].Approval
+			if gate == nil {
+				return domain.ErrDenied
+			}
+			r.Wait.Expires = min(r.Wait.Expires, gate.Expires)
+		}
 		r.Wait.InspectAt = t.now + 60
 	}
 	r.State = "waiting"
@@ -312,7 +319,7 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 		rec.State = action
 		r.State = action
 	case "event":
-		if n.Kind != "check" || !domain.ID(result.Reason) {
+		if n.Kind != "check" && (n.ID != "merge" || result.Watch == nil) || !domain.ID(result.Reason) {
 			return domain.ErrInvalid
 		}
 		if result.Watch != nil {

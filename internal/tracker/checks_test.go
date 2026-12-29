@@ -51,7 +51,7 @@ func TestHeadReviewAndCheckBinding(t *testing.T) {
 					return reply(200, fmt.Sprintf(`{"state":"open","user":{"id":3},"base":{"sha":%q,"ref":"main","repo":{"full_name":"demo/service"}},"head":{"sha":%q,"repo":{"full_name":"demo/service"}}}`, base, sha)), nil
 				}
 			})
-			out, e := c.Pull(t.Context(), 17, head, domain.Key("spec"), ReviewPolicy{"main", []int64{4}, []RequiredCheck{{"build", 42}}})
+			out, e := c.Pull(t.Context(), 17, head, domain.Key("spec"), ReviewPolicy{Base: "main", Reviewers: []int64{4}, Checks: []RequiredCheck{{"build", 42}}})
 			if (e == nil) != (mode == "pass") || e == nil && !domain.Digest(out.Subject) {
 				t.Fatal(e, out)
 			}

@@ -18,6 +18,7 @@ type ReviewPolicy struct {
 	Base      string
 	Reviewers []int64
 	Checks    []RequiredCheck
+	Mergers   []int64 `json:",omitempty"`
 }
 type PullEvidence struct {
 	Head, Base, ReviewDigest, Subject string
@@ -75,6 +76,61 @@ func (c Client) Checks(ctx context.Context, sha string, required []RequiredCheck
 	return checks, nil
 }
 
+func (c Client) reviewChecks(ctx context.Context, path string, author int64, sha string, p ReviewPolicy) ([]release.Check, string, error) {
+	if author <= 0 || len(p.Reviewers) == 0 {
+		return nil, "", Denied
+	}
+	type review struct {
+		ID     int64
+		User   struct{ ID int64 }
+		State  string
+		Commit string `json:"commit_id"`
+	}
+	readReviews := func() ([]review, error) {
+		var list []review
+		if err := c.call(ctx, "GET", path+"/reviews?per_page=100", nil, &list, false); err != nil {
+			return nil, err
+		}
+		if len(list) >= 100 {
+			return nil, domain.ErrWait
+		}
+		return list, nil
+	}
+	reviews, e := readReviews()
+	if e != nil {
+		return nil, "", e
+	}
+	seen := map[int64]bool{}
+	for _, required := range p.Reviewers {
+		if required <= 0 || required == author || seen[required] {
+			return nil, "", Denied
+		}
+		seen[required] = true
+		approved := false
+		for _, review := range reviews {
+			if review.User.ID == required && review.State != "COMMENTED" && review.State != "PENDING" {
+				approved = review.State == "APPROVED" && review.Commit == sha && review.ID > 0
+			}
+		}
+		if !approved {
+			return nil, "", domain.ErrWait
+		}
+	}
+	checks, e := c.Checks(ctx, sha, p.Checks)
+	if e != nil {
+		return nil, "", e
+	}
+	updated, e := readReviews()
+	if e != nil {
+		return nil, "", e
+	}
+	if domain.Key(updated) != domain.Key(reviews) {
+		return nil, "", domain.ErrStale
+	}
+
+	return checks, domain.Key(reviews), nil
+}
+
 // Pull re-reads the actual head after checking the latest review from
 // every required reviewer. It supplies evidence only, never merges.
 func (c Client) Pull(ctx context.Context, n int, sha, spec string, p ReviewPolicy) (PullEvidence, error) {
@@ -109,52 +165,9 @@ func (c Client) Pull(ctx context.Context, n int, sha, spec string, p ReviewPolic
 	if e != nil {
 		return out, e
 	}
-	type review struct {
-		ID     int64
-		User   struct{ ID int64 }
-		State  string
-		Commit string `json:"commit_id"`
-	}
-	readReviews := func() ([]review, error) {
-		var list []review
-		if err := c.call(ctx, "GET", path+"/reviews?per_page=100", nil, &list, false); err != nil {
-			return nil, err
-		}
-		if len(list) >= 100 {
-			return nil, domain.ErrWait
-		}
-		return list, nil
-	}
-	reviews, e := readReviews()
+	checks, reviews, e := c.reviewChecks(ctx, path, pr.User.ID, sha, p)
 	if e != nil {
 		return out, e
-	}
-	seen := map[int64]bool{}
-	for _, required := range p.Reviewers {
-		if required <= 0 || required == pr.User.ID || seen[required] {
-			return out, Denied
-		}
-		seen[required] = true
-		approved := false
-		for _, review := range reviews {
-			if review.User.ID == required && review.State != "COMMENTED" && review.State != "PENDING" {
-				approved = review.State == "APPROVED" && review.Commit == sha && review.ID > 0
-			}
-		}
-		if !approved {
-			return out, domain.ErrWait
-		}
-	}
-	checks, e := c.Checks(ctx, sha, p.Checks)
-	if e != nil {
-		return out, e
-	}
-	updated, e := readReviews()
-	if e != nil {
-		return out, e
-	}
-	if domain.Key(updated) != domain.Key(reviews) {
-		return out, domain.ErrStale
 	}
 	again, e := read()
 	if e != nil {
@@ -163,7 +176,7 @@ func (c Client) Pull(ctx context.Context, n int, sha, spec string, p ReviewPolic
 	if again != pr {
 		return out, domain.ErrStale
 	}
-	out = PullEvidence{Head: sha, Base: pr.Base.SHA, Checks: checks, ReviewDigest: domain.Key(reviews)}
+	out = PullEvidence{Head: sha, Base: pr.Base.SHA, Checks: checks, ReviewDigest: reviews}
 	out.Subject = domain.Key(c.Binding.Scope, n, p, spec, out)
 	return out, nil
 }

@@ -17,7 +17,7 @@ func (w Watch) valid(node string) bool {
 		return false
 	}
 	switch node {
-	case "ci":
+	case "ci", "merge":
 		return w.Pull > 0 && w.Environment == ""
 	case "post_merge_ci":
 		return w.Pull == 0 && w.Environment == ""
