@@ -25,6 +25,7 @@ type setupReport struct {
 func accessCheck(args []string, out io.Writer) error {
 	f := flag.NewFlagSet("access-check", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	form := f.Bool("form", false, "render the public-only offline registration form")
 	origin := f.String("origin", "https://127.0.0.1:8443", "operator HTTPS origin")
 	providers := f.String("login-providers", "", "private login registrations")
 	login := f.String("require-login", "", "github, google or microsoft")
@@ -36,6 +37,18 @@ func accessCheck(args []string, out io.Writer) error {
 	create := f.Bool("require-create", false, "also require a separate creation reference")
 	if e := f.Parse(args); e != nil || f.NArg() != 0 || domain.Sensitive([]byte(*origin)) {
 		return domain.ErrInvalid
+	}
+	if *form {
+		valid := true
+		f.Visit(func(arg *flag.Flag) {
+			if arg.Name != "origin" && arg.Name != "form" {
+				valid = false
+			}
+		})
+		if !valid {
+			return domain.ErrInvalid
+		}
+		return registrationForm(out, *origin)
 	}
 	if *login != "" && *login != "github" && *login != "google" && *login != "microsoft" {
 		return domain.ErrInvalid

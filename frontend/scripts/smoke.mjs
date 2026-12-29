@@ -2,7 +2,8 @@
 // no external providers, no model calls and no deployment. A temporary local
 // owner and second actor are provisioned only for this isolated test.
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtemp, readFile, mkdir, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createHash, randomBytes, X509Certificate } from 'node:crypto'
@@ -28,6 +29,82 @@ function provision(action, name, password) {
     env: { PATH: process.env.PATH, HOME: root, LANG: 'C' },
   })
   if (r.status !== 0) throw Error('Local user provisioning failed: ' + r.status)
+}
+async function checkRegistration(browser) {
+  const ctx = await browser.newContext({ offline: true, viewport: { width: 390, height: 844 } })
+  const page = await ctx.newPage()
+  const url = pathToFileURL(join(root, 'register.html'))
+  const errors = []
+  const cli = (...args) => spawnSync(bin, ['access-check', ...args], {
+    cwd: root, encoding: 'utf8', env: { HOME: root, LANG: 'C', PATH: process.env.PATH },
+  })
+  page.on('request', (r) => { if (r.url() !== url.href) errors.push('network') })
+  page.on('pageerror', () => errors.push('script'))
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('browser') })
+  const source = cli('-form', '-origin', 'https://operator.example.invalid')
+  expect(source.status).toBe(0)
+  await writeFile(url, source.stdout, { mode: 0o600 })
+  await page.goto(url.href)
+  const el = (id) => page.locator('#' + id)
+  const fill = async (values) => {
+    for (const [id, value] of Object.entries(values)) await el(id).fill(value)
+  }
+  const tenant = '12345678-0000-4000-8000-123456789012'
+  const ms = '11111111-0000-4000-8000-123456789012'
+  for (const [key, client] of Object.entries({
+    google: '1234-synthetic.apps.googleusercontent.com', microsoft: ms, github: 'A'.repeat(20),
+  })) {
+    await el('login').selectOption(key)
+    await expect(el('callback')).toHaveText('https://operator.example.invalid/api/v1/auth/' + key + '/callback')
+    await expect(el('client')).toHaveValue('')
+    await fill({ client })
+    if (key === 'microsoft') {
+      await expect(el('draftLogin')).not.toContainText(ms)
+      await fill({ tenant })
+    }
+    const draft = JSON.parse(await el('draftLogin').textContent())
+    expect(Object.keys(draft)).toEqual([key])
+    expect(draft[key].client_id).toBe(client)
+    expect(draft[key].client_secret_file).toBe('PRIVATE_PATH/' + key + '.secret')
+    expect(draft[key].tenant_id).toBe(key === 'microsoft' ? tenant : undefined)
+  }
+  await el('lang').click()
+  await expect(page.locator('html')).toHaveAttribute('lang', 'es')
+  const ids = { workspace: 'w'.repeat(26), project: 'p'.repeat(26), actor: 'a'.repeat(26) }
+  await fill(ids)
+  for (const [provider, fields] of Object.entries({
+    jira: { site: 'test', scope: 'TEST', resource: '25', extra: '7', repo: 'test/products' },
+    linear: { scope: tenant, extra: ms, repo: 'test/products' },
+    github: { scope: 'test/products', resource: '42' },
+  })) {
+    await el('tracker').selectOption(provider)
+    await expect(el('draftTracker')).not.toContainText('read_ref')
+    await fill({ ...fields, alias: 'review', branch: 'test', base: 'c'.repeat(40) })
+    const draft = await el('draftTracker').textContent()
+    const [grant] = JSON.parse(draft)
+    expect(grant.create_ref).toBeUndefined()
+    expect(grant.provider).toBe(provider)
+    const dir = join(root, 'reader-' + provider)
+    await mkdir(dir, { mode: 0o700 })
+    await writeFile(join(dir, 'bindings.json'), draft, { mode: 0o600 })
+    const check = cli('-tracker-bindings', dir, '-alias', 'review',
+      '-workspace', ids.workspace, '-project', ids.project, '-actor', ids.actor)
+    expect(check.status).toBe(1)
+    expect(JSON.parse(check.stdout)).toMatchObject({
+      provider_requests: 0, live_verified: false, tracker: {
+        provider, read: 'reference_unavailable', create: 'not_configured', repository_pinned: true,
+      },
+    })
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await auditPage(page, 'offline-registration')
+  await el('reset').focus()
+  await page.keyboard.press('Enter')
+  await expect(el('draftTracker')).not.toContainText('read_ref')
+  await expect(el('draftLogin')).not.toContainText('client_id')
+  expect(errors).toEqual([])
+  await ctx.close()
+  result.checks.push('Offline registration for three login providers and three read-only grants, no credentials or network')
 }
 let proc, browser
 const messages = []
@@ -79,6 +156,7 @@ try {
     ...(process.env.CHROMIUM_BIN ? { executablePath: process.env.CHROMIUM_BIN } : {}),
     args: ['--ignore-certificate-errors-spki-list=' + spki],
   })
+  await checkRegistration(browser)
   if (process.env.MINKA_VERIFY_TOUR === '1') await checkPilot(browser, bin, root, out)
   const context = await browser.newContext({ viewport: { width: 1440, height: 950 } })
   const page = await context.newPage()
@@ -1203,6 +1281,7 @@ try {
   result.denied = denied
   if (process.env.MINKA_VERIFY_TOUR === '1') {
     result.accessibility = verifiedScans([
+      'offline-registration',
       'pilot-ticket',
       'pilot-design',
       'pilot-qa',
@@ -1220,7 +1299,7 @@ try {
       'recorded-mobile',
     ])
     result.checks.push(
-      'Automated WCAG checks across 15 rendered states, with incomplete rules kept for manual review',
+      'Automated WCAG checks across 16 rendered states, with incomplete rules kept for manual review',
     )
     await verifyTour(browser, out, result)
   }

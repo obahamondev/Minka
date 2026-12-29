@@ -2,6 +2,27 @@
 
 Run `minka access-check` locally as the operator. It prints JSON with the three callback URLs, protocol names, missing registrations and optionally the state of one named tracker grant. It runs without a database, account login or network. It reads the supplied registration and binding metadata. It checks secret file metadata without opening the secret files.
 
+## Prepare the two registrations offline
+
+```sh
+umask 077
+minka access-check -form -origin "$ORIGIN" > registration.html
+```
+
+Open the file locally. It accepts public identifiers, displays the precise callback and drafts one login entry and one **read-only** tracker entry. It makes no network calls. Switch between English and Spanish. Save only reviewed JSON on the operator host. Close the page to discard inputs. Never send a populated form, private identifier, credential or grant file to a public repository. The form has no write or consent option. The operator must validate IDs with the provider and must not replace an existing registration or reset its revision to 1.
+
+| Test login | Open from an operator account | Minimum public details |
+|---|---|---|
+| Google | [Google Auth Platform](https://console.cloud.google.com/auth/clients) → dedicated TEST project → web application | Client ID and exact Google redirect URI. Permit only the intended tester, `openid` with PKCE. |
+| GitHub | [Developer settings](https://github.com/settings/developers) → dedicated OAuth App | Public client ID, exact HTTPS home and GitHub callback, PKCE, no requested scopes. Keep repository permissions separate. |
+| Microsoft | [Entra](https://entra.microsoft.com/) → App registrations → single-tenant web app | Directory ID and application ID as lowercase UUIDs, exact Microsoft callback and `openid` with PKCE. No Graph data permissions. |
+
+Install approved client secrets through the operator's private channel. Change `PRIVATE_PATH` in each entry to the absolute private directory. Merge only the selected keys in the operator JSON. Keep each secret in a distinct regular 0600 file owned by the service account, with no links. Use one canonical HTTPS origin and TLS certificate trusted by the test browser. The operator first creates the local user. In Settings, start a link from the intended account, reconfirm the local password and check the masked provider identity before confirming. Sign out, then use the provider login. Check `GET /api/v1/session`, rotate once, and verify that the old cookie fails. Revoke the session and verify HTTP 401. Retain the controller SHA, outcome, provider, time, pseudonymous audit references and response codes. Do not retain callback URLs with query parameters, identity claims, cookies or headers.
+
+For GitHub use one designated test repository with read access to Metadata, Contents and Issues. For Jira use a site label and one browsable project with an optional board. For Linear use a read key limited to the selected team and optionally a project. Obtain immutable numeric IDs or team IDs independently. Use the reviewed branch head. Jira and Linear do not attest to the Git repository. Place each read credential only at its unique private `read_ref` in a 0700 grants directory. Grant files and `bindings.json` are 0600. Restart on approved registration changes. Check a synthetic issue only after a successful connection test and explicit owner designation. A new issue, update or status publication needs separate authority. Removing a reference blocks further operations. Revoke the grant upstream as well.
+
+## Check the installed metadata
+
 For a first install, choose the exact public HTTPS origin used by your installation. The local default is `https://127.0.0.1:8443`. Register only a callback accepted by the chosen provider for the intended deployment.
 
 ```sh
