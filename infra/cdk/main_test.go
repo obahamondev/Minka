@@ -52,7 +52,7 @@ func TestEvidenceStack(t *testing.T) {
 		switch r.Type {
 		case "AWS::ECR::Repository":
 			if p.ImageTagMutability != "IMMUTABLE" || !p.ImageScanningConfiguration.ScanOnPush || p.EncryptionConfiguration.EncryptionType != "AES256" {
-				t.Fatal("ECR security drift")
+				t.Fatalf("ECR settings: tags=%q scan=%t encryption=%q", p.ImageTagMutability, p.ImageScanningConfiguration.ScanOnPush, p.EncryptionConfiguration.EncryptionType)
 			}
 		case "AWS::S3::Bucket":
 			a := p.PublicAccessBlockConfiguration

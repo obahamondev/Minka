@@ -71,7 +71,7 @@ jobs:
             )
           done
       - name: Report worker readiness without granting a session
-        if: inputs.project_checks
+        if: always() && inputs.project_checks && steps.verify.outcome == 'success'
         shell: bash
         run: |
           set -euo pipefail
