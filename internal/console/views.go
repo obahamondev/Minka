@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"path/filepath"
 	"strconv"
 
 	"github.com/obahamondev/Minka/internal/domain"
@@ -155,9 +154,20 @@ func inspect(q *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	blockers := []string{"worker_not_authorized", "repository_unverified"}
+	blockers := []string{"worker_not_authorized"}
+	repoVerified := false
+	if p.Config.Tracker == "github" && ranks[q.role] >= ranks["editor"] {
+		link, e := q.connection(p)
+		if e != nil {
+			return nil, e
+		}
+		repoVerified = link.Receipt != nil
+	}
+	if !repoVerified {
+		blockers = append(blockers, "repository_unverified")
+	}
 	out := object{"ticket": t, "plan": p, "phases": stages, "timeline": summary, "worker_authorized": false, "role": q.role, "phase": "intake",
-		"usage": object{"tokens": nil, "estimated_usd": nil, "settled_usd": nil, "source": "unknown"}, "eta": nil, "blockers": blockers, "issue_url": nil, "execution": "intake_only"}
+		"repository_verified": repoVerified, "usage": object{"tokens": nil, "estimated_usd": nil, "settled_usd": nil, "source": "unknown"}, "eta": nil, "blockers": blockers, "issue_url": nil, "execution": "intake_only"}
 	if t.Issue != nil {
 		out["issue_url"] = t.Issue.URL
 		out["tracker_sync"] = "creation_verified"
@@ -175,18 +185,14 @@ func inspect(q *request) (any, error) {
 	}
 	var run *store.Run
 	if t.Run != "" {
-		if !slug.MatchString(q.p) || !private(filepath.Join(q.c.s.root, "runs-"+q.p, "state.sqlite"), false) {
-			return nil, errMethod
-		}
-		db, e := q.c.s.ledger(q.r.Context(), q.p)
+		obs, e := q.observe(t, p)
 		if e != nil {
-			return nil, errMethod
+			return nil, e
 		}
-		defer db.Close()
-		run, e = db.Load(q.r.Context(), t.Run)
-		if e != nil || run.Profile.Policy != p.Digest || domain.Key(run.Item) != domain.Key(t.item(p)) || run.Workflow.Hash() != p.Workflow {
-			return nil, domain.ErrCorrupt
-		}
+		run = obs.Run
+		out["usage"] = usageView(obs.Budget)
+		out["state_seconds"] = intervals(obs.Events, q.now)
+		out["activity"] = fmt.Sprintf("%s/workspaces/%s/projects/%s/tickets/%s/activity?revision=%d", api, q.w, q.p, q.t, t.Scope.Revision)
 		out["run_state"] = run.State
 		out["run_version"] = run.Version
 	} else {

@@ -141,6 +141,8 @@ func main() {
 	path := scope + "/tickets/" + id
 	view := get(path)
 	check(view["run_state"] == "queued" && view["worker_authorized"] == false && len(view["phases"].([]any)) == 7, "unexpected workflow progress")
+	activity := get(view["activity"].(string))
+	check(activity["run_id"] == view["ticket"].(obj)["run_id"] && len(activity["events"].([]any)) == 1 && len(activity["attempts"].([]any)) == 0 && activity["usage"].(obj)["tokens"] == nil && activity["usage"].(obj)["settled_usd"] == nil, "unexpected activity or inferred cost")
 	snap := get(scope + "/snapshot")
 	check(len(snap["tickets"].([]any)) == 1, "duplicate projection")
 	d["Project"] = p
@@ -163,5 +165,5 @@ func main() {
 	request(reviewURL, nil, "", 401)
 	must(srv.Process.Signal(os.Interrupt))
 	must(srv.Wait())
-	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "sse": "resumed", "logged_out_export": 401, "worker_authorized": false, "provider_turns": 0})))
+	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "sse": "resumed", "logged_out_export": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
 }

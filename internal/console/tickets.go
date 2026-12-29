@@ -261,7 +261,7 @@ func (c *Server) reconcile(ctx context.Context, limit int, w, pid string) (int, 
 			}
 			defer db.Close()
 			item := t.item(p)
-			profile := store.Profile{Project: q.p, Version: "console-v1", Policy: p.Digest, Base: p.Config.Base, Target: "inbox", Build: "disabled", Scenario: "intake"}
+			profile := q.profile(p)
 			delivery := domain.Key("admission.v1", t.Digest)
 			a, e := db.Admit(ctx, item, delivery, g, profile)
 			if e != nil {
