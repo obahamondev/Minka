@@ -73,3 +73,42 @@ export async function readReview(client: Source, base: string, cursor: string, r
     throw Error('stale_review')
   return detail
 }
+
+// A missing reply is resolved only by the freshly authorized, final record
+// of this same actor, exact immutable subject and complete answer.
+export function recordedDecision(
+  ref: ReviewRef,
+  actor: string,
+  body: Record<string, unknown>,
+  item: Inbox & { allowed_decisions: string[] },
+) {
+  const state =
+    body.decision === 'approve'
+      ? 'approved'
+      : body.decision === 'reject'
+        ? 'rejected'
+        : body.decision === 'answer'
+          ? 'answered'
+          : ''
+  const value = item.answer
+  return !!(
+    state &&
+    actor &&
+    item.responder === actor &&
+    item.id === ref.id &&
+    item.ticket === ref.ticket &&
+    item.subject === ref.subject &&
+    item.revision === ref.revision &&
+    item.status === state &&
+    item.allowed_decisions.length === 0 &&
+    value &&
+    body.subject === ref.subject &&
+    body.revision === ref.revision &&
+    typeof body.reason === 'string' &&
+    body.reason.trim() &&
+    typeof body.answer === 'string' &&
+    ['subject', 'revision', 'decision', 'reason', 'answer', 'manifest_digest'].every(
+      (key) => body[key] === value[key],
+    )
+  )
+}

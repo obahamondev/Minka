@@ -558,9 +558,36 @@ try {
   const approve = review.getByRole('button', { name: 'Approve reviewed request' })
   await expect(approve).toBeEnabled()
   await p2.screenshot({ path: join(out, 'minka-inbox.png') })
+  // Drop only the response after the second actor's real POST has landed.
+  // Reconciliation must use the authorized read path, with no repeat POST.
+  let decisionsSent = 0
+  const countDecisions = (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/decision')) decisionsSent++
+  }
+  p2.on('request', countDecisions)
+  await p2.evaluate(() => {
+    const send = window.fetch.bind(window)
+    window.fetch = async (url, init) => {
+      const reply = await send(url, init)
+      if (typeof url === 'string' && url.endsWith('/decision') && init?.method === 'POST' && reply.ok) {
+        window.fetch = send
+        await reply.arrayBuffer()
+        throw new TypeError('Synthetic decision acknowledgement loss')
+      }
+      return reply
+    }
+  })
   await approve.click()
   await expect(review).toHaveCount(0)
+  await expect(p2.getByText(/Decision confirmed from the server record/)).toBeVisible()
   await expect(p2.locator('.ticket-row').first()).toContainText('Approved')
+  p2.off('request', countDecisions)
+  if (decisionsSent !== 1 || (await p2.evaluate(() => !!sessionStorage.getItem('minka.commands.v1'))))
+    throw Error('Unresolved or repeated decision')
+  result.checks.push(
+    'A dropped reply after a real decision recovers the exact answer and responder with one POST',
+  )
+
   const versions = await p2.evaluate(async (p) => {
     const snapshot = await (await fetch(p + '/snapshot')).json()
     const ticket = snapshot.tickets[0]

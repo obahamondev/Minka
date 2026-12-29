@@ -48,6 +48,7 @@ export type Inbox = {
   status: string
   expires: number
   responder?: string
+  answer?: Obj
 }
 export type ReviewRef = Pick<Inbox, 'id' | 'ticket' | 'revision' | 'subject'>
 export type ReviewIndex = {
@@ -59,7 +60,7 @@ export type ReviewIndex = {
   pending: number
   as_of: number
   next_expiry: number
-  requests: (Omit<Inbox, 'proposal' | 'responder'> & { recorded_risk: boolean })[]
+  requests: (Omit<Inbox, 'proposal' | 'responder' | 'answer'> & { recorded_risk: boolean })[]
 }
 export type Config = {
   tracker: string

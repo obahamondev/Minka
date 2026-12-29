@@ -38,7 +38,7 @@ import DownloadDesign from './components/DownloadDesign.vue'
 import DesignSubmission from './components/DesignSubmission.vue'
 import ExecutionEvidence from './components/ExecutionEvidence.vue'
 import DecisionList from './components/DecisionList.vue'
-import { readIndex, readReview } from './reviewQueue'
+import { readIndex, readReview, recordedDecision } from './reviewQueue'
 import TicketThread from './components/TicketThread.vue'
 import ProjectMetrics from './components/ProjectMetrics.vue'
 import ProjectTimeline from './components/ProjectTimeline.vue'
@@ -125,6 +125,10 @@ const reviewSelected = ref<Inbox | null>(null),
   reviewReason = ref(''),
   reviewAnswer = ref('')
 const base = computed(() => (workspace.value && project.value ? scoped(workspace.value, project.value) : ''))
+const reconcileID = ref<string | null>(null)
+client.onReconcile = (path, id) => {
+  if (base.value && path.startsWith(base.value + '/')) reconcileID.value = id
+}
 const stages = computed(
   () => snapshot.value?.phases || ['intake', 'triage', 'spec', 'implement', 'qa_review', 'build', 'deploy'],
 )
@@ -298,6 +302,7 @@ function resetScope() {
   clearTimeout(reconnectTimer)
   snapshot.value = null
   inboxRead++
+  reconcileID.value = null
   readingReview.value = false
   expiresAt = 0
   inbox.value = null
@@ -1020,7 +1025,9 @@ async function decide(decision: string) {
       answer: decision === 'answer' ? reviewAnswer.value.trim() : '',
     }
     if (decision === 'approve' && hasPackage(r)) body.manifest_digest = reviewedManifest.value
-    const scope = base.value
+    const scope = base.value,
+      actor = session.value?.user.id,
+      operation = gen
     try {
       await client.post(`${scope}/inbox/${enc(r.id)}/decision`, body)
     } catch (e) {
@@ -1034,10 +1041,39 @@ async function decide(decision: string) {
         reviewedManifest.value = ''
         streamState.value = 'stale'
         await refreshSnapshot(true)
+        if (
+          e.status === 0 &&
+          gen === operation &&
+          actor &&
+          actor === session.value?.user.id &&
+          scope === base.value &&
+          snapshot.value
+        ) {
+          const cursor = snapshot.value.cursor
+          try {
+            const record = await readReview(client, scope, cursor, r)
+            if (
+              gen === operation &&
+              actor === session.value?.user.id &&
+              scope === base.value &&
+              cursor === snapshot.value?.cursor &&
+              recordedDecision(r, actor, body, record)
+            ) {
+              client.acknowledgeObservation(e)
+              notice.value = tr(
+                'Decision confirmed from the server record. No retry was sent.',
+                'Decisión confirmada con el registro del servidor. No se reenvió la solicitud.',
+              )
+              return
+            }
+          } catch (checkError) {
+            if (checkError instanceof ApiError && checkError.status === 401) throw checkError
+          }
+        }
       }
       throw e
     }
-    if (scope !== base.value) return
+    if (scope !== base.value || gen !== operation) return
     reviewSelected.value = null
     await refreshSnapshot(false)
     notice.value = tr(
@@ -1276,6 +1312,24 @@ onBeforeUnmount(() => {
           </div>
         </header>
         <main class="main">
+          <div v-if="reconcileID !== null" class="alert warning" role="alert">
+            <span
+              >{{
+                tr(
+                  'The command was recorded. Reconciliation is pending. Check the ticket or connection before retrying.',
+                  'El comando quedó registrado. La conciliación está pendiente. Comprueba el ticket o la conexión antes de reintentar.',
+                )
+              }}
+              <small v-if="reconcileID">{{ reconcileID }}</small></span
+            >
+            <Button
+              size="sm"
+              variant="ghost"
+              @click="reconcileID = null"
+              :aria-label="tr('Dismiss notice', 'Cerrar aviso')"
+              ><X :size="16"
+            /></Button>
+          </div>
           <div v-if="error" class="alert danger" role="alert">
             <CircleAlert :size="18" /><span>{{ error }}</span
             ><Button size="sm" variant="ghost" @click="error = ''" aria-label="Dismiss"
@@ -2186,6 +2240,14 @@ onBeforeUnmount(() => {
               tr('No reported blockers', 'Sin bloqueos reportados')
             }}</span>
           </div>
+          <p v-if="currentTicket.admission === 'pending' && !currentTicket.run_id" class="alert warning">
+            {{
+              tr(
+                'Ticket saved. A local queue receipt is pending. Refresh to check the run. Contact the operator if it stays pending.',
+                'Ticket guardado. Falta el recibo de admisión a la cola local. Actualiza para comprobar la ejecución. Si sigue pendiente, avisa al operador.',
+              )
+            }}
+          </p>
           <p v-if="detail.blockers?.includes('worker_not_authorized')" class="muted">
             {{
               tr(

@@ -1,4 +1,4 @@
-import { readIndex, readReview } from '../app/reviewQueue.ts'
+import { readIndex, readReview, recordedDecision } from '../app/reviewQueue.ts'
 import { ref, nextTick } from 'vue'
 import { waitForProjection } from '../app/draftGate.ts'
 import { changedFields } from '../app/delta.ts'
@@ -664,4 +664,58 @@ test('Design archive checks the selected route, digest and transport before down
   assert.equal((await archiveBytes(target, signal)).checksum, expected)
   changed = true
   await assert.rejects(archiveBytes(target, signal), /invalid_archive_digest/)
+})
+test('A lost decision requires the same responder, subject, revision, complete answer and final state', () => {
+  const ref = { id: 'id', ticket: 'T', subject: 'sha256:' + '1'.repeat(64), revision: 2 }
+  const body = {
+    revision: 2,
+    subject: ref.subject,
+    decision: 'approve',
+    reason: 'Reviewed',
+    answer: '',
+    manifest_digest: 'sha256:' + '2'.repeat(64),
+  }
+  const item = { ...ref, status: 'approved', responder: 'actor', allowed_decisions: [], answer: { ...body } }
+  assert.equal(recordedDecision(ref, 'actor', body, item), true)
+  for (const change of [
+    { status: 'pending' },
+    { responder: 'other' },
+    { id: 'new' },
+    { ticket: 'other' },
+    { revision: 1 },
+    { allowed_decisions: ['approve'] },
+    { answer: null },
+  ]) {
+    assert.equal(recordedDecision(ref, 'actor', body, { ...item, ...change }), false)
+  }
+  for (const k of Object.keys(body))
+    assert.equal(
+      recordedDecision(ref, 'actor', body, { ...item, answer: { ...body, [k]: 'mismatch' } }),
+      false,
+    )
+})
+
+test('Reconciliation notices require a successful scoped response and safe request id', async (t) => {
+  const client = new Client(),
+    notices = []
+  client.session = { user: { id: 'member' } }
+  client.onReconcile = (path, id) => notices.push([path, id])
+  const key = 'A'.repeat(26),
+    path = '/api/v1/workspaces/w/projects/p/tickets/confirm'
+  let id = key
+  t.mock.method(globalThis, 'fetch', async () =>
+    Response.json(
+      { accepted: true },
+      { headers: { 'X-Minka-Reconciliation': 'pending', 'X-Request-ID': id } },
+    ),
+  )
+  await client.get(path)
+  await client.request('/api/v1/auth/login', { method: 'POST' })
+  await client.request(path, { method: 'POST' })
+  id = 'unexpected field'
+  await client.request(path, { method: 'POST' })
+  assert.deepEqual(notices, [
+    [path, key],
+    [path, ''],
+  ])
 })

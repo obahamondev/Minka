@@ -108,6 +108,14 @@ class CommandJournal {
 export class Client {
   session: Session | null = null
   private journal = new CommandJournal()
+  private unresolved = new WeakMap<ApiError, PendingCommand>()
+  onReconcile?: (path: string, requestId: string) => void
+  acknowledgeObservation(error: ApiError) {
+    const pending = this.unresolved.get(error)
+    if (!pending) return
+    this.journal.acknowledge(pending)
+    this.unresolved.delete(error)
+  }
   async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     // APIs and exported review documents always stay on the same origin.
     if (!path.startsWith('/api/v1/') || path.startsWith('//')) throw new Error('Invalid API path')
@@ -131,6 +139,16 @@ export class Client {
         error.code || 'request_failed',
         error.request_id || res.headers.get('X-Request-ID') || '',
       )
+    }
+    if (
+      sent &&
+      sent === this.session &&
+      init.method === 'POST' &&
+      workspaceCommand(path) &&
+      res.headers.get('X-Minka-Reconciliation') === 'pending'
+    ) {
+      const id = res.headers.get('X-Request-ID') || ''
+      this.onReconcile?.(path, /^[A-Z2-7]{26}$/.test(id) ? id : '')
     }
     return res.json() as Promise<T>
   }
@@ -165,10 +183,12 @@ export class Client {
         ) {
           this.journal.acknowledge(pending)
         } else if (!(e instanceof ApiError)) {
-          throw new ApiError(
+          const unconfirmed = new ApiError(
             0,
             this.journal.survivesReload ? 'command_unconfirmed' : 'command_unconfirmed_in_memory',
           )
+          this.unresolved.set(unconfirmed, pending)
+          throw unconfirmed
         }
       }
       throw e
@@ -177,6 +197,7 @@ export class Client {
   clear() {
     this.session = null
     this.journal.clear()
+    this.unresolved = new WeakMap()
   }
 }
 export const api = '/api/v1'
