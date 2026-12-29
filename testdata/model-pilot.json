@@ -1,0 +1,14 @@
+{
+  "binding_id": "local:pilot",
+  "native_id": "42",
+  "project_id": "pilot",
+  "external_key": "PILOT-42",
+  "revision": "v1",
+  "updated_at": "2026-01-01T00:00:00Z",
+  "title": "Expose a local availability signal",
+  "description": "GET /ready returns 200 with a JSON status of ready",
+  "priority": 2,
+  "dependencies_known": true,
+  "state": "ready",
+  "dispatchable": true
+}

@@ -15,7 +15,6 @@ import (
 	"github.com/obahamondev/Minka/internal/artifacts"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/engine"
-	"github.com/obahamondev/Minka/internal/phase"
 	"github.com/obahamondev/Minka/internal/pilot"
 	"github.com/obahamondev/Minka/internal/store"
 	"github.com/obahamondev/Minka/internal/workflow"
@@ -75,8 +74,8 @@ func Connect(ctx context.Context, db store.State, objects artifacts.Store, w wor
 	return p, nil
 }
 func assemble(db store.State, objects artifacts.Store, w workflow.Workflow, c Config, item domain.Item) (*Pilot, error) {
-	if !strings.HasPrefix(item.Binding, "local:") || w.Validate() != nil || w.Mode != "pilot" {
-		return nil, domain.ErrDenied
+	if _, e := Prepare(item, w); e != nil {
+		return nil, e
 	}
 	roles, e := policy(item, w.Defaults.Budget, c)
 	if e != nil {
@@ -221,9 +220,7 @@ func (p *Pilot) Execute(ctx context.Context, s *engine.Step) error {
 	case "intake":
 		return s.Output.JSON("work-item.json", s.Run.Item)
 	case "triage":
-		t := phase.Triage{Route: "implement", Type: "feature", Priority: "P2", Risk: "low", Estimate: "small", Scope: []string{"main.go"}, Excluded: []string{"remote delivery"}, Evidence: []string{s.Run.Records["intake"].Output}}
-		t.Priority = t.EffectivePriority(p.item)
-		return s.Output.JSON("triage.json", t)
+		return s.Output.JSON("triage.json", triage(p.item, s.Run.Records["intake"].Output))
 	case "spec", "implement":
 		return p.executeRole(ctx, s, &session{p: p, step: s})
 	case "qa_plan":

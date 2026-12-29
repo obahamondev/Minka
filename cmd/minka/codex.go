@@ -72,12 +72,16 @@ func codex(ctx context.Context, args []string) error {
 		return domain.ErrInvalid
 	}
 	action := args[0]
+	if action == "prepare" {
+		return prepareTicket(args[1:])
+	}
 	f := flag.NewFlagSet("codex "+action, flag.ContinueOnError)
 	pg := f.String("postgres", "", "private TLS connection profile for migrated state")
 	file := f.String("worker", "", "private Linux worker profile")
 	ticket := f.String("ticket", "", "trusted local spool path")
 	root := f.String("state", ".minka/codex", "private state directory")
 	graph := f.String("workflow", "", "approved two-turn graph")
+	pin := f.String("request", "", "reviewed ticket and contract digest")
 	id := f.String("id", "", "run digest")
 	subject := f.String("subject", "", "exact spec gate subject")
 	feedback := f.String("feedback", "", "digest of requested changes")
@@ -104,10 +108,6 @@ func codex(ctx context.Context, args []string) error {
 	default:
 		return domain.ErrInvalid
 	}
-	profile, e := worker.Read(*file)
-	if e != nil {
-		return e
-	}
 	b, e := inputFile(*graph, minka.PilotWorkflow)
 	if e != nil {
 		return e
@@ -116,7 +116,28 @@ func codex(ctx context.Context, args []string) error {
 	if e != nil || w.Mode != "pilot" {
 		return domain.ErrDenied
 	}
-	cfg, e := profile.Config(ctx, func(context.Context) (domain.Item, error) { return readTicket(*ticket) })
+	current := func(context.Context) (domain.Item, error) {
+		item, err := readTicket(*ticket)
+		if err != nil {
+			return item, err
+		}
+		req, err := codexpilot.Prepare(item, w)
+		if err != nil {
+			return item, err
+		}
+		if *pin != "" && *pin != req.Digest() {
+			return item, domain.ErrStale
+		}
+		return item, nil
+	}
+	if _, e = current(ctx); e != nil {
+		return e
+	}
+	profile, e := worker.Read(*file)
+	if e != nil {
+		return e
+	}
+	cfg, e := profile.Config(ctx, current)
 	if e != nil {
 		return e
 	}
@@ -142,4 +163,32 @@ func codex(ctx context.Context, args []string) error {
 		return e
 	}
 	return summary(r)
+}
+func prepareTicket(args []string) error {
+	f := flag.NewFlagSet("codex prepare", flag.ContinueOnError)
+	ticket := f.String("ticket", "", "trusted local spool path")
+	graph := f.String("workflow", "", "approved two-turn graph")
+	if e := f.Parse(args); e != nil {
+		return e
+	}
+	if f.NArg() != 0 || *ticket == "" {
+		return domain.ErrInvalid
+	}
+	item, e := readTicket(*ticket)
+	if e != nil {
+		return e
+	}
+	raw, e := inputFile(*graph, minka.PilotWorkflow)
+	if e != nil {
+		return e
+	}
+	w, e := workflow.Parse(raw)
+	if e != nil {
+		return e
+	}
+	req, e := codexpilot.Prepare(item, w)
+	if e != nil {
+		return e
+	}
+	return printJSON(map[string]any{"request": req.Digest(), "scope": req, "authorized": false, "turns_started": 0})
 }
