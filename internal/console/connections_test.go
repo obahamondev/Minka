@@ -188,7 +188,7 @@ func TestControlMigrationPreservesIdentity(t *testing.T) {
 	}
 	defer s.Close()
 	var n int
-	if err = s.db.QueryRow("SELECT count(*) FROM users WHERE id='existing' AND (SELECT user_version FROM pragma_user_version)=2").Scan(&n); err != nil || n != 1 {
+	if err = s.db.QueryRow("SELECT count(*) FROM users WHERE id='existing' AND (SELECT user_version FROM pragma_user_version)=3").Scan(&n); err != nil || n != 1 {
 		t.Fatal("migration", err)
 	}
 }

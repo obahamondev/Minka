@@ -94,7 +94,7 @@ func (s *Store) migrate(ctx context.Context) error {
 				return e
 			}
 			version = 1
-		case app == applicationID && (version == 1 || version == 2):
+		case app == applicationID && version >= 1 && version <= 3:
 			var v int
 			if e := tx.QueryRowContext(ctx, "SELECT count(*) FROM users").Scan(&v); e != nil {
 				return e
@@ -106,12 +106,20 @@ func (s *Store) migrate(ctx context.Context) error {
 			if _, e := tx.ExecContext(ctx, connectionSchema); e != nil {
 				return e
 			}
-			if _, e := tx.ExecContext(ctx, "PRAGMA user_version=2"); e != nil {
+			version = 2
+		}
+		if version == 2 {
+			for _, migration := range []string{trackerSchema, portableSchema} {
+				if _, e := tx.ExecContext(ctx, migration); e != nil {
+					return e
+				}
+			}
+			if _, e := tx.ExecContext(ctx, "PRAGMA user_version=3"); e != nil {
 				return e
 			}
 		}
 		var countTables int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('connections','issue_deliveries')").Scan(&countTables); err != nil || countTables != 2 {
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('connections','issue_deliveries','tracker_polls','tracker_items','tracker_changes','portable_imports')").Scan(&countTables); err != nil || countTables != 6 {
 			return domain.ErrCorrupt
 		}
 		return nil
