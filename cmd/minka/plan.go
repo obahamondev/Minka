@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"github.com/obahamondev/Minka/internal/artifacts"
+	"github.com/obahamondev/Minka/internal/design"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/phase"
 	"os"
@@ -23,6 +24,8 @@ func plan(args []string) error {
 	design := f.String("design", "", "reviewable architecture JSON")
 	policy := f.String("policy", "", "trusted project constraints")
 	out := f.String("out", "", "new directory for the validated bundle")
+	workspace := f.String("workspace", "", "workspace ID for a scoped ticket preview")
+	source := f.String("ticket", "", "normalized ticket JSON for the review package")
 	if e := f.Parse(args); e != nil {
 		return e
 	}
@@ -42,7 +45,21 @@ func plan(args []string) error {
 		return e
 	}
 	b := artifacts.Bundle{}
-	if e = v.Write(b); e != nil {
+	scope := designScope(d, p)
+	if *source != "" || *workspace != "" {
+		var item domain.Item
+		if !domain.ID(*workspace) || jsonFile(*source, &item) != nil || item.Validate() != nil || item.Project != d.Project || item.Revision != d.Revision || item.Body != d.Requirement || item.Disposition() != "ready" {
+			return domain.ErrStale
+		}
+		scope.Workspace = *workspace
+		scope.Ticket = item.Native
+		scope.Input = domain.Key(item)
+	}
+	man, e := v.WriteReview(b, scope)
+	if e != nil {
+		return e
+	}
+	if _, e = phase.VerifyReview(b, p, scope); e != nil {
 		return e
 	}
 	hashes := map[string]string{}
@@ -72,5 +89,9 @@ func plan(args []string) error {
 			}
 		}
 	}
-	return printJSON(map[string]any{"plan": v.Delivery, "artifacts": hashes, "bundle": domain.Key(hashes), "authorized": false})
+	return printJSON(map[string]any{"plan": v.Delivery, "artifacts": hashes, "bundle": domain.Key(hashes), "authorized": false, "subject": man.Subject(), "review_digest": man.Digest(), "scope": scope, "ticket_bound": *source != ""})
+}
+
+func designScope(d phase.Design, p phase.Policy) design.Scope {
+	return design.Scope{Workspace: "offline", Project: d.Project, Ticket: "unbound", Revision: d.Revision, Input: domain.Key("offline", d.Requirement), Policy: domain.Key(p)}
 }

@@ -1,6 +1,7 @@
 package phase
 
 import (
+	"github.com/obahamondev/Minka/internal/design"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/workflow"
 	"slices"
@@ -10,6 +11,7 @@ import (
 // Design is the reviewable, provider-neutral architecture contract for a
 // hosted project. The local pilot has a deliberately narrower plan.
 type Design struct {
+	Review                                                                  design.Model `json:"review,omitzero"`
 	Project, Revision, Base, Requirement, Outcome, Risk, Rollout, Rollback  string
 	Runtime, Artifact, Build, Target, Staging, Production, Data             string
 	Security, Availability, Decision, Migration, MigrationCheck, ForwardFix string
@@ -108,7 +110,7 @@ func (d Design) Assess(p Policy) (Assessment, error) {
 			return Assessment{}, domain.ErrInvalid
 		}
 	}
-	manual := !p.LowRiskAuto || d.Risk != "low" || p.Target != d.Target || d.Destructive || d.NewScope || d.NewRegion || d.ProductionChange || d.Migration != "none" || d.CostMicros == nil || *d.CostMicros > 0
+	manual := d.Review.Schema != "" || !p.LowRiskAuto || d.Risk != "low" || p.Target != d.Target || d.Destructive || d.NewScope || d.NewRegion || d.ProductionChange || d.Migration != "none" || d.CostMicros == nil || *d.CostMicros > 0
 	return Assessment{Digest: domain.Key(p, d), Review: manual}, nil
 }
 
