@@ -160,7 +160,8 @@ func providerStatus(err error, now int64) (string, int64) {
 	case err == nil:
 		return "verified", 0
 	case errors.As(err, &rate):
-		return "rate_limited", now + max(1, int64(rate.Delay/time.Second))
+		// The receipt time was truncated to whole seconds.
+		return "rate_limited", now + 2 + int64((max(rate.Delay, time.Second)-1)/time.Second)
 	case errors.Is(err, domain.ErrStale):
 		return "scope_changed", now + 600
 	case errors.Is(err, tracker.Denied), errors.Is(err, tracker.NotFound), errors.Is(err, domain.ErrDenied):

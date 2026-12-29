@@ -93,13 +93,15 @@ func (s *DB) StartPoll(ctx context.Context, id, policy, initial string) (PollLea
 }
 
 func (s *DB) FinishPoll(ctx context.Context, l PollLease, next string, delay time.Duration) error {
-	if !validCursor(next) || delay < 0 || delay > time.Hour || delay > 0 && l.Cursor != next {
+	if !validCursor(next) || delay < 0 || delay > 0 && l.Cursor != next {
 		return domain.ErrInvalid
 	}
 	return s.write(ctx, func(t *transaction) error {
 		after := int64(0)
 		if delay > 0 {
-			after = t.now + int64((delay+time.Second-1)/time.Second)
+			// Database clocks have second resolution. Round up and account
+			// for the partial second already elapsed, without overflowing.
+			after = t.now + int64((delay-1)/time.Second) + 2
 		}
 		result, e := t.tx.ExecContext(ctx, t.bind("UPDATE tracker_bindings SET cursor_value=?,expires=0,retry_at=? WHERE binding=? AND policy_hash=? AND epoch=? AND expires>? AND cursor_value=?"), next, after, l.Binding, l.Policy, l.Epoch, t.now, l.Cursor)
 		if e != nil {

@@ -50,6 +50,9 @@ func (f *testTracker) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	if f.limited {
 		rec.Header().Set("Retry-After", "90")
+		if g.Provider == "linear" {
+			return result(200, object{"errors": []object{{"extensions": object{"code": "RATELIMITED"}}}})
+		}
 		return result(429, object{})
 	}
 	created := func(code int, payload any) (*http.Response, error) {

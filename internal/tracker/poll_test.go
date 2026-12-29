@@ -48,7 +48,7 @@ func TestDurablePages(t *testing.T) {
 			}
 			response := reply(403, "{}")
 			response.Header.Set("X-RateLimit-Remaining", "0")
-			response.Header.Set("Retry-After", "45")
+			response.Header.Set("Retry-After", "172800")
 			return response, nil
 		default:
 			t.Fatal("unexpected extra read")
@@ -69,15 +69,19 @@ func TestDurablePages(t *testing.T) {
 	}
 	s.State.Close()
 	s = open()
-	defer s.State.Close()
 	if next, count, e := s.PollOnce(ctx, ""); e != nil || count != 0 || next != "" {
 		t.Fatal(next, count, e)
 	}
 	var delay RetryAfter
-	if _, _, e = s.PollOnce(ctx, ""); !errors.As(e, &delay) || delay.Delay != 45*time.Second {
+	if _, _, e = s.PollOnce(ctx, ""); !errors.As(e, &delay) || delay.Delay != 48*time.Hour {
 		t.Fatal(e)
 	}
-	if _, _, e = s.PollOnce(ctx, ""); !errors.Is(e, domain.ErrWait) {
+	if e := s.State.Close(); e != nil {
+		t.Fatal(e)
+	}
+	s = open()
+	defer s.State.Close()
+	if _, _, e = s.PollOnce(ctx, ""); !errors.Is(e, domain.ErrWait) || calls != 3 {
 		t.Fatal("rate limit ignored", e)
 	}
 	ids, err := s.State.List(ctx)

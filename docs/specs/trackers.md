@@ -87,6 +87,8 @@ Paths below are relative to `/api/v1/workspaces/{workspace}/projects/{project}`.
 
 ### Bounded reconciliation
 
+The CLI holds a provider pause on the binding and retains the previous cursor through restart. The console stores its own scoped retry deadline. The last applicable deadline wins across Retry-After, reset headers and Linear GraphQL throttles, including HTTP 200 with partial data. A blocked call never sleeps inside a lease or advances a page. A lost acknowledgement on a reserved write still requires readback. Treat an implausibly long provider delay as an operator incident. Keep the grant closed while investigating.
+
 `POST /tracker/sync` requires `expected_version`, the current `probe_id` and explicit `confirm_read` set to true. The command returns `sync_id`. It checks the target again, fetches one page of at most 50 entries using the reader, then revalidates membership, session, grant, probe, policy and lease before storing observations. A restart or retry cannot replay the original provider request under the same command key. Use a new key to resume an interrupted attempt. A failed page preserves its previous cursor.
 
 `GET /tracker/sync` reads the actor's projection without contacting a provider. `status`, `updated` and `next` describe the latest attempt. `more` indicates another provider page. Authorize a fresh POST to fetch it. `next_offset` selects more local rows through `GET /tracker/sync?offset=N`. Respect `retry_at` on `rate_limited` and reconnect after the delay. `check_access` or `scope_changed` requires operator review. Removing the reader also blocks access to the cached list.

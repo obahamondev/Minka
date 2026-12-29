@@ -204,44 +204,20 @@ func (c Client) exchange(ctx context.Context, method, path string, payload, out 
 		return Transient
 	}
 	defer resp.Body.Close()
-	// GitHub also reports exhausted limits with HTTP 403. Honor the
-	// advertised pause without sleeping inside an agent or SQL transaction.
-	linearLimit := false
-	if c.Binding.Provider == "linear" && (resp.StatusCode == 400 || resp.StatusCode == 429) {
-		// Linear can report rate limiting through GraphQL's error extension
-		// with HTTP 400 instead of HTTP 429. Do not return upstream messages.
-		var limited struct {
-			Errors []struct{ Extensions struct{ Code string } }
-		}
-		if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&limited) == nil {
-			for _, v := range limited.Errors {
-				if v.Extensions.Code == "RATELIMITED" {
-					linearLimit = true
-				}
-			}
-		}
+	// A GraphQL error can arrive with HTTP 200 and partial data. Treat it
+	// as a throttle before a caller can advance its cursor or trust a write.
+	limited := resp.StatusCode == 429 || (resp.StatusCode == 403 || resp.StatusCode == 503) && resp.Header.Get("Retry-After") != "" ||
+		c.Binding.Provider == "github" && resp.StatusCode == 403 && resp.Header.Get("X-RateLimit-Remaining") == "0"
+	if !limited && c.Binding.Provider == "linear" && resp.StatusCode == 400 {
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		limited = linearThrottle(b)
 	}
-	if linearLimit || resp.StatusCode == 429 || resp.StatusCode == 403 && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0") {
-		seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		if seconds <= 0 {
-			if until, e := http.ParseTime(resp.Header.Get("Retry-After")); e == nil {
-				seconds = int(until.Sub(c.now()).Seconds()) + 1
-			}
+	if limited {
+		delay := c.retryAfter(resp.Header)
+		if write && resp.StatusCode >= 500 {
+			return errors.Join(domain.ErrUnknown, delay)
 		}
-		if reset, e := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); e == nil && reset > c.now().Unix() {
-			seconds = max(seconds, int(reset-c.now().Unix()))
-		}
-		if c.Binding.Provider == "linear" {
-			for _, name := range []string{"X-RateLimit-Requests-Reset", "X-RateLimit-Complexity-Reset"} {
-				if stamp, e := strconv.ParseInt(resp.Header.Get(name), 10, 64); e == nil && stamp > c.now().UnixMilli() {
-					seconds = max(seconds, int((stamp-c.now().UnixMilli()-1)/1000)+1)
-				}
-			}
-			if seconds <= 0 {
-				seconds = 60
-			}
-		}
-		return RetryAfter{time.Duration(max(10, min(seconds, 86400))) * time.Second}
+		return delay
 	}
 	switch resp.StatusCode {
 	case 404:
@@ -266,6 +242,13 @@ func (c Client) exchange(ctx context.Context, method, path string, payload, out 
 		return Malformed
 	}
 	b, e := io.ReadAll(io.LimitReader(resp.Body, (4<<20)+1))
+	if e == nil && len(b) <= 4<<20 && c.Binding.Provider == "linear" && linearThrottle(b) {
+		delay := c.retryAfter(resp.Header)
+		if write {
+			return errors.Join(domain.ErrUnknown, delay)
+		}
+		return delay
+	}
 	if e != nil || len(b) > 4<<20 || json.Unmarshal(b, out) != nil {
 		if write {
 			return domain.ErrUnknown

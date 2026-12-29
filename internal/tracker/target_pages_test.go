@@ -16,7 +16,7 @@ func TestScopedPageEvidence(t *testing.T) {
 			t.Fatal("unexpected destination")
 		}
 		v := reply(code, body)
-		if code == 400 {
+		if code == 400 || code == 200 {
 			v.Header.Set("X-RateLimit-Requests-Reset", "175500")
 		}
 		return v, nil
@@ -31,9 +31,12 @@ func TestScopedPageEvidence(t *testing.T) {
 			t.Fatal("incomplete page", e)
 		}
 	}
-	code, body = 400, `{"errors":[{"extensions":{"code":"RATELIMITED"}}]}`
-	var limited RetryAfter
-	if _, e := c.Discover(t.Context(), ""); !errors.As(e, &limited) || limited.Delay != 76*time.Second {
-		t.Fatal("missing rate delay", e)
+	for _, status := range []int{400, 200} {
+		code, body = status, `{"errors":[{"extensions":{"code":"RATELIMITED"}}],"data":{"issues":{"nodes":[],"pageInfo":{"hasNextPage":true,"endCursor":"skip"}}}}`
+		var limited RetryAfter
+		if page, e := c.Discover(t.Context(), ""); !errors.As(e, &limited) || limited.Delay != 76*time.Second || page.Next != "" {
+			t.Fatal("throttle with partial data", status, e)
+		}
 	}
+
 }
