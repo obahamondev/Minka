@@ -172,3 +172,60 @@ func ValidateCatalogReleaseSmoke(raw, review []byte, controller string, expected
 	}
 	return s, nil
 }
+
+const CatalogAccessProfile = "catalog.access.v1"
+
+type CatalogRead struct {
+	ID     string    `json:"id"`
+	Status int       `json:"status"`
+	At     time.Time `json:"at"`
+}
+
+type CatalogAccess struct {
+	Profile  string        `json:"contract"`
+	Smoke    string        `json:"smoke_digest"`
+	File     string        `json:"file_digest"`
+	Checks   []CatalogRead `json:"checks"`
+	Finished time.Time     `json:"finished_at"`
+}
+
+var catalogReadOrder = [...]string{"owner-session", "other-session", "owner-row", "other-row",
+	"anonymous-row", "owner-file", "other-file", "public-file", "owner-row-repeat", "owner-file-repeat"}
+
+var itemUUID = regexp.MustCompile("^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+
+// ValidateCatalogReceiptPair checks both projections together. Only the
+// authorized runner sees provider responses and verifies the typed denials.
+// This offline check cannot authenticate that runner or grant deployment.
+func ValidateCatalogReceiptPair(smoke, direct, review []byte, controller string, expected CatalogBuild, now time.Time) (CatalogSmoke, CatalogAccess, error) {
+	web, e := ValidateCatalogReleaseSmoke(smoke, review, controller, expected, now)
+	if e != nil {
+		return CatalogSmoke{}, CatalogAccess{}, e
+	}
+	var data CatalogAccess
+	if !itemUUID.MatchString(web.SyntheticItem) || len(direct) > 16384 || domain.Strict(direct, &data) != nil ||
+		data.Profile != CatalogAccessProfile || data.Smoke != domain.Hash(smoke) || !domain.Digest(data.File) ||
+		data.Finished.Before(web.Finished) || data.Finished.After(now) || len(data.Checks) != len(catalogReadOrder) {
+		return CatalogSmoke{}, CatalogAccess{}, domain.ErrDenied
+	}
+	for _, step := range web.Checks {
+		if step.ID == "owner-storage-fetch" && step.Proof != data.File {
+			return CatalogSmoke{}, CatalogAccess{}, domain.ErrStale
+		}
+	}
+	cursor := web.Finished
+	for i, step := range data.Checks {
+		ok := step.Status == 200
+		switch step.ID {
+		case "anonymous-row":
+			ok = step.Status == 401 || step.Status == 403
+		case "public-file", "other-file":
+			ok = step.Status == 400 || step.Status == 403 || step.Status == 404
+		}
+		if !ok || step.ID != catalogReadOrder[i] || step.At.Before(cursor) || step.At.After(data.Finished) {
+			return CatalogSmoke{}, CatalogAccess{}, domain.ErrDenied
+		}
+		cursor = step.At
+	}
+	return web, data, nil
+}

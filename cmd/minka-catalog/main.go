@@ -25,7 +25,8 @@ const help = `minka-catalog contract | prepare | spec | inspect | status | appro
 Use contract for local policy inspection. Use verify-release -sha SHA -digest DIGEST
 with a reviewed inventory on stdin to recheck public Actions.
 Use check-smoke -sha SHA -inventory FILE -digest DIGEST -artifact DIGEST -run ID
-with the HTTP receipt on stdin for offline consistency only. The remaining commands
+with the HTTP receipt on stdin for offline consistency only. Include -access FILE to
+check the separate Supabase read evidence for the same run. The remaining commands
 require -pilot-state and -state. Use -h after a command for its exact flags.
 Use status -summary en|es to read the journal without calling GitHub or Codex.
 Build from a clean reviewed checkout with -buildvcs=true. This CLI cannot deploy.`
@@ -68,7 +69,11 @@ func run(ctx context.Context, args []string) error {
 		f.SetOutput(io.Discard)
 		sha := f.String("sha", "", "reviewed child commit")
 		digest := f.String("digest", "", "reviewed inventory digest")
-		if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 || !domain.SHA(*sha) || !domain.Digest(*digest) {
+		if err := f.Parse(args[1:]); err == flag.ErrHelp {
+			f.SetOutput(os.Stdout)
+			f.PrintDefaults()
+			return flag.ErrHelp
+		} else if err != nil || f.NArg() != 0 || !domain.SHA(*sha) || !domain.Digest(*digest) {
 			return domain.ErrInvalid
 		}
 		base := portable.ControllerRevision()

@@ -104,6 +104,7 @@ func TestCatalogHTTPReviewBindsAssetsAndPrivateBytes(t *testing.T) {
 	if _, e := ValidateCatalogReleaseSmoke(raw, review, base, build, at); e != nil {
 		t.Fatal(e)
 	}
+	testDirectAccess(t, v, review, base, build, at)
 	if _, e := ValidateCatalogReleaseSmoke(raw, append(review, '\n'), base, build, at); e == nil {
 		t.Fatal("unreviewed inventory")
 	}
@@ -125,6 +126,52 @@ func TestCatalogHTTPReviewBindsAssetsAndPrivateBytes(t *testing.T) {
 		bad, _ := json.Marshal(changed)
 		if _, e = ValidateCatalogReleaseSmoke(bad, review, base, build, at); e == nil {
 			t.Error(name)
+		}
+	}
+}
+
+func testDirectAccess(t *testing.T, report CatalogSmoke, review []byte, controller string, build CatalogBuild, now time.Time) {
+	t.Helper()
+	report.SyntheticItem = "33333333-3333-4333-8333-333333333333"
+	web, _ := json.Marshal(report)
+	valid := CatalogAccess{Profile: CatalogAccessProfile, Smoke: domain.Hash(web), File: domain.Key("assertion", "owner-storage-fetch"), Finished: now}
+	for _, id := range catalogReadOrder {
+		status := 200
+		switch id {
+		case "anonymous-row":
+			status = 403
+		case "other-file":
+			status = 404
+		case "public-file":
+			status = 400
+		}
+		valid.Checks = append(valid.Checks, CatalogRead{ID: id, Status: status, At: now})
+	}
+	check := func(v CatalogAccess) bool {
+		b, _ := json.Marshal(v)
+		_, _, err := ValidateCatalogReceiptPair(web, b, review, controller, build, now)
+		return err == nil
+	}
+	if !check(valid) {
+		t.Fatal("structural pair rejected")
+	}
+	for name, mutate := range map[string]func(*CatalogAccess){
+		"stale HTTP receipt":     func(v *CatalogAccess) { v.Smoke = domain.Key("other receipt") },
+		"wrong bytes":            func(v *CatalogAccess) { v.File = domain.Key("other file") },
+		"empty file observation": func(v *CatalogAccess) { v.File = "" },
+		"only one session":       func(v *CatalogAccess) { v.Checks[1] = v.Checks[0] },
+		"anonymous read":         func(v *CatalogAccess) { v.Checks[4].Status = 200 },
+		"public object":          func(v *CatalogAccess) { v.Checks[7].Status = 200 },
+		"expired user":           func(v *CatalogAccess) { v.Checks[6].Status = 401 },
+		"missing repeat":         func(v *CatalogAccess) { v.Checks = v.Checks[:len(v.Checks)-1] },
+		"early observation":      func(v *CatalogAccess) { v.Checks[0].At = now.Add(-time.Second) },
+		"future":                 func(v *CatalogAccess) { v.Finished = now.Add(time.Second) },
+	} {
+		v := valid
+		v.Checks = append([]CatalogRead(nil), valid.Checks...)
+		mutate(&v)
+		if check(v) {
+			t.Errorf("accepted %s", name)
 		}
 	}
 }
