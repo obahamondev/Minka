@@ -122,9 +122,16 @@ func (s *Server) Serve(ctx context.Context) error {
 	}
 }
 
+func matchesProfile(p Profile, r Request, now int64) bool {
+	return r.Protocol == worker.Protocol && len(r.Nonce) >= 20 && domain.ID(r.Nonce) &&
+		r.Issued >= now-10 && r.Issued <= now+2 && r.Project == p.Project &&
+		r.Model == p.Model && r.Account == p.Account && r.Effort == p.Effort &&
+		r.WorkerDigest == p.WorkerDigest && r.CheckerDigest == p.CheckerDigest &&
+		r.Toolchain == p.Toolchain && validAction(r)
+}
+
 func (s *Server) accept(r Request, now int64) bool {
-	p := s.profile
-	if r.Protocol != worker.Protocol || len(r.Nonce) < 20 || !domain.ID(r.Nonce) || r.Issued < now-10 || r.Issued > now+2 || r.Project != p.Project || r.Model != p.Model || r.Account != p.Account || r.Effort != p.Effort || r.WorkerDigest != p.WorkerDigest || r.CheckerDigest != p.CheckerDigest || r.Toolchain != p.Toolchain || !validAction(r) {
+	if !matchesProfile(s.profile, r, now) {
 		return false
 	}
 	s.mu.Lock()
@@ -186,17 +193,22 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 			return
 		}
 	}
+	// Do not grant or consume a seal while its process is still winding
+	// down, or when there is no independently observed completed turn.
+	var proof *agent.TurnProof
+	if r.Action == "seal" {
+		proof, e = s.sealed(setup, r)
+		if e != nil {
+			return
+		}
+	}
 	permit, e := s.backend.Authorize(setup, r)
 	now := time.Now()
 	if e != nil || !permit.Deadline.After(now) || permit.Deadline.After(now.Add(3*time.Minute)) {
 		return
 	}
-	var proof *agent.TurnProof
-	if r.Action == "seal" {
-		proof, e = s.sealed(setup, r)
-		if s.backend.Seal(setup, r) != nil || e != nil {
-			return
-		}
+	if r.Action == "seal" && s.backend.Seal(setup, r) != nil {
+		return
 	}
 	reply := worker.Response{Proof: proof, Protocol: worker.Protocol, RequestDigest: domain.Hash(raw), Expires: min(permit.Deadline.Unix(), now.Unix()+30), Authorized: true, WorkerIsolated: permit.WorkerIsolated, ModelTransport: permit.ModelTransport, AccountAuthorized: permit.AccountAuthorized, CheckerReady: permit.CheckerReady}
 	if !stream {

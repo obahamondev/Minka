@@ -1,6 +1,6 @@
 # Portable Linux worker
 
-Run the controller on a dedicated, pre-authorized Linux worker. Keep the controller state, the operator supervisor, the disposable model checkout and the independent test filesystem separate. The bundled offline Bubblewrap launcher has no connection to a model. A hosting provider must supply a supervisor with authorized Codex access. Minka talks to its private local socket and never reads the user's model login, browser state or provider keys.
+Run the controller on a dedicated, pre-authorized Linux worker. Keep the controller state, the operator supervisor, the disposable model checkout and the independent test filesystem separate. The bundled offline Bubblewrap launcher has no connection to a model. The installation must supply an independent authority, isolated launcher and authorized Codex transport for the Linux supervisor. Minka talks to its private local socket and never reads the user's model login, browser state or provider keys.
 
 ## Readiness
 
@@ -104,10 +104,43 @@ func serve(ctx context.Context, profile string, backend supervisor.Backend) erro
 }
 ```
 
-Provide the implementation of `Backend` in the trusted installation. `Authorize` checks current run, policy, input, epoch, membership, quota, attestation and human decisions against independent records. Its deadline must fit within the remaining lease and three minutes. Make acceptance idempotent across service restarts. `Start` provides an isolated, authenticated App Server stream whose close terminates the owned process tree. `Seal` verifies termination and revocation of writes. Never provide a general shell, raw credential endpoint, host login or unconditional approval callback. The sample tests use synthetic channels only.
+The included `Operator` implements `Backend` on Linux. An alternative backend must meet the same contract. `Authorize` checks current run, policy, input, epoch, membership, quota, attestation and human decisions against independent records. Its deadline must fit within the remaining lease and three minutes. Make acceptance idempotent across service restarts. `Start` provides an isolated, authenticated App Server stream whose close terminates the owned process tree. `Seal` verifies termination and revocation of writes. Never provide a general shell, raw credential endpoint, host login or unconditional approval callback. The sample tests use synthetic channels only.
 
 The repository contains no installation-specific authority or credential. The hosted development job intentionally receives no worker profile. Its offline checker probe cannot establish access to an authorized agent.
 
 ## Control plane separation
 
 The control plane may run without model access. A completed official CLI sign-in supplies no supervisor endpoint, OS isolation, independent checker or model allowance. Keep the operator runtime and credentials out of the portable web binary. A missing authority must block admission before a turn, including after a successful web login.
+
+## Installing the Linux supervisor
+
+Build the private service separately on the worker. Run it as the unprivileged operator that owns the private controller socket and the delegated cgroup. The portable control API does not start it.
+
+```sh
+go build -mod=readonly -trimpath -o bin/minka-supervisor ./cmd/minka-supervisor
+bin/minka-supervisor -worker "$MINKA_WORKER_PROFILE" -operator "$MINKA_OPERATOR_SETTINGS"
+```
+
+Provision the worker profile described above. The second file is a private JSON object owned by the operator, with no group or other access, in a private directory. Do not commit either file.
+
+| Operator setting | Required installation evidence |
+| --- | --- |
+| `LedgerDir` | Dedicated private directory for the synchronous SQLite ledger. Keep it separate from the project and worker checkouts. |
+| `AuthoritySocket` | Private Unix socket with the operator peer identity. The independent authorization service owns its records and signer. |
+| `PublicKey` | Base64 Ed25519 verification key for that service. The signing key stays outside the controller, supervisor and project. |
+| `Launcher` and `LauncherDigest` | Absolute, canonical path to a root-owned unprivileged ELF on a read-only filesystem and its reviewed `sha256:` digest. |
+| `CgroupRoot` | Dedicated cgroup v2 subtree delegated to the operator with CPU, memory, swap and PID control and `cgroup.kill` available. |
+
+The [operator backend](../../supervisor/operator.go) rejects a root process, overlapping paths, writable images, failed namespace isolation and missing checker tools. The checker root needs the pinned Go toolchain at `usr/local/go/bin/go` and `usr/bin/prlimit`. Its mount and image digest require independent attestation. The installation supplies the signer, launcher, immutable root filesystem and containment. A successful compile cannot attest any of them.
+
+### Authority contract
+
+A private peer receives one line of JSON encoding `supervisor.Challenge` with protocol `minka.operator.v1`. The installation hash covers the worker profile, launcher digest and cgroup root. A response is a single JSON line under 8 KiB. Its `Body` is the exact JSON object encoding `supervisor.Grant` and its `Signature` is base64 Ed25519 over the UTF-8 prefix `minka.operator.grant.v1` followed by a single LF byte and the unchanged body bytes. The grant binds the challenge digest, nonce, action, account alias, policy, ticket, run, epoch, input and lease when applicable. Check those against independent records before signing. A human reviewer must authorize the exact SPEC gate subject, which covers the four-view design package. Never sign merely because a request arrived.
+
+The [operator ledger](../../supervisor/ledger.go) records admission, nonce, one reservation per role, the review decision and the ordered build and QA identities. An uncertain launch or termination remains reserved across a restart. Preserve the ledger and investigate under operator control. A timeout is not evidence of quiescence. Avoid deleting state to force retries.
+
+### Site launcher contract
+
+The [launcher boundary](../../supervisor/process.go) starts the pinned descriptor with the single argument `app-server`, an empty environment, stdin/stdout for framed traffic and a bounded `supervisor.Launch` on descriptor 4. Descriptor 5 exists only for a scoped checkout. Its access must be enforced by the trusted launcher. Preflight has no checkout and cannot start a turn. The launcher must separate the authenticated, approved model transport from isolated tools, enforce the supplied deadline and checkout access, and honor process containment. Do not expose a login directory, provider secret, browser session, unrestricted network or worker control socket to tools. The supervisor kills the cgroup and checks `populated 0` before seal. A seal also requires an independently observed completed turn and signed revocation of writer access.
+
+Operator tests use ephemeral test keys and synthetic records. The installation and provider path still require an authorized host. Leave `doctor` blocked if any prerequisite is missing. A signed-in CLI, a clean OS check or a successful handshake alone supplies no inference evidence.
