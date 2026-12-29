@@ -137,6 +137,37 @@ func (v releaseFlags) read(f *flag.FlagSet, catalog string, candidate int64) (*c
 	return &console.CatalogStageInput{Run: v.run, Artifact: v.artifact, StageZIP: a, SmokeZIP: b}, nil
 }
 
+// The standard input form keeps the four project-specific values out of
+// process arguments. A matching digest only detects a copy error. Import
+// still checks the current workspace owner and policy on the destination.
+func readDestination(r io.Reader, f *flag.FlagSet) (console.PilotTarget, error) {
+	var zero console.PilotTarget
+	mixed := false
+	f.Visit(func(v *flag.Flag) {
+		switch v.Name {
+		case "workspace", "owner", "project", "policy":
+			mixed = true
+		}
+	})
+	if mixed || r == nil {
+		return zero, domain.ErrInvalid
+	}
+	const limit = 1024
+	b, e := io.ReadAll(io.LimitReader(r, limit+1))
+	defer clear(b)
+	var dst console.EvidenceTarget
+	var keys map[string]string
+	if e != nil || len(b) > limit || domain.Strict(b, &keys) != nil || len(keys) != 6 || domain.Strict(b, &dst) != nil {
+		return zero, domain.ErrInvalid
+	}
+	for _, key := range []string{"schema", "workspace", "project", "owner", "policy", "digest"} {
+		if keys[key] == "" {
+			return zero, domain.ErrInvalid
+		}
+	}
+	return dst.Target()
+}
+
 func run(ctx context.Context, args []string, out io.Writer) error {
 	var in console.PilotImport
 	var root, from, to, catalog, inventory string
@@ -144,6 +175,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	f.SetOutput(io.Discard)
 	var delivery releaseFlags
 	delivery.bind(f)
+	destination := f.Bool("destination-stdin", false, "read a single owner destination JSON from stdin instead of workspace, project, owner and policy flags")
 	f.StringVar(&root, "console", "", "existing private control plane directory")
 	f.StringVar(&in.Workspace, "workspace", "", "destination workspace ID")
 	f.StringVar(&in.Project, "project", "", "destination project ID")
@@ -167,6 +199,13 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 	if e := f.Parse(args); e != nil {
 		return e
+	}
+	if *destination {
+		t, e := readDestination(os.Stdin, f)
+		if e != nil {
+			return e
+		}
+		in.PilotTarget = t
 	}
 	ci := in.Actions != (portable.Actions{})
 	if f.NArg() != 0 || in.Pin() == "" || !domain.Digest(in.Request) || !domain.Digest(in.Manifest) ||

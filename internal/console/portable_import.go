@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/obahamondev/Minka"
 	"github.com/obahamondev/Minka/internal/artifacts"
@@ -50,7 +49,7 @@ func (in PilotTarget) authorize(c *Server, tx *sql.Tx) (*request, Plan, error) {
 		return nil, Plan{}, domain.ErrDenied
 	}
 	p, e := q.plan(0)
-	if e != nil || p.Digest != in.Policy || p.Config.Tracker != "local" || !strings.EqualFold(p.Config.Repository, portable.Repository) {
+	if e != nil || p.Digest != in.Policy || !portablePolicy(p) {
 		return nil, Plan{}, domain.ErrStale
 	}
 	return q, p, nil

@@ -273,6 +273,11 @@ func onboarding(q *request) (any, error) {
 		return nil, err
 	}
 	out["version"], out["plan"] = plan.Version, plan
+	if dst, e := q.evidenceTarget(plan); e != nil {
+		return nil, e
+	} else if dst != nil {
+		out["evidence_target"] = dst
+	}
 	if ranks[q.role] < ranks["editor"] {
 		out["next"] = "view_project"
 		return out, nil

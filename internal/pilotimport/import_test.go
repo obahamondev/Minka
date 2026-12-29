@@ -2,13 +2,18 @@ package pilotimport
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/json"
 	"flag"
-	"github.com/obahamondev/Minka"
-	"github.com/obahamondev/Minka/internal/domain"
-	"github.com/obahamondev/Minka/internal/portable"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/obahamondev/Minka"
+	"github.com/obahamondev/Minka/internal/console"
+	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/portable"
 )
 
 func TestPinnedTicketIndependentOfDirectory(t *testing.T) {
@@ -100,4 +105,37 @@ func TestStageFlags(t *testing.T) {
 	if read(root, args...) {
 		t.Fatal("nonprivate delivery accepted")
 	}
+}
+
+func TestPrivateDestination(t *testing.T) {
+	target := console.PilotTarget{Workspace: rand.Text(), Project: rand.Text(), Owner: rand.Text(), Policy: domain.Key("policy")}
+	d := console.EvidenceTarget{Schema: "minka.evidence.destination.v1", Workspace: target.Workspace, Project: target.Project, Owner: target.Owner, Policy: target.Policy, Digest: target.Pin()}
+	data, e := json.Marshal(d)
+	if e != nil {
+		t.Fatal(e)
+	}
+	f := flag.NewFlagSet("destination", flag.ContinueOnError)
+	f.String("project", "", "")
+	check := func(payload string, ok bool) {
+		t.Helper()
+		got, e := readDestination(strings.NewReader(payload), f)
+		if (e == nil) != ok || ok && got != target || !ok && got != (console.PilotTarget{}) {
+			t.Fatal("invalid target decision", e)
+		}
+	}
+	raw := string(data)
+	check(raw+"\n", true)
+	check("", false)
+	check(strings.Replace(raw, d.Owner, rand.Text(), 1), false)
+	check(strings.Replace(raw, "\"owner\"", "\"Owner\"", 1), false)
+	check(strings.Replace(raw, d.Project, rand.Text(), 1), false)
+	check(strings.Replace(raw, d.Schema, "unrecognized", 1), false)
+	check(raw+strings.Repeat(" ", 1025), false)
+	check(raw+raw, false)
+	check("{\"model\":\"untrusted\","+raw[1:], false)
+	check("{\"owner\":\"different\","+raw[1:], false)
+	if e := f.Parse([]string{"-project", ""}); e != nil {
+		t.Fatal(e)
+	}
+	check(raw, false)
 }
