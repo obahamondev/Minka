@@ -158,6 +158,21 @@ func inspect(q *request) (any, error) {
 	blockers := []string{"worker_not_authorized", "repository_unverified"}
 	out := object{"ticket": t, "plan": p, "phases": stages, "timeline": summary, "worker_authorized": false, "role": q.role, "phase": "intake",
 		"usage": object{"tokens": nil, "estimated_usd": nil, "settled_usd": nil, "source": "unknown"}, "eta": nil, "blockers": blockers, "issue_url": nil, "execution": "intake_only"}
+	if t.Issue != nil {
+		out["issue_url"] = t.Issue.URL
+		out["tracker_sync"] = "creation_verified"
+		if !t.Issue.DependenciesClear {
+			blockers = append(blockers, "tracker_dependencies_unresolved")
+			out["blockers"] = blockers
+		}
+	} else if p.Config.Tracker != "local" {
+		out["tracker_sync"] = t.State
+		if t.State == "issue_requested" {
+			out["next"] = "review_publication"
+		} else {
+			out["next"] = "inspect_delivery"
+		}
+	}
 	var run *store.Run
 	if t.Run != "" {
 		if !slug.MatchString(q.p) || !private(filepath.Join(q.c.s.root, "runs-"+q.p, "state.sqlite"), false) {

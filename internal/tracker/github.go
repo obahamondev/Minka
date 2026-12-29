@@ -22,7 +22,7 @@ type githubIssue struct {
 	Labels             []struct{ Name string }
 	Assignee           *struct{ Login string }
 	Dependencies       *struct {
-		Blocked int `json:"blocked_by"`
+		Blocked *int `json:"blocked_by"`
 	} `json:"issue_dependencies_summary"`
 }
 
@@ -51,7 +51,7 @@ func (c Client) githubItem(ctx context.Context, v githubIssue) (domain.Item, err
 	if v.State == "closed" {
 		i.State = "closed"
 	}
-	if v.Dependencies != nil && v.Dependencies.Blocked == 0 {
+	if v.Dependencies != nil && v.Dependencies.Blocked != nil && *v.Dependencies.Blocked == 0 {
 		i.DependenciesKnown = true
 	}
 	if !i.DependenciesKnown && i.Dispatchable {
@@ -61,7 +61,7 @@ func (c Client) githubItem(ctx context.Context, v githubIssue) (domain.Item, err
 				return i, e
 			}
 		} else {
-			i.DependenciesKnown = len(deps) < 100 && (v.Dependencies == nil || len(deps) == v.Dependencies.Blocked)
+			i.DependenciesKnown = len(deps) < 100 && (v.Dependencies == nil || v.Dependencies.Blocked != nil && len(deps) == *v.Dependencies.Blocked)
 			for _, d := range deps {
 				if d.Repository != base || d.ID <= 0 {
 					i.DependenciesKnown = false

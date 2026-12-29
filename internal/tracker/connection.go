@@ -135,10 +135,16 @@ func (d IssueDraft) Valid() bool {
 func (d IssueDraft) Content() string { return d.Body + "\n\n<!-- minka-issue " + d.Marker + " -->" }
 
 type IssueReceipt struct {
-	ID     string `json:"id"`
-	Number string `json:"number"`
-	URL    string `json:"url"`
+	DependenciesClear bool   `json:"dependencies_clear"`
+	ID                string `json:"id"`
+	Number            string `json:"number"`
+	URL               string `json:"url"`
 }
+
+func (r IssueReceipt) Valid(scope string) bool {
+	return number.MatchString(r.ID) && number.MatchString(r.Number) && r.URL == "https://github.com/"+scope+"/issues/"+r.Number
+}
+
 type issued struct {
 	githubIssue
 	User struct{ ID int64 }
@@ -156,13 +162,13 @@ func (c Client) match(d IssueDraft, i issued) (IssueReceipt, error) {
 		i.ID <= 0 || i.Number <= 0 || i.State != "open" || len(i.Pull) > 0 && string(i.Pull) != "null" {
 		return IssueReceipt{}, domain.ErrUnknown
 	}
-	return IssueReceipt{strconv.FormatInt(i.ID, 10), num, i.URL}, nil
+	return IssueReceipt{ID: strconv.FormatInt(i.ID, 10), Number: num, URL: i.URL, DependenciesClear: i.Dependencies != nil && i.Dependencies.Blocked != nil && *i.Dependencies.Blocked == 0}, nil
 }
 
 // CreateIssue requires a caller-owned durable reservation. Never retry a POST
 // after an ambiguous outcome. Identity and repository are checked first.
-func (c Client) CreateIssue(ctx context.Context, d IssueDraft, pin Connection) (IssueReceipt, error) {
-	if !c.validDelivery(d) || pin.Provider != "github" || pin.Scope != c.Binding.Scope || !number.MatchString(pin.Resource) || !domain.SHA(pin.Head) {
+func (c Client) CreateIssue(ctx context.Context, d IssueDraft, pin Connection, reserve func() error) (IssueReceipt, error) {
+	if reserve == nil || !c.validDelivery(d) || pin.Provider != "github" || pin.Scope != c.Binding.Scope || !number.MatchString(pin.Resource) || !domain.SHA(pin.Head) {
 		return IssueReceipt{}, Denied
 	}
 	var who struct{ ID int64 }
@@ -178,6 +184,9 @@ func (c Client) CreateIssue(ctx context.Context, d IssueDraft, pin Connection) (
 	}
 	if fresh.Resource != pin.Resource || fresh.Head != pin.Head {
 		return IssueReceipt{}, domain.ErrStale
+	}
+	if err = reserve(); err != nil {
+		return IssueReceipt{}, err
 	}
 	var i issued
 	if err = c.exchange(ctx, "POST", "/issues", object{"title": d.Title, "body": d.Content()}, &i, "create"); err != nil {

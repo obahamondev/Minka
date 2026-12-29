@@ -98,6 +98,9 @@ func guide(q *request) (any, error) {
 		return nil, domain.ErrDenied
 	}
 	data := proposal{Message: v.Message, Justification: v.Reason, Impact: impact}
+	if impact.Kind == guidance.Change && p.Config.Tracker != "local" {
+		return nil, domain.ErrWait
+	}
 	if impact.Kind == guidance.Change {
 		next := t.Draft
 		if len(impact.Added)+len(impact.Removed) > 0 {

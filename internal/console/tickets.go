@@ -15,6 +15,7 @@ import (
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/guidance"
 	"github.com/obahamondev/Minka/internal/store"
+	"github.com/obahamondev/Minka/internal/tracker"
 )
 
 type Draft struct {
@@ -29,24 +30,37 @@ func (d Draft) valid() bool {
 	return clean(d.Title, 240, false) && clean(d.Context, 4096, true) && list(d.Requirements, 32, line) && list(d.Criteria, 32, line)
 }
 
+func (d Draft) content() string {
+	return d.Context + "\nRequirements\n- " + strings.Join(d.Requirements, "\n- ") + "\nAcceptance\n- " + strings.Join(d.Criteria, "\n- ")
+}
+
 type Ticket struct {
-	Scope         guidance.Scope `json:"scope"`
-	Creator       string         `json:"creator"`
-	PolicyVersion int64          `json:"policy_version"`
-	Created       int64          `json:"created"`
-	Digest        string         `json:"revision_digest"`
-	Draft         Draft          `json:"draft"`
-	State         string         `json:"admission"`
-	Run           string         `json:"run_id,omitempty"`
-	Updated       int64          `json:"updated"`
+	Issue         *tracker.IssueReceipt `json:"issue,omitempty"`
+	Scope         guidance.Scope        `json:"scope"`
+	Creator       string                `json:"creator"`
+	PolicyVersion int64                 `json:"policy_version"`
+	Created       int64                 `json:"created"`
+	Digest        string                `json:"revision_digest"`
+	Draft         Draft                 `json:"draft"`
+	State         string                `json:"admission"`
+	Run           string                `json:"run_id,omitempty"`
+	Updated       int64                 `json:"updated"`
 }
 
 func (q *request) previewID(p Plan, d Draft) string {
+	if p.Config.Tracker != "local" {
+		g, ok := q.grantFor(p)
+		if !ok {
+			return ""
+		}
+		return domain.Key("console.issue.v1", p.Digest, g.pin(), q.issueDraft(g, d))
+	}
 	return domain.Key("console.ticket.v1", q.w, q.p, q.who.User.ID, p.Digest, d)
 }
 func preview(q *request) (any, error) {
 	var v struct {
 		Version int64 `json:"expected_version"`
+		Publish bool  `json:"publish_issue"`
 		Draft   Draft `json:"draft"`
 	}
 	if q.decode(&v) != nil || !v.Draft.valid() {
@@ -59,19 +73,29 @@ func preview(q *request) (any, error) {
 	if p.Version != v.Version {
 		return nil, domain.ErrStale
 	}
-	if p.Config.Tracker != "local" {
-		return nil, domain.ErrWait
+	g, _, e := q.target(p, v.Publish)
+	if e != nil {
+		return nil, e
+	}
+	var issue object
+	if v.Publish {
+		d := q.issueDraft(g, v.Draft)
+		if !d.Valid() {
+			return nil, domain.ErrDenied
+		}
+		issue = object{"repository": g.Scope, "resource_id": g.Resource, "title": d.Title, "body": d.Content(), "publisher_id": g.Publisher}
 	}
 	digest := q.previewID(p, v.Draft)
 	expires := q.now + 900
 	data, _ := json.Marshal(v.Draft)
 	_, e = q.tx.Exec(`INSERT INTO previews VALUES(?,?,?,?,?,?,?) ON CONFLICT(workspace,project,author) DO UPDATE SET
  version=excluded.version,digest=excluded.digest,draft=excluded.draft,expires=excluded.expires`, q.w, q.p, q.who.User.ID, p.Version, digest, data, expires)
-	return object{"digest": digest, "expires": expires, "draft": v.Draft, "version": p.Version, "tracker": "local", "workflow_digest": p.Workflow, "policy_digest": p.Digest, "will_execute": false, "max_tokens": p.Config.MaxTokens, "max_cloud_usd": 0, "next": "confirm_ticket"}, e
+	return object{"digest": digest, "expires": expires, "draft": v.Draft, "version": p.Version, "tracker": p.Config.Tracker, "issue": issue, "publish_issue": v.Publish, "workflow_digest": p.Workflow, "policy_digest": p.Digest, "will_execute": false, "max_tokens": p.Config.MaxTokens, "max_cloud_usd": 0, "next": "confirm_ticket"}, e
 }
 func confirm(q *request) (any, error) {
 	var v struct {
-		Digest string `json:"digest"`
+		Digest  string `json:"digest"`
+		Publish bool   `json:"publish_issue"`
 	}
 	if q.decode(&v) != nil || !domain.Digest(v.Digest) {
 		return nil, domain.ErrInvalid
@@ -102,15 +126,22 @@ func confirm(q *request) (any, error) {
 		return nil, e
 	}
 	var draft Draft
-	if domain.Strict(raw, &draft) != nil || !draft.valid() || q.previewID(p, draft) != v.Digest {
+	g, pin, e := q.target(p, v.Publish)
+	if e != nil {
+		return nil, e
+	}
+	if domain.Strict(raw, &draft) != nil || !draft.valid() {
 		return nil, domain.ErrCorrupt
 	}
-	if p.Config.Tracker != "local" {
-		return nil, domain.ErrWait
+	if q.previewID(p, draft) != v.Digest {
+		return nil, domain.ErrStale
 	}
 	q.t = rand.Text()
 	if _, e = q.tx.Exec("INSERT INTO tickets VALUES(?,?,?,?,?,?,1,?)", q.w, q.p, q.t, uid, p.Version, v.Digest, q.now); e != nil {
 		return nil, e
+	}
+	if v.Publish {
+		return reply(q.t), q.prepareIssue(p, draft, v.Digest, g, pin)
 	}
 	return reply(q.t), q.addRevision(p, 1, draft, v.Digest)
 }
@@ -118,15 +149,18 @@ func (q *request) addRevision(p Plan, rev int64, d Draft, approval string) error
 	if !d.valid() || !domain.Digest(approval) || p.Config.Tracker != "local" {
 		return domain.ErrDenied
 	}
+	return q.revision(p, rev, d, approval, "pending")
+}
+func (q *request) revision(p Plan, rev int64, d Draft, approval, state string) error {
 	raw, _ := json.Marshal(d)
 	digest := domain.Key("local.revision.v1", q.w, q.p, q.t, rev, p.Digest, d, approval)
 	if _, e := q.tx.Exec("INSERT INTO revisions VALUES(?,?,?,?,?,?,?,?,?)", q.w, q.p, q.t, rev, q.who.User.ID, raw, digest, q.now, approval); e != nil {
 		return e
 	}
-	if _, e := q.tx.Exec("INSERT INTO admissions(workspace,project,ticket,revision,status,updated) VALUES(?,?,?,?,'pending',?)", q.w, q.p, q.t, rev, q.now); e != nil {
+	if _, e := q.tx.Exec("INSERT INTO admissions(workspace,project,ticket,revision,status,updated) VALUES(?,?,?,?,?,?)", q.w, q.p, q.t, rev, state, q.now); e != nil {
 		return e
 	}
-	return q.emit(rev, "revision_recorded", "intake", "pending", digest)
+	return q.emit(rev, "revision_recorded", "intake", state, digest)
 }
 func (q *request) current(rev int64) (Ticket, Plan, error) {
 	var t Ticket
@@ -150,7 +184,8 @@ func (q *request) current(rev int64) (Ticket, Plan, error) {
 	if domain.Strict(raw, &t.Draft) != nil || !t.Draft.valid() || t.Digest != domain.Key("local.revision.v1", q.w, q.p, q.t, t.Scope.Revision, p.Digest, t.Draft, approval) {
 		return t, p, domain.ErrCorrupt
 	}
-	return t, p, nil
+	t.Issue, e = q.issue(t, p)
+	return t, p, e
 }
 
 func (t Ticket) item(p Plan) domain.Item {
@@ -158,8 +193,16 @@ func (t Ticket) item(p Plan) domain.Item {
 		Ref:     domain.Ref{Binding: fmt.Sprintf("local:%s:v%d", t.Scope.Project, p.Version), Native: t.Scope.Ticket},
 		Project: t.Scope.Project, External: t.Scope.Ticket, Revision: fmt.Sprintf("r%d", t.Scope.Revision),
 		Updated: time.Unix(t.Created, t.Scope.Revision).UTC(), Title: t.Draft.Title,
-		Body:  t.Draft.Context + "\nRequirements\n- " + strings.Join(t.Draft.Requirements, "\n- ") + "\nAcceptance\n- " + strings.Join(t.Draft.Criteria, "\n- "),
+		Body:  t.Draft.content(),
 		State: "ready", DependenciesKnown: true, Dispatchable: true,
+	}
+	if t.Issue != nil {
+		// This is the approved local intake snapshot with a linked issue,
+		// never a claim of tracker readiness or current dependency state.
+		i.URL = t.Issue.URL
+		i.SourceState = "confirmed_snapshot"
+		i.DependenciesKnown = t.Issue.DependenciesClear
+		i.Dispatchable = i.DependenciesKnown
 	}
 	return i
 }
@@ -209,7 +252,7 @@ func (c *Server) reconcile(ctx context.Context, limit int, w, pid string) (int, 
 				return e
 			}
 			g, e := p.Config.graph(c.graph)
-			if e != nil || g.Hash() != p.Workflow || p.Config.Tracker != "local" {
+			if e != nil || g.Hash() != p.Workflow || p.Config.Tracker != "local" && (p.Config.Tracker != "github" || t.Issue == nil) {
 				return domain.ErrDenied
 			}
 			db, e := c.s.ledger(ctx, q.p)

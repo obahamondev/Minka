@@ -113,6 +113,9 @@ func importDesign(q *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
+	if p.Config.Tracker != "local" && t.Issue == nil {
+		return nil, domain.ErrWait
+	}
 	if t.Creator != q.who.User.ID {
 		return nil, domain.ErrDenied
 	}

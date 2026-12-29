@@ -121,7 +121,7 @@ func (c *Server) ready(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, object{"control_plane": true, "worker": false, "ui": false, "execution": "intake_only"})
 }
 func (c *Server) capabilities(w http.ResponseWriter, r *http.Request) {
-	respond(w, 200, object{"api": api, "authentication": append([]string{"password"}, c.providers.Names()...), "ui": false, "worker": false, "tracker_writes": false, "workflow": c.graph.ID, "workflow_digest": c.graph.Hash(), "production": false})
+	respond(w, 200, object{"api": api, "authentication": append([]string{"password"}, c.providers.Names()...), "ui": false, "worker": false, "tracker_writes": c.bindings.allowsIssueRequests(), "workflow": c.graph.ID, "workflow_digest": c.graph.Hash(), "production": false})
 }
 
 // Require the exact TLS origin. No forwarded header or wildcard Host is trusted.
@@ -249,7 +249,7 @@ func (c *Server) route(pattern, requires string, h handler) {
 				w.Header().Set("X-Minka-Reconciliation", "pending")
 			}
 		}
-		if pattern == "POST "+project+"/tickets/confirm" || pattern == "POST "+project+"/inbox/{id}/decision" {
+		if pattern == "POST "+project+"/tickets/confirm" || pattern == "POST "+project+"/inbox/{id}/decision" || pattern == "POST "+ticket+"/sync" || pattern == "POST "+ticket+"/publish" {
 			// The admission intent has committed. A retry must replay it, never
 			// pretend it failed or dispatch a second issue when reconciliation stalls.
 			if _, err := c.reconcile(r.Context(), 16, q.w, q.p); err != nil {

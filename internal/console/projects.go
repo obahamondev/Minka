@@ -27,6 +27,8 @@ func (c *Server) routes() {
 	c.route("GET "+project+"/snapshot", "viewer", snapshot)
 	c.mux.HandleFunc("GET "+project+"/events", c.events)
 	c.route("GET "+ticket, "viewer", inspect)
+	c.route("POST "+ticket+"/sync", "editor", issueAction(false))
+	c.route("POST "+ticket+"/publish", "editor", issueAction(true))
 	c.route("GET "+ticket+"/revisions", "viewer", revisions)
 	c.route("POST "+ticket+"/guidance", "editor", guide)
 	c.route("POST "+ticket+"/designs", "editor", importDesign)
@@ -270,7 +272,7 @@ func onboarding(q *request) (any, error) {
 		out["next"] = "refresh_preview"
 		if plan.Config.Tracker != "local" && !link.MayRequest {
 			out["next"] = link.Next
-		} else if expires > q.now {
+		} else if expires > q.now && digest == q.previewID(plan, d) {
 			out["preview"] = digest
 			out["expires"] = expires
 			out["next"] = "confirm_ticket"

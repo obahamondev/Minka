@@ -73,17 +73,20 @@ func TestIssueScopeAndReceipt(t *testing.T) {
 		t.Fatal("unsafe ref")
 	}
 	actor = "43"
-	if _, e = c.CreateIssue(t.Context(), draft, pin); !errors.Is(e, Denied) {
+	if _, e = c.CreateIssue(t.Context(), draft, pin, func() error { return nil }); !errors.Is(e, Denied) {
 		t.Fatal("identity mismatch accepted")
 	}
 	actor = "42"
 	resource = "125"
-	if _, e = c.CreateIssue(t.Context(), draft, pin); !errors.Is(e, domain.ErrStale) {
+	if _, e = c.CreateIssue(t.Context(), draft, pin, func() error { return nil }); !errors.Is(e, domain.ErrStale) {
 		t.Fatal("repository replacement accepted")
 	}
 	resource = "123"
-	result, e := c.CreateIssue(t.Context(), draft, pin)
-	if e != nil || result.ID != "99" || result.Number != "8" || writeCount != 1 {
+	if _, err := c.CreateIssue(t.Context(), draft, pin, func() error { return domain.ErrConflict }); !errors.Is(err, domain.ErrConflict) || writeCount != 0 {
+		t.Fatal("ignored reservation")
+	}
+	result, e := c.CreateIssue(t.Context(), draft, pin, func() error { return nil })
+	if e != nil || result.DependenciesClear || result.ID != "99" || result.Number != "8" || writeCount != 1 {
 		t.Fatal(e, result)
 	}
 	rows = []map[string]any{posted}
@@ -100,7 +103,7 @@ func TestIssueScopeAndReceipt(t *testing.T) {
 		t.Fatal("wrong receipt")
 	}
 	draft.Body = "notify @team"
-	if _, e := c.CreateIssue(t.Context(), draft, pin); !errors.Is(e, Denied) || writeCount != 1 {
+	if _, e := c.CreateIssue(t.Context(), draft, pin, func() error { return nil }); !errors.Is(e, Denied) || writeCount != 1 {
 		t.Fatal("unauthorized write")
 	}
 }

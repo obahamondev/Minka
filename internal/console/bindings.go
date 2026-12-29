@@ -212,3 +212,14 @@ func (b *TrackerBindings) client(g trackerGrant, write bool) (tracker.Client, fu
 	c := tracker.Client{Binding: g.binding(), Credentials: k, Transport: b.transport, JiraBasic: g.Provider == "jira"}
 	return c, k.close, nil
 }
+
+func (b *TrackerBindings) allowsIssueRequests() bool {
+	if b != nil {
+		for _, g := range b.grants {
+			if g.Create != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
