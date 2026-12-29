@@ -8,7 +8,7 @@ import (
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/pilot"
 	"github.com/obahamondev/Minka/internal/workflow"
-	"github.com/obahamondev/Minka/internal/workspace"
+
 	"os"
 	"os/signal"
 )
@@ -33,11 +33,10 @@ func run(ctx context.Context, args []string) error {
 		return intake(ctx, args)
 	}
 	if args[0] == "doctor" {
-		if e := workspace.Probe(ctx); e != nil {
-			return e
-		}
-		fmt.Println("namespace probe passed; live authorization still required")
-		return nil
+		return doctor(ctx, args[1:])
+	}
+	if args[0] == "codex" {
+		return codex(ctx, args[1:])
 	}
 	if args[0] != "demo" && args[0] != "validate" {
 		return control(ctx, args)

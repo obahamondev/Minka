@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -47,6 +48,21 @@ func (c Checker) Validate() error {
 	}
 	if info, e := os.Lstat(c.WorkDir); e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
 		return domain.ErrDenied
+	}
+	real, e := filepath.EvalSymlinks(c.RootFS)
+	if e != nil || real != c.RootFS || c.WorkDir == c.RootFS || strings.HasPrefix(c.WorkDir, c.RootFS+"/") || strings.HasPrefix(c.RootFS, c.WorkDir+"/") {
+		return domain.ErrDenied
+	}
+	fs, e := os.OpenRoot(c.RootFS)
+	if e != nil {
+		return domain.ErrDenied
+	}
+	defer fs.Close()
+	for _, bin := range []string{"usr/local/go/bin/go", "usr/bin/prlimit"} {
+		info, e := fs.Stat(bin)
+		if e != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 || info.Mode().Perm()&0022 != 0 {
+			return domain.ErrDenied
+		}
 	}
 	return nil
 }

@@ -28,6 +28,7 @@ import (
 type Authority interface {
 	Check(context.Context, store.Profile, domain.Item, string) error
 	Confirm(context.Context, store.Decision, store.Profile) error
+	Seal(context.Context, agent.Scope) error
 	Open(context.Context, agent.Scope, *workspace.Checkout) (io.ReadWriteCloser, error)
 }
 type Config struct {
@@ -136,6 +137,7 @@ type session struct {
 	p        *Pilot
 	step     *engine.Step
 	checkout *workspace.Checkout
+	scope    agent.Scope
 }
 
 func (s *session) Open(ctx context.Context, scope agent.Scope) (io.ReadWriteCloser, error) {
@@ -153,18 +155,22 @@ func (s *session) Open(ctx context.Context, scope agent.Scope) (io.ReadWriteClos
 		return nil, e
 	}
 	s.checkout = c
+	s.scope = scope
 	return s.p.cfg.Authority.Open(ctx, scope, c)
 }
-func (s *session) changes() (map[string][]byte, error) {
+func (s *session) changes(ctx context.Context) (map[string][]byte, error) {
 	if s.checkout == nil {
 		return nil, domain.ErrDenied
+	}
+	if e := s.p.cfg.Authority.Seal(ctx, s.scope); e != nil {
+		return nil, domain.ErrUnknown
 	}
 	return s.checkout.Changes([]string{"main.go"})
 }
 
 type channel interface {
 	agent.Launcher
-	changes() (map[string][]byte, error)
+	changes(context.Context) (map[string][]byte, error)
 }
 
 func (p *Pilot) executeRole(ctx context.Context, s *engine.Step, link channel) error {
@@ -174,7 +180,7 @@ func (p *Pilot) executeRole(ctx context.Context, s *engine.Step, link channel) e
 		if !exact(raw, &v) || len(v.Evidence) == 0 || strings.TrimSpace(v.Summary) == "" {
 			return domain.ErrInvalid
 		}
-		changes, e := link.changes()
+		changes, e := link.changes(ctx)
 		if e != nil {
 			return e
 		}
@@ -200,7 +206,7 @@ func (p *Pilot) executeRole(ctx context.Context, s *engine.Step, link channel) e
 		return nil
 	}
 	if s.Node.ID == "spec" {
-		if changes, e := link.changes(); e != nil || len(changes) != 0 {
+		if changes, e := link.changes(ctx); e != nil || len(changes) != 0 {
 			return domain.ErrDenied
 		}
 		return validateSpec(p.item, p.graph.Defaults.Budget, s.Output["architecture.json"])

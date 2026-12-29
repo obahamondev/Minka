@@ -36,6 +36,7 @@ func (testAuthority) Confirm(_ context.Context, d store.Decision, _ store.Profil
 	}
 	return nil
 }
+func (testAuthority) Seal(context.Context, agent.Scope) error { return domain.ErrDenied }
 func (testAuthority) Open(context.Context, agent.Scope, *workspace.Checkout) (io.ReadWriteCloser, error) {
 	return nil, domain.ErrDenied
 }
@@ -60,7 +61,7 @@ type testLink struct {
 
 const inert = "package main\n// Protocol fixture only. Never executed.\nfunc main(){}\n"
 
-func (s *testLink) changes() (map[string][]byte, error) {
+func (s *testLink) changes(context.Context) (map[string][]byte, error) {
 	if !s.author {
 		return nil, nil
 	}

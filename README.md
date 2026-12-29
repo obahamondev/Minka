@@ -34,11 +34,11 @@ The example accepts a bounded requirement of the form `GET /ready returns 200 wi
 
 ```sh
 go run ./cmd/minka validate -workflow workflows/codex-pilot.yaml
-go run ./cmd/minka doctor
+go run ./cmd/minka doctor -json
 go test -v ./internal/codexpilot -run TestTwoRoleProtocol
 ```
 
-The first command checks the two-turn graph. The second probes Linux namespace support and exits with an error if isolation is unavailable. The third uses a scripted peer to check scope, approval, SQLite recovery and candidate identity without a model. The [Codex integration](docs/specs/runtime.md) requires an authorized isolated worker for both role sessions and an independent Go checker. A host login does not confer worker access. The CLI does not launch live agents.
+The first command checks the two-turn graph. The second probes Linux namespace support and exits with an error if isolation is unavailable. The third uses a scripted peer to check scope, approval, SQLite recovery and candidate identity without a model. The [Codex integration](docs/specs/runtime.md) requires an authorized isolated worker for both role sessions and an independent Go checker. A host login does not confer worker access. See the [portable Linux worker guide](docs/specs/worker.md) for the explicit `codex run` and `codex approve` commands, isolation requirements and the operator supervisor protocol.
 
 ## Architecture
 

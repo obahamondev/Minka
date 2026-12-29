@@ -60,6 +60,7 @@ type Checkout struct {
 	files map[string]string
 }
 
+func (c *Checkout) Matches(s agent.Scope) bool { return c != nil && c.scope == s }
 func Prepare(parent string, scope agent.Scope, files map[string][]byte, allowed []string) (*Checkout, error) {
 	if !scope.Valid() || phase.ValidateDiff(files, allowed) != nil {
 		return nil, domain.ErrDenied

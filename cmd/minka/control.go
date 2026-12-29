@@ -18,7 +18,9 @@ import (
 
 const help = `minka list|tick [-state DIR]
 minka backup -out NEW_DIR [-state DIR]
-minka doctor
+minka doctor [-worker PRIVATE_PROFILE] [-json]
+minka codex run -worker PROFILE -ticket FILE [-state DIR]
+minka codex approve|reject -worker PROFILE -ticket FILE -id RUN -subject DIGEST -actor ALIAS -decision ID [-state DIR]
 minka ci -repo OWNER/REPO -run ID -sha COMMIT [-branch BRANCH]
 minka poll|serve -binding FILE -base SHA [-state DIR] [-public-read]
 minka demo [-ticket FILE] [-out NEW_DIR]
