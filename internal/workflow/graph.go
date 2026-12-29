@@ -56,6 +56,13 @@ func Order(nodes []Node) ([]Node, error) {
 			return nil, fmt.Errorf("duplicate or invalid node: %w", domain.ErrInvalid)
 		}
 		seen[n.ID] = true
+		edges := map[string]bool{}
+		for _, dep := range n.Needs {
+			if !domain.ID(dep) || edges[dep] {
+				return nil, domain.ErrInvalid
+			}
+			edges[dep] = true
+		}
 	}
 	done := map[string]bool{}
 	var sorted []Node
@@ -113,6 +120,21 @@ func Parse(data []byte) (Workflow, error) {
 	return w, w.Validate()
 }
 
+// Version 1 uses a closed set of evidence types and gate subjects. Changing
+// one of these contracts requires a new compiler version and an executor.
+var schemas = map[string]string{
+	"intake": "work-item.v1", "triage": "triage.v1", "spec": "spec-bundle.v1",
+	"implement": "candidate.v1", "local_build": "local-build.v1",
+	"qa_plan": "qa-plan.v1", "qa_execute": "qa-evidence.v1", "review": "review.v1",
+	"ci": "checks.v1", "merge": "merge.v1", "post_merge_ci": "final-checks.v1",
+	"build": "release-artifact.v1", "staging": "staging-deploy.v1", "verify_staging": "staging-evidence.v1",
+}
+var subjects = map[string]string{
+	"spec_gate":      "spec-bundle.digest",
+	"ci_merge_gate":  "candidate.sha+required_checks.digest",
+	"promotion_gate": "release-artifact.digest+deployment-profile.digest+staging-evidence.digest",
+}
+
 // Validate additionally checks the non-bypassable feature workflow. Graph
 // validity alone cannot prove a deployment follows a successful check.
 func (w Workflow) Validate() error {
@@ -146,10 +168,14 @@ func (w Workflow) Validate() error {
 		if n.ID != required[i].id || n.Kind != required[i].kind || i > 0 && !slices.Contains(n.Needs, required[i-1].id) {
 			return fmt.Errorf("unsafe workflow edge at %d: %w", i, domain.ErrInvalid)
 		}
-		if w.Mode == "pilot" && (n.Environment != "" || n.Kind == "wait" && n.Bind != "spec-bundle.digest" || n.Kind != "agent" && (n.Provider != "" || n.Context != "")) {
+		if n.Emits != schemas[n.ID] || n.Bind != subjects[n.ID] {
+			return fmt.Errorf("invalid evidence contract at %s: %w", n.ID, domain.ErrDenied)
+		}
+		if n.Kind != "agent" && (n.Provider != "" || n.Context != "") || n.Kind != "deploy" && n.Environment != "" {
 			return domain.ErrDenied
 		}
-		if n.Active() != (i < 16 || d.Production.Enabled) || n.Kind == "agent" && (n.Context != "fresh" || n.Provider != w.Provider) || n.Kind == "wait" && n.Bind == "" || n.Kind == "deploy" && n.Environment != n.ID {
+		production := n.ID == "production" || n.ID == "verify_production"
+		if n.Active() != (!production || d.Production.Enabled) || n.Kind == "agent" && (n.Context != "fresh" || n.Provider != w.Provider) || n.Kind == "deploy" && n.Environment != n.ID {
 			return domain.ErrDenied
 		}
 	}

@@ -29,7 +29,7 @@ func TestPolicy(t *testing.T) {
 	if _, e := Parse(b); e != nil {
 		t.Fatal(e)
 	}
-	for _, p := range [][2]string{{"needs: [spec_gate]", "needs: [spec]"}, {"needs: [implement]", "needs: [build]"}, {"needs: [spec]", "needs: [missing]"}, {"id: qa_plan", "id: triage"}, {"enabled: false", "enabled: true"}, {"context: fresh", "context: shared"}, {"tickets: 1", "tickets: 0"}, {"gates:", "unknown:"}} {
+	for _, p := range [][2]string{{"needs: [spec_gate]", "needs: [spec]"}, {"needs: [implement]", "needs: [build]"}, {"needs: [spec]", "needs: [missing]"}, {"id: qa_plan", "id: triage"}, {"enabled: false", "enabled: true"}, {"context: fresh", "context: shared"}, {"tickets: 1", "tickets: 0"}, {"gates:", "unknown:"}, {"required_checks.digest", "any"}, {"deployment-profile.digest", "ignored"}, {"spec-bundle.digest", "review"}, {"emits: candidate.v1", "emits: checks.v1"}, {"kind: broker", "kind: broker, provider: codex"}, {"kind: script", "kind: script, environment: production"}, {"emits: review.v1", "emits: review.v1, bind_to: anything"}} {
 		if _, e := Parse([]byte(strings.ReplaceAll(string(b), p[0], p[1]))); e == nil {
 			t.Fatal(p)
 		}
