@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { labelFor } from '../labels'
 import { computed, ref, watch } from 'vue'
 import { ExternalLink } from 'lucide-vue-next'
 import { receiptLinks } from '../api'
 import type { Obj } from '../types'
 import Badge from './ui/badge/Badge.vue'
 const props = defineProps<{ detail: Obj; activity: Obj | null; lang: 'en' | 'es'; threadView?: boolean }>()
+const wording = (value: unknown) => labelFor(value, props.lang)
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const timestamp = (n: number) => new Date(n * 1000).toLocaleString(props.lang === 'en' ? 'en-US' : 'es-PE')
 const observed = (v: unknown) => (v === undefined || v === null ? tr('Not measured', 'Sin medir') : String(v))
@@ -98,11 +100,11 @@ watch(
         <li v-for="s in summary.phases" :key="s.seq" class="signal">
           <Badge>#{{ s.seq }}</Badge>
           <div>
-            <strong>{{ s.phase }} · {{ s.action }}</strong>
+            <strong>{{ wording(s.phase) }} · {{ wording(s.action) }}</strong>
             <small
-              >{{ s.state }} <span v-if="s.blocker">· {{ s.blocker }}</span></small
+              >{{ wording(s.state) }} <span v-if="s.blocker">· {{ wording(s.blocker) }}</span></small
             >
-            <small v-if="s.next">{{ tr('Next', 'Siguiente') }} · {{ s.next }}</small>
+            <small v-if="s.next">{{ tr('Next', 'Siguiente') }} · {{ wording(s.next) }}</small>
             <details v-if="s.evidence">
               <summary>{{ tr('Event reference', 'Referencia del evento') }}</summary>
               <code>{{ s.evidence }}</code>
@@ -139,13 +141,13 @@ watch(
           >{{ tr('Filter attempts by stage', 'Filtrar intentos por etapa') }}
           <select v-model="focus">
             <option value="">{{ tr('All stages', 'Todas las etapas') }}</option>
-            <option v-for="p in phases" :key="p">{{ p }}</option>
+            <option v-for="p in phases" :key="p" :value="p">{{ wording(p) }}</option>
           </select>
         </label>
         <article v-for="a in selected" :key="a.node + ':' + a.attempt" class="attempt">
           <div class="section-title">
             <strong>{{ a.node }} · #{{ a.attempt }}</strong
-            ><Badge>{{ a.state }}</Badge>
+            ><Badge>{{ wording(a.state) }}</Badge>
           </div>
           <p>
             {{ a.provider || tr('Provider not recorded', 'Proveedor sin registrar') }}

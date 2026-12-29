@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { labelFor } from '../labels'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Download, RotateCcw } from 'lucide-vue-next'
 import { enc, scoped, type Client, ApiError } from '../api'
@@ -15,6 +16,7 @@ const props = defineProps<{
   labels: string[]
 }>()
 const emit = defineEmits<{ fail: [e: unknown]; open: [id: string, revision: number] }>()
+const wording = (value: unknown) => labelFor(value, props.lang)
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const filter = ref(''),
   phase = ref(''),
@@ -170,14 +172,14 @@ async function download() {
           >#{{ e.sequence }} · {{ e.level }}</Badge
         >
         <div class="event-item">
-          <strong>{{ e.kind }} · {{ e.state }}</strong>
+          <strong :title="e.kind">{{ wording(e.kind) }} · {{ wording(e.state) }}</strong>
           <small>{{ label(e.phase) }} · {{ stamp(e.occurred) }}</small>
           <button v-if="e.ticket" class="target" @click="emit('open', e.ticket, e.revision)">
             {{ names.get(e.ticket) || e.ticket }} · r{{ e.revision }}
           </button>
           <details>
             <summary>{{ tr('Evidence reference', 'Referencia de evidencia') }}</summary>
-            <code class="break">{{ e.subject }}</code>
+            <code class="break">{{ e.kind }} · {{ e.state }} · {{ e.subject }}</code>
           </details>
         </div>
       </li>

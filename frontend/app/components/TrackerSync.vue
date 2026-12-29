@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { labelFor } from '../labels'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { issueURL, type Client } from '../api'
 import type { Obj } from '../types'
@@ -18,6 +19,7 @@ const props = defineProps<{
   busy: boolean
 }>()
 const emit = defineEmits<{ fail: [e: unknown]; refresh: []; open: [ticket: string] }>()
+const wording = (value: unknown) => labelFor(value, props.lang)
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const stamp = (t: number) => new Date(t * 1000).toLocaleString(props.lang === 'en' ? 'en-US' : 'es-PE')
 const reading = ref(false),
@@ -220,7 +222,7 @@ watch(
       <section v-if="valid && writable" class="stack">
         <div class="section-title">
           <h3>{{ tr('Issue sync', 'Sincronización de incidencias') }}</h3>
-          <Badge v-if="page">{{ page.status }}</Badge>
+          <Badge v-if="page">{{ wording(page.status) }}</Badge>
         </div>
         <p v-if="page?.updated" class="muted">
           {{ tr('Last attempt', 'Último intento') }} · {{ stamp(page.updated) }}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { labelFor } from '../labels'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { api, enc, type Client, ApiError } from '../api'
 import type { Workspace, Project } from '../types'
@@ -17,6 +18,7 @@ const props = defineProps<{
   busy: boolean
 }>()
 const emit = defineEmits<{ fail: [e: unknown]; changed: [] }>()
+const wording = (value: unknown) => labelFor(value, props.lang)
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const url = `${api}/workspaces/${enc(props.workspace.id)}/members`
 const rows = ref<Member[]>([]),
@@ -151,7 +153,7 @@ async function save() {
     <ul class="flat-list">
       <li v-for="m in rows" :key="m.id" class="member">
         <span
-          ><strong>{{ m.name }}</strong> <Badge>{{ m.role }}</Badge>
+          ><strong>{{ m.name }}</strong> <Badge>{{ wording(m.role) }}</Badge>
           <small>{{ access(m.role, m.projects) }}</small></span
         >
         <Button
@@ -214,7 +216,7 @@ async function save() {
         </div>
         <div>
           <small>{{ tr('New access', 'Nuevo acceso') }}</small
-          ><strong>{{ preview.role }} · {{ access(preview.role, preview.projects) }}</strong>
+          ><strong>{{ wording(preview.role) }} · {{ access(preview.role, preview.projects) }}</strong>
         </div>
       </div>
       <p v-if="preview.role === 'admin'">

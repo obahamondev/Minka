@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { labelFor } from './labels'
 import { ref, computed, onMounted, onBeforeUnmount, watch, reactive, nextTick } from 'vue'
 import {
   LayoutDashboard,
@@ -47,6 +48,7 @@ import { Client, ApiError, api, enc, scoped, safeReview, authorizationTarget, ty
 import type { Obj, Project, Workspace, Snapshot, Session, TicketRow, Draft, Inbox, Config } from './types'
 const lang = ref<'en' | 'es'>('en'),
   theme = ref<'light' | 'dark'>('dark')
+const wording = (value: unknown) => labelFor(value, lang.value)
 const tr = (en: string, es: string) => (lang.value === 'en' ? en : es)
 const client = new Client(),
   caps = ref<Obj>({}),
@@ -1057,7 +1059,7 @@ onBeforeUnmount(() => {
             <div class="avatar">{{ session.user.name.slice(0, 2).toUpperCase() }}</div>
             <div>
               <strong>{{ session.user.name }}</strong
-              ><small>{{ snapshot?.role || tr('Member', 'Miembro') }}</small>
+              ><small>{{ snapshot?.role ? wording(snapshot.role) : tr('Member', 'Miembro') }}</small>
             </div>
           </div>
           <Button variant="ghost" size="sm" :disabled="pending" @click="logout"
@@ -1091,7 +1093,8 @@ onBeforeUnmount(() => {
             </select>
           </div>
           <div class="top-controls">
-            <Badge :tone="tone(streamState)"><span class="status-dot" />{{ streamState }}</Badge
+            <Badge :tone="tone(streamState)" :data-connection="streamState" role="status"
+              ><span class="status-dot" />{{ wording(streamState) }}</Badge
             ><Button
               variant="ghost"
               size="sm"
@@ -1180,7 +1183,11 @@ onBeforeUnmount(() => {
               <Card
                 ><div class="section-title">
                   <h2>{{ tr('Workspace', 'Espacio de trabajo') }}</h2>
-                  <Badge>{{ chosenWorkspace?.role || tr('Not selected', 'No seleccionado') }}</Badge>
+                  <Badge>{{
+                    chosenWorkspace?.role
+                      ? wording(chosenWorkspace.role)
+                      : tr('Not selected', 'No seleccionado')
+                  }}</Badge>
                 </div>
                 <p class="muted">
                   {{
@@ -1206,14 +1213,16 @@ onBeforeUnmount(() => {
                 <ul class="flat-list">
                   <li v-for="w in workspaceList" :key="w.id">
                     <button class="list-button" @click="selectWorkspace(w.id)">
-                      {{ w.name }} <Badge>{{ w.role }}</Badge>
+                      {{ w.name }} <Badge>{{ wording(w.role) }}</Badge>
                     </button>
                   </li>
                 </ul></Card
               ><Card
                 ><div class="section-title">
                   <h2>{{ tr('Project', 'Proyecto') }}</h2>
-                  <Badge>{{ chosenProject?.role || tr('Not selected', 'No seleccionado') }}</Badge>
+                  <Badge>{{
+                    chosenProject?.role ? wording(chosenProject.role) : tr('Not selected', 'No seleccionado')
+                  }}</Badge>
                 </div>
                 <p class="muted">
                   {{
@@ -1243,7 +1252,7 @@ onBeforeUnmount(() => {
                 <ul class="flat-list">
                   <li v-for="p in projectList" :key="p.id">
                     <button class="list-button" @click="selectProject(p.id)">
-                      {{ p.name }} <Badge>{{ p.role }}</Badge>
+                      {{ p.name }} <Badge>{{ wording(p.role) }}</Badge>
                     </button>
                   </li>
                 </ul></Card
@@ -1499,7 +1508,7 @@ onBeforeUnmount(() => {
                         ><small class="mono">{{ t.ticket.slice(0, 12) }} · r{{ t.revision }}</small>
                       </div>
                       <Badge>{{ stageLabel(t.phase) }}</Badge
-                      ><Badge :tone="tone(t.admission)">{{ t.admission }}</Badge
+                      ><Badge :tone="tone(t.admission)">{{ wording(t.admission) }}</Badge
                       ><ChevronRight :size="17" />
                     </button>
                   </li></ul></Card
@@ -1624,10 +1633,10 @@ onBeforeUnmount(() => {
                   <li v-for="r in inbox" :key="r.id">
                     <button class="ticket-row" @click="chooseReview(r)">
                       <div>
-                        <strong>{{ r.kind }}</strong
+                        <strong>{{ wording(r.kind) }}</strong
                         ><small class="mono">{{ r.ticket.slice(0, 12) }} · r{{ r.revision }}</small>
                       </div>
-                      <Badge :tone="tone(r.status)">{{ r.status }}</Badge
+                      <Badge :tone="tone(r.status)">{{ wording(r.status) }}</Badge
                       ><small>{{ date(r.expires) }}</small
                       ><ChevronRight :size="16" />
                     </button>
@@ -1638,14 +1647,14 @@ onBeforeUnmount(() => {
             <Card v-if="active === 'threads'"
               ><div class="section-title">
                 <h2>{{ tr('Authorized attempt evidence', 'Evidencia autorizada de intentos') }}</h2>
-                <Badge>{{ val(activity?.source) }}</Badge>
+                <Badge>{{ wording(activity?.source) }}</Badge>
               </div>
               <ExecutionEvidence :detail="detail" :activity="activity" :lang="lang" thread-view />
             </Card>
             <Card v-if="active === 'monitoring'"
               ><div class="section-title">
                 <h2>{{ tr('Ticket-wide measured usage', 'Consumo medido del ticket') }}</h2>
-                <Badge>{{ val(usage.scope || usage.source) }}</Badge>
+                <Badge>{{ wording(usage.scope || usage.source) }}</Badge>
               </div>
               <div class="metric-grid compact">
                 <Card
@@ -1673,7 +1682,7 @@ onBeforeUnmount(() => {
               </p>
               <div class="property-grid">
                 <div v-for="(v, k) in activity?.state_seconds || detail?.state_seconds || {}" :key="k">
-                  <small>{{ k }} (s)</small><strong>{{ val(v) }}</strong>
+                  <small>{{ wording(k) }} (s)</small><strong>{{ val(v) }}</strong>
                 </div>
               </div></Card
             >
@@ -1710,10 +1719,10 @@ onBeforeUnmount(() => {
                   <tbody>
                     <tr v-for="e in shownEvents" :key="e.sequence">
                       <td>{{ e.sequence }}</td>
-                      <td>{{ e.action }}</td>
+                      <td>{{ wording(e.action) }}</td>
                       <td>{{ val(e.phase) }}</td>
                       <td>
-                        <Badge :tone="tone(e.state)">{{ e.state }}</Badge>
+                        <Badge :tone="tone(e.state)">{{ wording(e.state) }}</Badge>
                       </td>
                       <td>{{ date(e.occurred) }}</td>
                     </tr>
@@ -1804,7 +1813,7 @@ onBeforeUnmount(() => {
                   <button class="ticket-row" @click="loadDetail(selection, r.revision)">
                     <strong>r{{ r.revision }}</strong
                     ><span class="mono break">{{ r.digest }}</span
-                    ><Badge>{{ r.admission }}</Badge>
+                    ><Badge>{{ wording(r.admission) }}</Badge>
                   </button>
                 </li>
               </ul></Card
@@ -1856,7 +1865,7 @@ onBeforeUnmount(() => {
           <div class="actions">
             <Badge>{{ stageLabel(detail.phase) }}</Badge
             ><Badge :tone="tone(detail.run_state || currentTicket.admission)">{{
-              val(detail.run_state || currentTicket.admission)
+              wording(detail.run_state || currentTicket.admission)
             }}</Badge
             ><Badge>r{{ currentTicket.scope.revision }}</Badge>
           </div>
@@ -1871,11 +1880,21 @@ onBeforeUnmount(() => {
           </ul>
           <h3>{{ tr('Blockers', 'Bloqueos') }}</h3>
           <div class="actions">
-            <Badge v-for="b in detail.blockers || []" :key="b" tone="warning">{{ b }}</Badge
+            <Badge v-for="b in detail.blockers || []" :key="b" :data-blocker="b" :title="b" tone="warning">{{
+              wording(b)
+            }}</Badge
             ><span v-if="!detail.blockers?.length" class="muted">{{
               tr('No reported blockers', 'Sin bloqueos reportados')
             }}</span>
           </div>
+          <p v-if="detail.blockers?.includes('worker_not_authorized')" class="muted">
+            {{
+              tr(
+                'This project can record tickets and reviews. An operator must authorize an isolated worker before code generation.',
+                'Este proyecto admite tickets y revisiones. Para generar código, el operador debe autorizar un worker aislado.',
+              )
+            }}
+          </p>
           <div class="property-grid">
             <div>
               <small>{{ tr('Creator', 'Creador') }}</small
@@ -1946,10 +1965,10 @@ onBeforeUnmount(() => {
           <div v-for="n in detail.dag || []" :key="n.id" class="node">
             <div class="section-title">
               <strong>{{ n.id }}</strong
-              ><Badge :tone="tone(n.state)">{{ n.state }}</Badge>
+              ><Badge :tone="tone(n.state)">{{ wording(n.state) }}</Badge>
             </div>
             <small
-              >{{ stageLabel(n.phase) }} · {{ n.kind }} · {{ tr('Attempts', 'Intentos') }}
+              >{{ stageLabel(n.phase) }} · {{ wording(n.kind) }} · {{ tr('Attempts', 'Intentos') }}
               {{ n.attempts }}</small
             ><small class="muted"
               >{{ tr('Dependencies', 'Dependencias') }}:
@@ -1981,7 +2000,7 @@ onBeforeUnmount(() => {
           <div v-for="r in revisions" :key="r.revision" class="node">
             <button class="list-button" @click="loadDetail(selection, r.revision)">
               <strong>r{{ r.revision }}</strong
-              ><Badge>{{ r.admission }}</Badge></button
+              ><Badge>{{ wording(r.admission) }}</Badge></button
             ><small>{{ date(r.created) }}</small>
             <p class="mono break">{{ r.digest }}</p>
           </div>
@@ -2107,7 +2126,7 @@ onBeforeUnmount(() => {
       <div class="property-grid">
         <div>
           <small>{{ tr('Kind', 'Tipo') }}</small
-          ><strong>{{ reviewSelected.kind }}</strong>
+          ><strong>{{ wording(reviewSelected.kind) }}</strong>
         </div>
         <div>
           <small>{{ tr('Revision', 'Revisión') }}</small
@@ -2115,7 +2134,7 @@ onBeforeUnmount(() => {
         </div>
         <div>
           <small>{{ tr('Status', 'Estado') }}</small
-          ><Badge :tone="tone(reviewSelected.status)">{{ reviewSelected.status }}</Badge>
+          ><Badge :tone="tone(reviewSelected.status)">{{ wording(reviewSelected.status) }}</Badge>
         </div>
         <div>
           <small>{{ tr('Expires', 'Caduca') }}</small

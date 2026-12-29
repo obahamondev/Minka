@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { labelFor } from '../labels'
 import { ref, nextTick, watch, onBeforeUnmount } from 'vue'
 import { ArrowRightLeft, X } from 'lucide-vue-next'
 import { ApiError, enc, type Client } from '../api'
@@ -19,6 +20,7 @@ const props = defineProps<{
   tone: (v: any) => 'success' | 'warning' | 'danger' | 'neutral'
 }>()
 const emit = defineEmits<{ inspect: [row: TicketRow]; fail: [reason: unknown]; recorded: [] }>()
+const wording = (value: unknown) => labelFor(value, props.lang)
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const modal = ref<HTMLDialogElement | null>(null)
 const detail = ref<Obj | null>(null)
@@ -141,7 +143,7 @@ function recorded() {
         >
           <strong>{{ t.title }}</strong>
           <span class="mono">r{{ t.revision }} · {{ t.ticket.slice(0, 9) }}</span>
-          <Badge :tone="tone(t.run_state || t.admission)">{{ t.run_state || t.admission }}</Badge>
+          <Badge :tone="tone(t.run_state || t.admission)">{{ wording(t.run_state || t.admission) }}</Badge>
         </button>
         <button
           v-if="t.can_preview_transition && t.creator === actor && !t.read_only"

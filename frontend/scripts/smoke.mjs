@@ -127,7 +127,9 @@ try {
   await expect(page.locator('.inspector h2')).toHaveText('Verify health endpoint')
   result.checks.push('Explicit ticket preview/confirmation returns persisted inspector')
   await expect(page.locator('.kanban-ticket')).toHaveCount(1)
-  await expect(page.locator('.inspector')).toContainText('worker_not_authorized')
+  await expect(page.locator('.inspector [data-blocker="worker_not_authorized"]')).toHaveText(
+    'Worker not authorized',
+  )
   const pin = await page.getByRole('link', { name: 'Revision link · r1' }).getAttribute('href')
   if (!pin || !pin.startsWith('#/workspaces/')) throw Error('No local revision link')
   await page.screenshot({ path: join(out, 'minka-board.png'), fullPage: true })
@@ -232,18 +234,26 @@ try {
   await expect(page.locator('.ticket-row').getByText('Verify health endpoint', { exact: true })).toBeVisible({
     timeout: 15000,
   })
-  await expect(page.locator('.top-controls')).toContainText('live', { timeout: 15000 })
+  await expect(page.locator('.top-controls')).toContainText('Live', { timeout: 15000 })
   result.checks.push('Reload reconciles actual snapshot and live SSE connection without duplicate tickets')
   await page.getByRole('button', { name: 'ES', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Resumen', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Cambiar tema' }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-  await page.screenshot({ path: join(out, 'minka-overview-es.png'), fullPage: true })
+  await expect(page.locator('[data-connection="live"]')).toHaveText('En vivo')
+  await expect(page.locator('.ticket-row').first()).toContainText('En cola')
+  await page.screenshot({ path: join(out, 'minka-overview-es.png'), fullPage: true, animations: 'disabled' })
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.locator('.orbit-compact')).toBeVisible()
   await page.locator('.orbit-compact').click()
   await expect(page.locator('.inspector h2')).toHaveText('Verify health endpoint')
-  await page.screenshot({ path: join(out, 'minka-mobile-es.png'), fullPage: true })
+  await expect(page.locator('.inspector [data-blocker="worker_not_authorized"]')).toHaveText(
+    'Worker sin autorización',
+  )
+  await expect(page.locator('.inspector [data-blocker="repository_unverified"]')).toHaveText(
+    'Repositorio sin verificar',
+  )
+  await page.screenshot({ path: join(out, 'minka-mobile-es.png'), animations: 'disabled' })
   result.checks.push('Spanish, light mode and mobile ticket navigation')
   const c2 = await browser.newContext()
   const p2 = await c2.newPage()
@@ -284,7 +294,7 @@ try {
   await p2.reload({ waitUntil: 'domcontentloaded' })
   await p2.locator('#workspace').selectOption({ label: 'Minka UI test' })
   await p2.locator('#project').selectOption({ label: 'Readiness pilot' })
-  await expect(p2.locator('.top-controls')).toContainText('live', { timeout: 15000 })
+  await expect(p2.locator('.top-controls')).toContainText('Live', { timeout: 15000 })
   await p2.getByRole('button', { name: /^Approvals/ }).click()
   await p2.locator('.ticket-row').first().click()
   const review = p2.getByRole('dialog')
@@ -294,7 +304,7 @@ try {
   await p2.screenshot({ path: join(out, 'minka-inbox.png') })
   await approve.click()
   await expect(review).toHaveCount(0)
-  await expect(p2.locator('.ticket-row').first()).toContainText('approved')
+  await expect(p2.locator('.ticket-row').first()).toContainText('Approved')
   const versions = await p2.evaluate(async (p) => {
     const snapshot = await (await fetch(p + '/snapshot')).json()
     const ticket = snapshot.tickets[0]
@@ -379,13 +389,11 @@ try {
   await page.getByRole('button', { name: 'Knowledge', exact: true }).click()
   const form = page.locator('details.submission')
   await form.locator('summary').click()
-  await form
-    .getByLabel('Local JSON file')
-    .setInputFiles({
-      name: 'design.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(design)),
-    })
+  await form.getByLabel('Local JSON file').setInputFiles({
+    name: 'design.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(design)),
+  })
   await form.getByRole('button', { name: 'Preview design' }).click()
   await expect(form.getByRole('status')).toContainText('10 artifacts')
   const confirmDesign = form.getByRole('button', { name: 'Request design review' })

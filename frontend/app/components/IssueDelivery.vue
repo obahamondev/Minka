@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { labelFor } from '../labels'
 import { computed, ref, onBeforeUnmount, watch } from 'vue'
 import { issueURL, enc, type Client } from '../api'
 import type { Obj } from '../types'
@@ -16,6 +17,7 @@ const props = defineProps<{
   currentVersion: number
 }>()
 const emit = defineEmits<{ fail: [e: unknown]; refresh: [] }>()
+const wording = (value: unknown) => labelFor(value, props.lang)
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const ticket = computed(() => props.detail.ticket),
   config = computed(() => props.detail.plan.config)
@@ -71,7 +73,7 @@ async function submit() {
   <section class="stack delivery">
     <div class="section-title">
       <h3>{{ config.tracker }} · {{ config.scope }}</h3>
-      <Badge>{{ detail.tracker_sync }}</Badge>
+      <Badge>{{ wording(detail.tracker_sync) }}</Badge>
     </div>
     <template v-if="link">
       <a :href="link" target="_blank" rel="noopener noreferrer"
