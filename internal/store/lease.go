@@ -28,9 +28,20 @@ func (t *transaction) check(id, node string, epoch int64) (*Run, error) {
 	}
 	return r, nil
 }
-func (t *transaction) wait(r *Run, n workflow.Node, kind string) error {
+func (t *transaction) wait(r *Run, n workflow.Node, kind string, watch *Watch) error {
 	subject := domain.Key(r.ID, n.ID, kind, r.Input(n), r.Version, r.Profile.Policy, r.Deadline)
-	r.Wait = &Wait{n.ID, kind, subject, r.Version, t.now + min(int64(900), r.Deadline-t.now)}
+	if watch != nil {
+		if kind != "source_signal" || !watch.valid(n.ID) || r.Workflow.Mode == "fixture" || r.Workflow.Mode == "pilot" || n.Kind != "check" {
+			return domain.ErrDenied
+		}
+		subject = domain.Key(subject, *watch)
+	} else if kind == "source_signal" {
+		return domain.ErrInvalid
+	}
+	r.Wait = &Wait{Watch: watch, Node: n.ID, Kind: kind, Subject: subject, Cursor: r.Version, Expires: min(t.now+900, r.Deadline)}
+	if watch != nil {
+		r.Wait.InspectAt = t.now + 60
+	}
 	r.State = "waiting"
 	r.Reason = kind
 	return t.save(r, n.ID, "waiting")
@@ -136,7 +147,7 @@ func (s *DB) Claim(ctx context.Context, id string, duration time.Duration) (*Lea
 			return t.stop(r, "blocked", "grant_expired")
 		}
 		if n.Kind == "wait" {
-			return t.wait(r, n, n.ID)
+			return t.wait(r, n, n.ID, nil)
 		}
 		var owner string
 		var expires int64
@@ -182,6 +193,7 @@ func (s *DB) Renew(ctx context.Context, l Lease, d time.Duration) error {
 }
 
 type Outcome struct {
+	Watch                    *Watch
 	Children                 []Child
 	Manifest, Action, Reason string
 	Tokens                   *int64
@@ -290,6 +302,12 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 		rec.State = action
 		r.State = action
 	case "event":
+		if n.Kind != "check" || !domain.ID(result.Reason) {
+			return domain.ErrInvalid
+		}
+		if result.Watch != nil {
+			rec.Tries--
+		}
 		rec.State = "waiting"
 	default:
 		return domain.ErrInvalid
@@ -306,7 +324,7 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 		return e
 	}
 	if action == "event" {
-		return t.wait(r, n, result.Reason)
+		return t.wait(r, n, result.Reason, result.Watch)
 	}
 	return t.save(r, n.ID, action)
 }

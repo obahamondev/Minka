@@ -68,6 +68,10 @@ func parity(t *testing.T, s *DB) {
 	if expired, e := s.Recover(ctx, 5); e != nil || len(expired) != 0 {
 		t.Fatal(expired, e)
 	}
+	signal := Signal{Watch: Watch{Binding: item.Binding, Head: p.Base, Scope: p.Policy}, Kind: "checks", Delivery: "checks-event", Digest: domain.Key("notice")}
+	if count, e := s.Notify(ctx, signal); e != nil || count != 0 {
+		t.Fatal("unexpected wake", count, e)
+	}
 	ids, e := s.Queue(ctx, time.Now().Unix(), 100)
 	if e != nil || len(ids) == 0 {
 		t.Fatal(ids, e)

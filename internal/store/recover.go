@@ -62,12 +62,12 @@ func (s *DB) Recover(ctx context.Context, limit int) ([]Expiry, error) {
 	}
 	changes := []Expiry{}
 	e := s.write(ctx, func(t *transaction) error {
-		overdue := "json_extract(snapshot,'$.Deadline')<=? OR json_extract(snapshot,'$.Wait.Expires')<=?"
+		overdue := "json_extract(snapshot,'$.Deadline')<=? OR json_extract(snapshot,'$.Wait.Expires')<=? OR json_extract(snapshot,'$.Wait.InspectAt')<=?"
 		if s.pg {
-			overdue = "(snapshot::jsonb->>'Deadline')::bigint<=? OR (snapshot::jsonb->'Wait'->>'Expires')::bigint<=?"
+			overdue = "(snapshot::jsonb->>'Deadline')::bigint<=? OR (snapshot::jsonb->'Wait'->>'Expires')::bigint<=? OR (snapshot::jsonb->'Wait'->>'InspectAt')::bigint<=?"
 		}
 		q := "SELECT id FROM runs WHERE (state='running' AND id IN (SELECT run_id FROM slots WHERE expires<=?)) OR (state IN ('waiting','queued') AND (" + overdue + ")) ORDER BY CASE WHEN state='running' THEN 0 ELSE 1 END,created,id LIMIT ?"
-		rows, err := t.tx.QueryContext(ctx, t.bind(q), t.now, t.now, t.now, limit)
+		rows, err := t.tx.QueryContext(ctx, t.bind(q), t.now, t.now, t.now, t.now, limit)
 		if err != nil {
 			return err
 		}
@@ -100,6 +100,10 @@ func (s *DB) Recover(ctx context.Context, limit int) ([]Expiry, error) {
 				err = t.stop(r, "blocked", "deadline")
 			case r.Wait != nil && r.Wait.Expires <= t.now:
 				err = t.stop(r, "blocked", "wait_expired")
+			case r.Wait != nil && r.Wait.Watch != nil && r.Wait.Watch.valid(node) && r.Wait.Kind == "source_signal" && r.Wait.InspectAt > 0 && r.Wait.InspectAt <= t.now:
+				r.Wait = nil
+				r.State, r.Reason = "queued", "inspection_due"
+				err = t.save(r, node, "inspection_due")
 			default:
 				return domain.ErrCorrupt
 			}

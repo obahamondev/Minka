@@ -141,9 +141,31 @@ func (s Intake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusRequestEntityTooLarge)
 		return
 	}
-	ev, e := s.Adapter.ParseEvent(r.Context(), r.Header, raw)
-	if e == nil {
-		_, e = s.accept(r.Context(), ev)
+	if source, ok := s.Adapter.(interface {
+		ParseSignal(context.Context, http.Header, []byte) (store.Signal, error)
+		Source() (Binding, error)
+	}); ok && r.Header.Get("X-GitHub-Event") != "" && r.Header.Get("X-GitHub-Event") != "issues" {
+		var notice store.Signal
+		var binding Binding
+		binding, e = source.Source()
+		if e == nil && binding.Project != s.Profile.Project {
+			e = Denied
+		}
+		if e == nil {
+			notice, e = source.ParseSignal(r.Context(), r.Header, raw)
+		}
+		if e == nil && (notice.Scope != domain.Key(binding) || notice.Binding != binding.ID) {
+			e = Denied
+		}
+		if e == nil {
+			_, e = s.State.Notify(r.Context(), notice)
+		}
+	} else {
+		var ev Event
+		ev, e = s.Adapter.ParseEvent(r.Context(), r.Header, raw)
+		if e == nil {
+			_, e = s.accept(r.Context(), ev)
+		}
 	}
 	switch {
 	case e == nil:

@@ -80,7 +80,7 @@ func (s *DB) Wake(ctx context.Context, id, subject, source, delivery string) err
 			return e
 		}
 		w := r.Wait
-		if w == nil || w.Subject != subject || w.Expires <= t.now || w.Kind != source || w.Kind == w.Node {
+		if w == nil || w.Subject != subject || w.Expires <= t.now || w.Watch != nil || w.Kind != source || w.Kind == w.Node {
 			return domain.ErrStale
 		}
 		r.Wait = nil

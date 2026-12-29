@@ -14,16 +14,16 @@ import (
 	"time"
 )
 
-func (c Client) ParseEvent(ctx context.Context, h http.Header, body []byte) (Event, error) {
+func (c Client) authenticate(ctx context.Context, h http.Header, body []byte) error {
 	if _, e := c.base(); e != nil {
-		return Event{}, e
+		return e
 	}
 	if len(body) == 0 || len(body) > 1<<20 || c.Credentials == nil {
-		return Event{}, Denied
+		return Denied
 	}
 	secret, e := c.Credentials.Resolve(ctx, c.Binding.ID, "webhook")
 	if e != nil || len(secret) < 16 {
-		return Event{}, Denied
+		return Denied
 	}
 	defer clear(secret)
 	header, prefix := "X-Hub-Signature-256", "sha256="
@@ -34,7 +34,7 @@ func (c Client) ParseEvent(ctx context.Context, h http.Header, body []byte) (Eve
 		ts := h.Get("X-Slack-Request-Timestamp")
 		stamp, e := strconv.ParseInt(ts, 10, 64)
 		if e != nil || c.now().Sub(time.Unix(stamp, 0)).Abs() > 5*time.Minute {
-			return Event{}, Denied
+			return Denied
 		}
 		mac.Write([]byte("v0:" + ts + ":"))
 	case "linear":
@@ -47,11 +47,18 @@ func (c Client) ParseEvent(ctx context.Context, h http.Header, body []byte) (Eve
 	mac.Write(body)
 	got := h.Get(header)
 	if !strings.HasPrefix(got, prefix) {
-		return Event{}, Denied
+		return Denied
 	}
 	sig, e := hex.DecodeString(strings.TrimPrefix(got, prefix))
 	if e != nil || !hmac.Equal(sig, mac.Sum(nil)) {
-		return Event{}, Denied
+		return Denied
+	}
+	return nil
+}
+func (c Client) ParseEvent(ctx context.Context, h http.Header, body []byte) (Event, error) {
+	e := c.authenticate(ctx, h, body)
+	if e != nil {
+		return Event{}, e
 	}
 	var ev Event
 	switch c.Binding.Provider {

@@ -23,6 +23,8 @@ type Record struct {
 	Input, Output, State string
 }
 type Wait struct {
+	InspectAt           int64  `json:",omitempty"`
+	Watch               *Watch `json:",omitempty"`
 	Node, Kind, Subject string
 	Cursor, Expires     int64
 }
