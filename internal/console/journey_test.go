@@ -338,6 +338,11 @@ func TestScopedJourney(t *testing.T) {
 	decision["subject"] = domain.Key("different manifest")
 	other.call(409, route, decision)
 	decision["subject"] = subj
+	// A pinned request alone cannot substitute for the artifact the reviewer saw.
+	other.call(409, route, decision)
+	decision["manifest_digest"] = domain.Key("another artifact")
+	other.call(409, route, decision)
+	decision["manifest_digest"] = links["manifest"]
 	if other.call(200, route, decision)["execution_authorized"] != false {
 		t.Fatal("manual review granted execution")
 	}
@@ -401,6 +406,7 @@ func TestScopedJourney(t *testing.T) {
 	if change["proposal"].(map[string]any)["impact"].(map[string]any)["restart_node"] != "spec" {
 		t.Fatal("insufficient invalidation")
 	}
+	delete(decision, "manifest_digest")
 	decision["subject"] = change["subject"]
 	approval := base + "/inbox/" + change["id"].(string) + "/decision"
 	other.call(409, approval, decision)

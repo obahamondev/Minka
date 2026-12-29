@@ -248,7 +248,7 @@ func decide(q *request) (any, error) {
 				return nil, e
 			}
 			var item designRequest
-			if domain.Strict(x.Payload, &item) != nil || item.Digest != mid || item.Subject != man.Subject() || v.Manifest != "" && v.Manifest != mid {
+			if domain.Strict(x.Payload, &item) != nil || item.Digest != mid || item.Subject != man.Subject() || v.Manifest != mid {
 				return nil, domain.ErrStale
 			}
 			next["review_digest"] = mid
