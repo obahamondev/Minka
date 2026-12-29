@@ -97,11 +97,25 @@ func TestGovernancePreviewAndReview(t *testing.T) {
 		t.Fatal("revision isolation or unsafe execution")
 	}
 	cursor := reviewer.call(200, base+"/snapshot", nil)["cursor"].(string)
+	detail := reviewer.call(200, base+"/inbox/"+got["id"].(string)+"?at="+cursor, nil)
+	trace := detail["history"].(object)
+	if trace["title"] != d.Title || trace["revision_digest"] != before["revision_digest"] || trace["revision_digest"] == next["revision_digest"] || len(detail["allowed_decisions"].([]any)) != 0 {
+		t.Fatal("historical request adopted the new revision")
+	}
 	thread1 := reviewer.call(200, path+"/thread?revision=1&at="+cursor, nil)
 	timeline := thread1["entries"].([]any)
 	var requestsSeen, replies int
 	for _, entry := range timeline {
 		row := entry.(object)
+		if row["subject"] == got["subject"] {
+			k := map[string]string{"review_requested": "requested", "review_decided": "decided"}[row["action"].(string)]
+			if k != "" {
+				stamp := trace[k].(object)
+				if len(stamp) != 2 || stamp["sequence"] != row["sequence"] || stamp["occurred"] != row["occurred"] {
+					t.Fatal("inbox disagrees with the thread")
+				}
+			}
+		}
 		switch row["action"] {
 		case "review_requested":
 			requestsSeen++

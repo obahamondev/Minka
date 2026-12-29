@@ -128,5 +128,72 @@ func reviewDetail(q *request) (any, error) {
 		}
 		budget = state.Budget
 	}
-	return q.projectReview(t, p, x, active && !observedTicket(q.t), budget)
+	view, err := q.projectReview(t, p, x, active && !observedTicket(q.t), budget)
+	if err != nil {
+		return nil, err
+	}
+	history, err := q.reviewHistory(t, p, view.ReviewRequest)
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		reviewView
+		History reviewHistory `json:"history"`
+	}{view, history}, nil
+}
+
+// Only the authorized detail response has the historical title. Keep the
+// index free of user text. Timestamps come from events, never from subtracting
+// the current review lifetime from a deadline.
+type reviewMoment struct {
+	Sequence int64 `json:"sequence"`
+	Occurred int64 `json:"occurred"`
+}
+
+type reviewHistory struct {
+	Title          string        `json:"title"`
+	RevisionDigest string        `json:"revision_digest"`
+	Requested      reviewMoment  `json:"requested"`
+	Decided        *reviewMoment `json:"decided,omitempty"`
+}
+
+// The thread and inbox must agree about the exact subject and participants.
+// Neither a later ticket title nor a decision for another request on this
+// revision can supply missing evidence. Two events may share a clock tick.
+func (q *request) reviewHistory(t Ticket, p Plan, x ReviewRequest) (reviewHistory, error) {
+	var empty reviewHistory
+	h := reviewHistory{Title: t.Draft.Title, RevisionDigest: t.Digest}
+	rows, err := q.tx.Query(`SELECT sequence,occurred,kind,phase,state,subject,actor FROM events
+ WHERE workspace=? AND project=? AND ticket=? AND revision=? AND subject=?
+ AND kind IN ('review_requested','review_decided') ORDER BY sequence LIMIT 3`, q.w, q.p, q.t, x.Revision, x.Subject)
+	if err != nil {
+		return empty, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var e threadEntry
+		if err = rows.Scan(&e.Seq, &e.Time, &e.Action, &e.Phase, &e.State, &e.Subject, &e.actor); err != nil {
+			return empty, err
+		}
+		if e.Seq <= 0 || e.Time < 1 || e.Time >= x.Expires || e.Phase != "spec" || e.projectReview(t, p, x, q.who.User.ID) != nil {
+			return empty, domain.ErrCorrupt
+		}
+		m := reviewMoment{Sequence: e.Seq, Occurred: e.Time}
+		switch {
+		case e.Action == "review_requested" && h.Requested.Sequence == 0:
+			h.Requested = m
+		case e.Action == "review_decided" && h.Requested.Sequence != 0 && h.Decided == nil && m.Occurred >= h.Requested.Occurred:
+			h.Decided = &m
+		default:
+			return empty, domain.ErrCorrupt
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return empty, err
+	}
+	final := x.Status == "approved" || x.Status == "answered" || x.Status == "rejected"
+	if h.Requested.Sequence == 0 || final != (h.Decided != nil) || (!final && (x.Responder != "" || len(x.Answer) > 0)) {
+		return empty, domain.ErrCorrupt
+	}
+	return h, nil
 }

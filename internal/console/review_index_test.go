@@ -2,12 +2,14 @@ package console
 
 import (
 	"database/sql"
+	"errors"
 	"path"
 	"slices"
 	"strconv"
 	"testing"
 	"time"
 
+	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/guidance"
 )
 
@@ -68,7 +70,7 @@ func TestReviewIndexAndScopedDetail(t *testing.T) {
 		}
 		for _, card := range page["requests"].([]any) {
 			row := card.(object)
-			if seen[row["id"]] || row["proposal"] != nil || row["answer"] != nil || row["allowed_decisions"] != nil {
+			if seen[row["id"]] || row["proposal"] != nil || row["answer"] != nil || row["allowed_decisions"] != nil || row["history"] != nil || row["title"] != nil {
 				t.Fatal("duplicate or expanded card")
 			}
 			seen[row["id"]] = true
@@ -83,6 +85,10 @@ func TestReviewIndexAndScopedDetail(t *testing.T) {
 		t.Fatal("self approval")
 	}
 	view := other.call(200, detail, nil)
+	trace := view["history"].(object)
+	if trace["title"] != draft.Title || trace["decided"] != nil || trace["requested"].(object)["occurred"] != float64(start.Unix()-880) {
+		t.Fatal("invalid original request event")
+	}
 	if view["id"] != ids[0] || view["subject"] != entries[1].(object)["subject"] || !slices.Contains(view["allowed_decisions"].([]any), any("approve")) {
 		t.Fatal("lost older review")
 	}
@@ -94,4 +100,67 @@ func TestReviewIndexAndScopedDetail(t *testing.T) {
 	}
 	owner.grant(w, p, "remove", 1, other)
 	other.call(404, detail, nil)
+}
+
+// Use an isolated temporary test project. A decision cannot borrow the
+// occurrence time or actor of a different event.
+func TestReviewHistoryRejectsBrokenLinks(t *testing.T) {
+	a := setup(t)
+	owner, other := a.person("creator", true), a.person("unrelated", false)
+	_, _, base := owner.project()
+	cfg, draft, _ := example(t)
+	target := owner.publish(base, cfg, draft)
+	ticket := owner.call(200, target, nil)["ticket"].(object)
+	id := ticket["scope"].(object)["ticket"].(string)
+	ask := owner.call(200, target+"/guidance", object{"revision": 1, "revision_digest": ticket["revision_digest"], "message": "Clarify the change"})["request"].(object)
+	detail := base + "/inbox/" + ask["id"].(string)
+	owner.call(200, detail+"/decision", object{"revision": 1, "subject": ask["subject"], "decision": "answer", "reason": "Explain the requirement", "answer": "Preserve existing items."})
+	url := detail + "?at=" + owner.call(200, base+"/snapshot", nil)["cursor"].(string)
+	other.call(404, url, nil)
+	result := owner.call(200, url, nil)["history"].(object)
+	if result["revision_digest"] != ticket["revision_digest"] || result["title"] != draft.Title || result["decided"] == nil {
+		t.Fatal("missing bound decision")
+	}
+	// Exercise each invalid observation in a test transaction and roll it
+	// back. The original response must still be readable at the same cursor.
+	const prefix = "UPDATE events SET "
+	const suffix = " WHERE workspace=? AND project=? AND ticket=? AND revision=1 AND kind='review_decided'"
+	for _, tc := range []struct {
+		name, field string
+		value       any
+	}{
+		{"different actor", "actor", other.id},
+		{"different subject", "subject", domain.Key("other request")},
+		{"deadline equality", "occurred", int64(ask["expires"].(float64))},
+		{"different state", "state", "approved"},
+		{"no decision", "kind", "workflow_observed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stop := errors.New("rollback test observation")
+			err := a.s.write(t.Context(), func(tx *sql.Tx) error {
+				s := ticket["scope"].(object)
+				q := request{tx: tx, c: a.Server, w: s["workspace"].(string), p: s["project"].(string), t: id}
+				q.who.User.ID = owner.id
+				row, e := readRequest(tx.QueryRow("SELECT "+inboxFields+" FROM inbox WHERE workspace=? AND project=? AND id=?", q.w, q.p, ask["id"]))
+				if e != nil {
+					return e
+				}
+				current, plan, e := q.current(1)
+				if e != nil {
+					return e
+				}
+				if _, e = tx.Exec(prefix+tc.field+"=?"+suffix, tc.value, q.w, q.p, id); e != nil {
+					return e
+				}
+				if _, e = q.reviewHistory(current, plan, row); !errors.Is(e, domain.ErrCorrupt) {
+					return errors.New("accepted invalid history")
+				}
+				return stop
+			})
+			if !errors.Is(err, stop) {
+				t.Fatal(err)
+			}
+		})
+	}
+	owner.call(200, url, nil)
 }
