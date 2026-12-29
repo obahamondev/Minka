@@ -19,7 +19,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "minka-portable preflight|prepare|spec|approve|implement|inspect|receipt")
+		fmt.Fprintln(os.Stderr, "minka-portable catalog|preflight|prepare|spec|approve|implement|inspect|receipt")
 		os.Exit(2)
 	}
 	if e := run(ctx, os.Args[1], os.Args[2:]); e != nil {
@@ -41,7 +41,7 @@ func run(ctx context.Context, command string, args []string) error {
 	var runID int64
 	var attempt int
 	switch command {
-	case "preflight", "prepare", "spec", "implement":
+	case "catalog", "preflight", "prepare", "spec", "implement":
 		f.StringVar(&n.CLI, "codex", portable.DefaultCLI, "absolute path to the approved official Codex CLI")
 		f.StringVar(&n.Pin, "codex-sha256", "", "required sha256: digest for a non-default executable")
 		f.StringVar(&n.Profile, "profile", "", "optional canonical approved CODEX_HOME interpreted only by Codex")
@@ -52,13 +52,13 @@ func run(ctx context.Context, command string, args []string) error {
 	if command == "preflight" || command == "prepare" {
 		f.StringVar(&model, "model", "", "approved OpenAI model with low reasoning effort")
 	}
-	if command != "preflight" {
+	if command != "catalog" && command != "preflight" {
 		f.StringVar(&state, "state", "", "absolute private pilot state directory outside the repository")
 	}
 	if command == "prepare" {
 		f.StringVar(&base, "base", "", "approved exact parent commit")
 	}
-	if command != "preflight" && command != "prepare" {
+	if command != "catalog" && command != "preflight" && command != "prepare" {
 		f.StringVar(&pin, "request", "", "prepared request digest")
 	}
 	if command == "approve" {
@@ -74,8 +74,14 @@ func run(ctx context.Context, command string, args []string) error {
 	if f.Parse(args) != nil || f.NArg() != 0 {
 		return domain.ErrInvalid
 	}
-	if command == "preflight" {
-		report, e := portable.Probe(ctx, n, model)
+	if command == "preflight" || command == "catalog" {
+		var report portable.Report
+		var e error
+		if command == "catalog" {
+			report, e = portable.Catalog(ctx, n)
+		} else {
+			report, e = portable.Probe(ctx, n, model)
+		}
 		if err := emit(report); err != nil {
 			return err
 		}

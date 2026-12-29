@@ -50,6 +50,7 @@ func allowedScopedEvent(m frame) bool {
 type ScopedCall struct {
 	Directory, Salt, Binding string
 	Request                  Request
+	Catalog                  bool // inventory only, never a selectable worker profile
 	Probe                    bool // create an empty, ephemeral thread, never start a turn
 }
 
@@ -63,8 +64,11 @@ func ScopedTurn(ctx context.Context, conn io.ReadWriteCloser, c ScopedCall) (Res
 	}
 	defer conn.Close()
 	r := c.Request
+	if c.Catalog && (!c.Probe || r.Scope.Model != "" || r.Prompt != "" || c.Binding != "") {
+		return Result{}, rep, domain.ErrDenied
+	}
 	if !filepath.IsAbs(c.Directory) || filepath.Clean(c.Directory) != c.Directory || c.Directory == "/" ||
-		!domain.Digest(c.Salt) || !domain.ID(r.Scope.Model) || r.Scope.Effort != "low" || r.Resume != nil {
+		!domain.Digest(c.Salt) || (!c.Catalog && !domain.ID(r.Scope.Model)) || r.Scope.Effort != "low" || r.Resume != nil {
 		return Result{}, rep, domain.ErrDenied
 	}
 	if !c.Probe && (!r.Scope.Valid() || r.Scope.Role != "spec" && r.Scope.Role != "implement" ||
@@ -86,6 +90,11 @@ func ScopedTurn(ctx context.Context, conn io.ReadWriteCloser, c ScopedCall) (Res
 	rep.Step = "account-model-allowance"
 	if e := w.inspect(ctx, r.Scope.Model, r.Scope.Effort, &rep.Preflight); e != nil {
 		return Result{}, rep, e
+	}
+	if c.Catalog {
+		rep.Step = "catalog-only"
+		rep.AccountBinding = ""
+		return Result{}, rep, nil
 	}
 	rep.Models = nil
 	w.meter.Access = rep.Preflight

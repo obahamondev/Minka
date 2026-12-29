@@ -120,7 +120,7 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 		}
 		if w.portable != nil {
 			for _, m := range page.Data {
-				if !m.Hidden && domain.ID(m.Model) && page.Supports(m.Model, effort) && len(w.portable.Models) < 80 {
+				if !m.Hidden && domain.ID(m.Model) && !domain.Sensitive([]byte(m.Model)) && page.Supports(m.Model, effort) && len(w.portable.Models) < 80 {
 					w.portable.Models = append(w.portable.Models, m.Model)
 				}
 			}
@@ -134,7 +134,9 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 		}
 		params["cursor"] = *page.NextCursor
 	}
-	if !report.ModelAndEffort {
+	// Only the explicit portable inventory operation can omit a model.
+	// It returns before profile, thread, prompt and turn dispatch.
+	if !report.ModelAndEffort && (w.portable == nil || model != "") {
 		return domain.ErrDenied
 	}
 	var state struct {

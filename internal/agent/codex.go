@@ -158,6 +158,9 @@ func (w *wire) receive(ctx context.Context) (frame, error) {
 type fields = map[string]any
 
 func (w *wire) rpc(ctx context.Context, id int, method string, params fields, out any) error {
+	if w.portable != nil {
+		w.portable.Step = method
+	}
 	if e := w.send(ctx, fields{"id": id, "method": method, "params": params}); e != nil {
 		return e
 	}

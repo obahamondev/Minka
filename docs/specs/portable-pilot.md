@@ -13,6 +13,8 @@ go build -mod=readonly -trimpath -buildvcs=false -o ./bin/minka-portable ./cmd/m
 ./bin/minka-portable preflight -model "$MODEL"
 ```
 
+If the model ID is unknown, use `./bin/minka-portable catalog` after building. It checks the canaries, official account, included allowance and catalog of visible OpenAI models offering low effort. Its successful stage is `catalog-only`. It opens no thread, selects no model and cannot be used as an admission or a receipt. Use only an explicitly approved ID on the subsequent request. Each failed check reports the exact protocol method or local stage without returning the server's response.
+
 The preflight uses a temporary, synthetic checkout with a readable scope marker. The official sandbox must deny reading a synthetic sibling and writing inside the checkout. Neither canary contains a secret. A managed requirement, failed signature check, unsupported protocol field or missing profile blocks progress. No command disables an OS protection.
 
 The client requests a restricted, named read-only permission profile, with network disabled for tools. It opts into the official beta protocol for named profiles and empty environment lists. It checks ChatGPT account type, stable identity binding, model and low effort, explicit `ordinaryUsageAllowed=true`, usage windows, profile availability, absent MCP registrations and effective restrictions in a new ephemeral thread. A model mismatch can return allowed catalog IDs for local selection. A missing allowance blocks admission even with unused quota. No turn starts on preflight. No token, prompt, raw server message, personal path or account identifier is included in the report.

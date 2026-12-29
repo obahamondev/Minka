@@ -10,7 +10,7 @@ import (
 
 // Synthetic wire assertions only. No account, sandbox or real inference.
 func TestScopedNegotiation(t *testing.T) {
-	for _, scenario := range []string{"probe", "turn", "misbound", "profile", "mcp", "quota", "tool", "root", "network"} {
+	for _, scenario := range []string{"catalog", "catalog-quota", "probe", "turn", "misbound", "profile", "mcp", "quota", "tool", "root", "network"} {
 		t.Run(scenario, func(t *testing.T) {
 			a, b := net.Pipe()
 			defer b.Close()
@@ -44,8 +44,12 @@ func TestScopedNegotiation(t *testing.T) {
 					case "model/list":
 						v = fields{"data": []fields{{"model": "example", "supportedReasoningEfforts": []fields{{"reasoningEffort": "low"}}}}}
 					case "account/rateLimits/read":
-						v = fields{"rateLimits": fields{}, "ordinaryUsageAllowed": scenario != "quota"}
+						v = fields{"rateLimits": fields{}, "ordinaryUsageAllowed": scenario != "quota" && scenario != "catalog-quota"}
 					case "permissionProfile/list":
+						if scenario == "catalog" {
+							t.Error("inventory must end before profile or thread creation")
+							return
+						}
 						v = fields{"data": []fields{{"id": PilotProfile, "allowed": scenario != "profile"}}}
 					case "mcpServerStatus/list":
 						v["data"] = []any{}
@@ -95,9 +99,17 @@ func TestScopedNegotiation(t *testing.T) {
 			if scenario == "misbound" {
 				binding = domain.Key("someone-else")
 			}
-			result, report, err := ScopedTurn(t.Context(), a, ScopedCall{Directory: "/work", Salt: salt, Binding: binding, Request: r, Probe: scenario == "probe"})
+			inventory := scenario == "catalog" || scenario == "catalog-quota"
+			if inventory {
+				r = Request{Scope: Scope{Effort: "low"}}
+				binding = ""
+			}
+			result, report, err := ScopedTurn(t.Context(), a, ScopedCall{Directory: "/work", Salt: salt, Binding: binding, Request: r, Probe: scenario == "probe" || inventory, Catalog: inventory})
+			if scenario == "catalog" && (report.Step != "catalog-only" || len(report.Models) != 1 || report.Models[0] != "example" || report.RestrictedThread || report.ModelAndEffort || !report.IncludedUsage || report.AccountBinding != "") {
+				t.Fatal("inventory acquired authority")
+			}
 			sent := <-done
-			if sent != (scenario == "turn" || scenario == "tool") || (err == nil) != (scenario == "turn" || scenario == "probe") {
+			if sent != (scenario == "turn" || scenario == "tool") || (err == nil) != (scenario == "turn" || scenario == "probe" || scenario == "catalog") {
 				t.Fatal(scenario, sent, report.Step, err)
 			}
 			if scenario == "turn" && (result.Tokens == nil || *result.Tokens != 19 || !report.IncludedUsage) {

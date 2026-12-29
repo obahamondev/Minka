@@ -68,3 +68,11 @@ func Probe(ctx context.Context, w Worker, model string) (Report, error) {
 	_, r, e := call(ctx, w, "", agent.ScopedCall{Salt: domain.Key(rand.Text()), Probe: true, Request: agent.Request{Scope: agent.Scope{Model: model, Effort: "low"}}})
 	return r, e
 }
+
+// Catalog is an operator aid. It selects neither a model nor a thread.
+func Catalog(ctx context.Context, w Worker) (Report, error) {
+	ctx, stop := context.WithTimeout(ctx, 90*time.Second)
+	defer stop()
+	_, r, e := call(ctx, w, "", agent.ScopedCall{Salt: domain.Key(rand.Text()), Probe: true, Catalog: true, Request: agent.Request{Scope: agent.Scope{Effort: "low"}}})
+	return r, e
+}
