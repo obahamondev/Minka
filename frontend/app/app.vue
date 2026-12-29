@@ -1239,7 +1239,16 @@ onMounted(() => {
   document.documentElement.dataset.theme = theme.value
   document.documentElement.lang = lang.value
   window.addEventListener('hashchange', openRevision)
-  void bootstrap()
+  const retryIdentity = location.hash === '#identity-retry'
+  if (retryIdentity) history.replaceState(history.state, '', location.pathname)
+  void bootstrap().then(() => {
+    if (retryIdentity && !entryIssue.value && !error.value) {
+      error.value = tr(
+        'Identity was not confirmed. Start again with your linked account or contact the operator.',
+        'No se confirmó la identidad. Vuelve a intentarlo con una cuenta vinculada o contacta al operador.',
+      )
+    }
+  })
   sessionTimer = setInterval(() => {
     if (
       expiresAt &&

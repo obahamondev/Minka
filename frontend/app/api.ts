@@ -227,6 +227,13 @@ export type Provider = { provider: string; linked: boolean; pending?: PendingLin
 export function authorizationTarget(provider: string, target: string, origin: string): string {
   const url = new URL(target)
   const one = (key: string) => url.searchParams.getAll(key).length === 1 && url.searchParams.get(key)
+  const allowed = new Set([
+    'response_type', 'client_id', 'state', 'redirect_uri', 'code_challenge', 'code_challenge_method', 'prompt',
+  ])
+  if (provider !== 'github') {
+    allowed.add('scope')
+    allowed.add('nonce')
+  }
   const ok =
     (provider === 'google' &&
       url.hostname === 'accounts.google.com' &&
@@ -247,7 +254,9 @@ export function authorizationTarget(provider: string, target: string, origin: st
     !one('state') ||
     !one('code_challenge') ||
     one('code_challenge_method') !== 'S256' ||
-    (provider !== 'github' && !one('nonce')) ||
+    [...url.searchParams.keys()].some((key) => !allowed.has(key)) ||
+    (url.searchParams.has('prompt') && one('prompt') !== 'select_account') ||
+    (provider !== 'github' && (one('scope') !== 'openid' || !one('nonce'))) ||
     one('redirect_uri') !== `${origin}${api}/auth/${provider}/callback`
   )
     throw new Error('Invalid authorization target')

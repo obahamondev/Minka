@@ -244,6 +244,9 @@ func TestLinkTracksRegisteredTenant(t *testing.T) {
 	reg := microsoftBase + tid + "/v2.0"
 	d := Directory{providers: map[string]*provider{"microsoft": {issuer: reg}}}
 	other := microsoftBase + "b499cfe6-356a-4160-9eb3-3f2ada401775/v2.0"
+	if !d.AcceptsIssuer("microsoft", reg) || d.AcceptsIssuer("microsoft", other) || d.AcceptsIssuer("github", githubIssuer) {
+		t.Fatal("authorization issuer bypassed registration")
+	}
 	if !d.Accepts("microsoft", Identity{reg, "user"}) || d.Accepts("microsoft", Identity{other, "user"}) || d.Accepts("github", Identity{githubIssuer, "99"}) {
 		t.Fatal("stale or disabled registration")
 	}

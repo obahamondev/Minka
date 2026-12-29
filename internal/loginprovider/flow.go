@@ -59,7 +59,13 @@ func ValidForProvider(name string, id Identity) bool {
 // Accepts pins existing links to the active registration, including the
 // exact Microsoft tenant after configuration changes or a process restart.
 func (d *Directory) Accepts(name string, id Identity) bool {
-	return d != nil && d.providers[name] != nil && d.providers[name].issuer == id.Issuer && ValidForProvider(name, id)
+	return d.AcceptsIssuer(name, id.Issuer) && ValidForProvider(name, id)
+}
+
+// AcceptsIssuer binds a supplied authorization response issuer (RFC 9207)
+// to the same registration before any authorization code can leave Minka.
+func (d *Directory) AcceptsIssuer(name, issuer string) bool {
+	return d != nil && d.providers[name] != nil && issuer != "" && d.providers[name].issuer == issuer
 }
 
 func (d *Directory) Begin(name string) (Flow, error) { return d.begin(name, false) }

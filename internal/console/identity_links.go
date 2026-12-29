@@ -124,6 +124,7 @@ func (c *Server) linkStart(w http.ResponseWriter, r *http.Request) {
 // provider. Revoke, logout, renewal and a superseding flow invalidate the row.
 func (c *Server) linkCallback(w http.ResponseWriter, r *http.Request, v url.Values, token string) {
 	l := linkRequest{provider: r.PathValue("provider")}
+	denied := c.rejectResponse(l.provider, v)
 	var verifier, nonce string
 	err := c.s.write(r.Context(), func(tx *sql.Tx) error {
 		now := c.s.now().Unix()
@@ -137,6 +138,12 @@ func (c *Server) linkCallback(w http.ResponseWriter, r *http.Request, v url.Valu
 		if cookies := r.CookiesNamed(sid); len(cookies) > 1 || len(cookies) == 1 && domain.Key("session.v1", cookies[0].Value) != l.session {
 			return domain.ErrDenied
 		}
+		if denied {
+			if _, e = tx.Exec("DELETE FROM identity_links WHERE request_id=?", l.id); e != nil {
+				return e
+			}
+			return audit(tx, l.user, "link_cancelled", "identity", domain.Key(l.provider), now)
+		}
 		_, e = tx.Exec("UPDATE identity_links SET phase='exchanging',nonce=NULL,verifier=NULL,cookie_hash=NULL,state_hash=NULL WHERE request_id=?", l.id)
 		return e
 	})
@@ -145,9 +152,13 @@ func (c *Server) linkCallback(w http.ResponseWriter, r *http.Request, v url.Valu
 		return
 	}
 	cookie(w, challenge, "", 1, http.SameSiteLaxMode)
+	if denied {
+		c.callbackDenied(w, r)
+		return
+	}
 	l.identity, err = c.providers.Finish(r.Context(), l.provider, v.Get("code"), nonce, verifier)
-	if err != nil || !loginprovider.ValidForProvider(l.provider, l.identity) || v.Has("iss") && v.Get("iss") != l.identity.Issuer {
-		fail(w, errUnauthenticated)
+	if err != nil || !c.acceptsIdentity(l.provider, l.identity) || v.Has("iss") && v.Get("iss") != l.identity.Issuer {
+		c.callbackDenied(w, r)
 		return
 	}
 	err = c.s.write(r.Context(), func(tx *sql.Tx) error {

@@ -60,8 +60,10 @@ test('Sign-in and linking stay on the pinned provider and callback with S256', (
       response_type: 'code',
       client_id: 'example',
       redirect_uri: origin + '/api/v1/auth/' + provider + '/callback',
-      ...(provider === 'github' ? {} : { nonce: 'challenge' }),
+      ...(provider === 'github' ? {} : { nonce: 'challenge', scope: 'openid' }),
     }).toString()
+    assert.equal(authorizationTarget(provider, u.href, origin), u.href)
+    u.searchParams.set('prompt', 'select_account')
     assert.equal(authorizationTarget(provider, u.href, origin), u.href)
     for (const change of [
       (a) => (a.hostname += '.' + 'example'),
@@ -73,6 +75,12 @@ test('Sign-in and linking stay on the pinned provider and callback with S256', (
       (a) => a.searchParams.set('code_challenge_method', 'plain'),
       (a) => a.searchParams.delete('code_challenge'),
       (a) => a.searchParams.delete('client_id'),
+      (a) => a.searchParams.set('prompt', 'none'),
+      (a) => a.searchParams.append('prompt', 'select_account'),
+      (a) => a.searchParams.set('scope', provider === 'github' ? 'repo' : 'openid profile email'),
+      (a) => a.searchParams.append('scope', 'openid'),
+      (a) => a.searchParams.set('access_type', 'offline'),
+      (a) => a.searchParams.set('request_uri', 'https://other.invalid/'),
       (a) => (a.pathname += '/extra'),
       (a) => (a.hash = 'new'),
     ]) {

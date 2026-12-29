@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/loginprovider"
 	"golang.org/x/crypto/argon2"
 )
 
@@ -107,11 +108,35 @@ type session struct {
 	token    string
 }
 
+type verifiedLogin struct {
+	provider string
+	identity loginprovider.Identity
+	expires  int64
+}
+
 func (s *Store) issue(ctx context.Context, uid, old string) (session, error) {
-	now := s.now().Unix()
-	r := session{Expires: now + idleSeconds, Deadline: now + maxSeconds, token: rand.Text()}
+	return s.issueSession(ctx, uid, old, nil)
+}
+
+// Resolve the link, recheck the original deadline after the exchange, and
+// commit the session and audit events in one transaction.
+func (s *Store) issueSession(ctx context.Context, uid, old string, login *verifiedLogin) (session, error) {
+	r := session{token: rand.Text()}
 	r.CSRF = domain.Key("csrf.v1", r.token)
 	err := s.write(ctx, func(tx *sql.Tx) error {
+		now := s.now().Unix()
+		r.Expires, r.Deadline = now+idleSeconds, now+maxSeconds
+		if login != nil {
+			if uid != "" || old != "" || now >= login.expires || !loginprovider.ValidForProvider(login.provider, login.identity) {
+				return domain.ErrDenied
+			}
+			if e := tx.QueryRow("SELECT user_id FROM identities WHERE issuer=? AND subject=?", login.identity.Issuer, login.identity.Subject).Scan(&uid); e != nil {
+				return domain.ErrDenied
+			}
+			if e := audit(tx, uid, "login_"+login.provider, "identity", domain.Key(login.identity), now); e != nil {
+				return e
+			}
+		}
 		if old != "" {
 			active, e := lookup(tx, old, now)
 			if e != nil || active.User.ID != uid {
