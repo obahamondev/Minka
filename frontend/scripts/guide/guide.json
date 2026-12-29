@@ -45,6 +45,15 @@
     "Otra cuenta de prueba revisa la solicitud. Tras la aprobación se conservan ambas revisiones. La decisión no concede permiso para ejecutar el worker."
   ],
   [
+    "policy",
+    "Policy review",
+    "Revisión de política",
+    "Who can change the limit?",
+    "¿Quién puede cambiar el límite?",
+    "A second administrator reviews a lower token ceiling. One existing ticket will keep its earlier policy and become read only. The decision grants no worker access.",
+    "Otro administrador revisa la reducción del límite de tokens. Un ticket conservará su política anterior y quedará en modo de solo lectura. La decisión no autoriza al worker."
+  ],
+  [
     "threads",
     "Threads",
     "Hilos",
@@ -97,6 +106,15 @@
     "¿Qué cambió en la segunda versión?",
     "A reviewer examines five types of change, including one field constraint. The test verifies that the original reader still serves its original manifest after approval.",
     "El revisor compara cinco tipos de cambios, incluida la restricción de un campo. La prueba verifica que el lector anterior conserva el manifiesto inicial tras la aprobación."
+  ],
+  [
+    "grouped",
+    "Stage navigation",
+    "Navegación por etapa",
+    "Find one ticket among many",
+    "Encontrar un ticket entre varios",
+    "The catalog project now has four local tickets. The map shows at most three titles at once. Page through them with the keyboard or search by title to open an inspector.",
+    "El proyecto de catálogo tiene cuatro tickets locales. El mapa muestra hasta tres títulos a la vez. Recorre las páginas con el teclado o busca por título para abrir el inspector."
   ],
   [
     "overview-es",

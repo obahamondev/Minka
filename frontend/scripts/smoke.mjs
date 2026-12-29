@@ -575,6 +575,8 @@ try {
   const policyReviewer = p2.getByRole('dialog', { name: 'Review policy change' })
   const acceptPolicy = policyReviewer.getByRole('button', { name: 'Approve policy' })
   await expect(acceptPolicy).toBeDisabled()
+  await policyReviewer.evaluate((el) => (el.scrollTop = 0))
+  await p2.screenshot({ path: join(out, 'minka-policy.png'), animations: 'disabled' })
   await policyReviewer
     .getByLabel('Policy decision reason')
     .fill('Reviewed the old ticket and stricter limits')
@@ -837,6 +839,51 @@ try {
   result.manual.replacement = after
   result.checks.push(
     'Material change compares five semantic groups, approves r2 independently and preserves the original r1 reader',
+  )
+  // One real stage has four local tickets. Bound the graph and verify that
+  // the label, inspector and search all resolve the same server-backed rows.
+  await page.getByRole('button', { name: 'Board', exact: true }).click()
+  const extraTitles = ['Review catalog permissions', 'Check archived files', 'Explain a missing image']
+  for (const title of extraTitles) {
+    await page.getByRole('button', { name: 'New ticket', exact: true }).click()
+    await page.getByLabel('Title', { exact: true }).fill(title)
+    await page.getByLabel('Context', { exact: true }).fill('Local catalog acceptance')
+    await page.getByLabel('Requirements (one per line)').fill(title)
+    await page
+      .getByLabel('Acceptance criteria (one per line)')
+      .fill('Document the result for the catalog owner')
+    await page.getByRole('button', { name: 'Preview', exact: true }).click()
+    await page.getByRole('button', { name: 'Confirm ticket', exact: true }).click()
+    await expect(page.locator('.inspector h2')).toHaveText(title)
+    await page.getByRole('button', { name: 'Close inspector' }).click()
+  }
+  await page.getByRole('button', { name: 'Overview', exact: true }).click()
+  const groupMap = page.locator('.orbit')
+  const markers = groupMap.locator('.orbit-card')
+  const pager = page.getByRole('group', { name: 'Stage tickets', exact: true })
+  await expect(markers).toHaveCount(3)
+  await expect(groupMap.locator('.lead')).toHaveCount(3)
+  await expect(pager).toContainText('1–3 of 4')
+  const labels = async () =>
+    markers.evaluateAll((nodes) =>
+      nodes.map((n) => n.getAttribute('aria-label')?.slice('Open ticket '.length)),
+    )
+  const visibleNames = await labels()
+  await page.screenshot({ path: join(out, 'minka-grouped.png'), animations: 'disabled' })
+  await pager.getByRole('button', { name: 'Next tickets in stage' }).press('Enter')
+  await expect(pager).toContainText('4 of 4')
+  await expect(markers).toHaveCount(1)
+  const [lastTitle] = await labels()
+  if ([...visibleNames, lastTitle].sort().join('|') !== [...extraTitles, 'Catalog lookup'].sort().join('|'))
+    throw Error('Stage paging lost a persisted ticket')
+  await markers.press('Enter')
+  await expect(page.locator('.inspector h2')).toHaveText(lastTitle)
+  await page.getByRole('button', { name: 'Close inspector' }).click()
+  await page.getByLabel('Search tickets', { exact: true }).fill(extraTitles[0])
+  await expect(pager).toHaveCount(0)
+  await expect(markers).toHaveAccessibleName('Open ticket ' + extraTitles[0])
+  result.checks.push(
+    'Three stage nodes page across four real local tickets, open by keyboard and follow the search filter',
   )
   await c2.close()
   await context.close()

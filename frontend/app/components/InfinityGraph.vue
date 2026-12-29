@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount, onMounted } from 'vue'
-import { Minus, Plus, Maximize2 } from 'lucide-vue-next'
+import { Minus, Plus, Maximize2, ChevronLeft, ChevronRight } from 'lucide-vue-next'
 import type { TicketRow } from '../types'
 import { point, path, mountRibbon, width, height, type Ribbon, type Frame } from '../ribbon'
 
@@ -33,12 +33,41 @@ const current = computed(
     groups.value.find((g) => g.tickets.length) ||
     groups.value[0],
 )
-const first = computed(() => current.value?.tickets[0])
-const caption = computed(() => {
-  const label = first.value?.title || current.value?.label || ''
-  const letters = Array.from(label)
-  return letters.length > 29 ? letters.slice(0, 28).join('') + '…' : label
+// Limit rendered labels to the active stage and a bounded window, even when
+// the project snapshot contains thousands of tickets. Keep the current page
+// if a live update replaces rows with equal IDs. Clamp after filters shrink it.
+const pageSize = 3
+const requestedPage = ref(0)
+const total = computed(() => current.value?.tickets.length ?? 0)
+const pageIndex = computed(() =>
+  Math.min(requestedPage.value, Math.max(0, Math.ceil(total.value / pageSize) - 1)),
+)
+const offset = computed(() => pageIndex.value * pageSize)
+const windowRows = computed(() => current.value?.tickets.slice(offset.value, offset.value + pageSize) ?? [])
+watch(
+  () => current.value?.stage,
+  () => {
+    requestedPage.value = 0
+  },
+  { flush: 'sync' },
+)
+watch(pageIndex, (index) => {
+  if (index < requestedPage.value) requestedPage.value = index
 })
+function stepPage(delta: number) {
+  const next = pageIndex.value + delta
+  if (next >= 0 && next * pageSize < total.value) requestedPage.value = next
+}
+function caption(label: string) {
+  let units = 0
+  const letters = Array.from(label)
+  for (let i = 0; i < letters.length; i++) {
+    const c = letters[i]!
+    units += /[^\u0000-\u024f]|[MW@]/u.test(c) ? 1.55 : 1
+    if (units > 26) return letters.slice(0, i).join('') + '…'
+  }
+  return label
+}
 const zoom = ref(1),
   cx = ref(width / 2),
   cy = ref(height / 2)
@@ -48,11 +77,20 @@ const frame = computed<Frame>(() => {
     h = height / zoom.value
   return { x: clamp(cx.value - w / 2, 0, width - w), y: clamp(cy.value - h / 2, 0, height - h), w, h }
 })
-const anchor = computed(() => {
+const labelsOnMap = computed(() => {
   const f = frame.value
-  const x = clamp(current.value?.node.x || width / 2, f.x + 155 / zoom.value, f.x + f.w - 155 / zoom.value)
-  return { x, y: f.y + 9 / zoom.value }
+  const rows: (TicketRow | undefined)[] = windowRows.value.length ? windowRows.value : [undefined]
+  const z = zoom.value,
+    y = f.y + 9 / z
+  const gap = 310 / z,
+    half = ((rows.length - 1) * gap) / 2
+  const x = clamp(current.value?.node.x ?? width / 2, f.x + 155 / z + half, f.x + f.w - 155 / z - half)
+  return rows.map((row, i) => ({ row, x: x - half + gap * i, y }))
 })
+function leader(node: { x: number; y: number }, to: { x: number; y: number }) {
+  const elbow = to.y + 77 / zoom.value
+  return `M${node.x} ${node.y} V${elbow} C${node.x} ${elbow - 6 / zoom.value} ${to.x} ${elbow - 6 / zoom.value} ${to.x} ${to.y + 58 / zoom.value}`
+}
 function scale(delta: number) {
   if (delta === 0) {
     zoom.value = 1
@@ -86,8 +124,8 @@ function move(e: PointerEvent) {
   drag.x = e.clientX
   drag.y = e.clientY
 }
-function openNode() {
-  if (first.value) emit('inspect', first.value)
+function openNode(row?: TicketRow) {
+  if (row) emit('inspect', row)
   else if (current.value) emit('choose', current.value.stage)
 }
 function choose(stage: string) {
@@ -180,12 +218,14 @@ onBeforeUnmount(() => {
           </template>
           <path :d="g.d" class="orbit-hit" />
         </g>
-        <path
-          v-if="current"
-          class="lead"
-          :class="`phase-${current.i}`"
-          :d="`M${current.node.x} ${current.node.y} V${anchor.y + 77 / zoom} L${anchor.x} ${anchor.y + 59 / zoom}`"
-        />
+        <g v-if="current" :class="'phase-' + current.i" aria-hidden="true">
+          <path
+            v-for="entry in labelsOnMap"
+            :key="entry.row?.ticket ?? current.stage"
+            class="lead"
+            :d="leader(current.node, entry)"
+          />
+        </g>
         <g
           v-for="g in groups"
           :key="'point' + g.stage"
@@ -207,30 +247,32 @@ onBeforeUnmount(() => {
           <circle r="16" class="orbit-core" />
           <text dominant-baseline="central" text-anchor="middle">{{ String(g.i + 1).padStart(2, '0') }}</text>
         </g>
-        <g
-          v-if="current"
-          class="orbit-card"
-          role="button"
-          tabindex="0"
-          :aria-label="first ? tr('Open ticket ', 'Abrir ticket ') + first.title : current.label"
-          :transform="`translate(${anchor.x} ${anchor.y}) scale(${1 / zoom})`"
-          :class="`phase-${current.i}`"
-          @click="openNode"
-          @keydown.enter.prevent="openNode"
-          @keydown.space.prevent="openNode"
-        >
-          <title>{{ first?.title || current.label }}</title>
-          <rect x="-146" y="0" width="292" height="60" rx="14" />
-          <circle r="5" cx="-126" cy="19" />
-          <text x="-113" y="23" class="orbit-code">
-            {{
-              first ? first.ticket.slice(0, 12) + ' · r' + first.revision : tr('No tickets', 'Sin tickets')
-            }}
-          </text>
-          <text x="-129" y="46" class="orbit-label">{{ caption }}</text>
-          <text x="130" y="23" text-anchor="end" class="orbit-code">
-            {{ current.tickets.length > 1 ? '+' + (current.tickets.length - 1) : '↗' }}
-          </text>
+        <g v-if="current" :class="`phase-${current.i}`">
+          <g
+            v-for="entry in labelsOnMap"
+            :key="entry.row?.ticket ?? current.stage"
+            class="orbit-card"
+            role="button"
+            tabindex="0"
+            :aria-label="entry.row ? tr('Open ticket ', 'Abrir ticket ') + entry.row.title : current.label"
+            :transform="`translate(${entry.x} ${entry.y}) scale(${1 / zoom})`"
+            @click="openNode(entry.row)"
+            @keydown.enter.prevent="openNode(entry.row)"
+            @keydown.space.prevent="openNode(entry.row)"
+          >
+            <title>{{ entry.row ? entry.row.ticket + ' · ' + entry.row.title : current.label }}</title>
+            <rect x="-146" y="0" width="292" height="60" rx="14" />
+            <circle r="5" cx="-126" cy="19" />
+            <text x="-113" y="23" class="orbit-code">
+              {{
+                entry.row
+                  ? entry.row.ticket.slice(0, 12) + ' · r' + entry.row.revision
+                  : tr('No tickets', 'Sin tickets')
+              }}
+            </text>
+            <text x="-129" y="46" class="orbit-label">{{ caption(entry.row?.title || current.label) }}</text>
+            <text x="130" y="23" text-anchor="end" class="orbit-code" aria-hidden="true">↗</text>
+          </g>
         </g>
       </svg>
       <div class="orbit-actions" role="group" :aria-label="tr('Map controls', 'Controles del mapa')">
@@ -245,9 +287,35 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </div>
-    <button v-if="first" class="orbit-compact" @click="openNode">
-      <span class="mono">{{ first.ticket.slice(0, 9) }}</span> {{ first.title }}
+    <button v-for="t in windowRows" :key="t.ticket" class="orbit-compact" @click="openNode(t)">
+      <span class="mono">{{ t.ticket.slice(0, 9) }}</span> {{ t.title }}
     </button>
+    <div
+      v-if="current && total > pageSize"
+      class="orbit-pager"
+      role="group"
+      :aria-label="tr('Stage tickets', 'Tickets de la etapa')"
+    >
+      <button
+        :aria-disabled="pageIndex === 0"
+        @click="stepPage(-1)"
+        :aria-label="tr('Previous tickets in stage', 'Tickets anteriores de la etapa')"
+      >
+        <ChevronLeft :size="16" />
+      </button>
+      <span aria-live="polite" aria-atomic="true"
+        >{{ current.label }} · {{ offset + 1
+        }}{{ windowRows.length > 1 ? '–' + (offset + windowRows.length) : '' }} {{ tr('of', 'de') }}
+        {{ total }}</span
+      >
+      <button
+        :aria-disabled="offset + windowRows.length >= total"
+        @click="stepPage(1)"
+        :aria-label="tr('Next tickets in stage', 'Tickets siguientes de la etapa')"
+      >
+        <ChevronRight :size="16" />
+      </button>
+    </div>
     <div class="phase-selector" role="group" :aria-label="tr('Workflow stages', 'Etapas de trabajo')">
       <button
         v-for="g in groups"
@@ -404,6 +472,36 @@ onBeforeUnmount(() => {
 }
 .phase-select.lit {
   border-color: var(--phase);
+}
+.orbit-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--muted);
+  text-align: center;
+  font-size: 0.84rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.orbit-pager button {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.orbit-pager button[aria-disabled='true'] {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.62;
+}
+.orbit-pager button:not([aria-disabled='true']):hover {
+  background: var(--active);
 }
 .orbit-compact {
   display: none;
