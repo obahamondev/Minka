@@ -25,7 +25,7 @@ func TestSealedObservation(t *testing.T) {
 	const turn = "private-turn"
 	const output = `{"summary":"private result"}`
 	tokens := int64(11)
-	metrics := &agent.Metrics{Access: agent.Preflight{Initialized: true, ChatGPT: true, ModelAndEffort: true, IncludedUsage: true}, Cumulative: &agent.UsageSnapshot{TotalTokens: &tokens}, Server: domain.Key("example"), Output: domain.Hash([]byte(output))}
+	metrics := &agent.Metrics{Access: agent.Preflight{Initialized: true, ChatGPT: true, ModelAndEffort: true, IncludedUsage: true}, Cumulative: &agent.UsageSnapshot{TotalTokens: &tokens}, Server: domain.Key("example"), Output: agent.AnswerDigest([]byte(output))}
 	session := agent.Session{Thread: thread, Turn: turn, Provider: "codex", Scope: scope, Total: &tokens, Metrics: metrics}
 	for _, scenario := range []string{"ok", "no-usage", "wrong-turn", "no-output", "incomplete", "rerouted", "decreasing", "failed"} {
 		t.Run(scenario, func(t *testing.T) {

@@ -1,6 +1,25 @@
 package agent
 
-import "github.com/obahamondev/Minka/internal/domain"
+import (
+	"bytes"
+	"encoding/json"
+	"github.com/obahamondev/Minka/internal/domain"
+)
+
+// AnswerDigest is independent of key order and insignificant whitespace.
+// The typed artifact must still pass its role's strict validation.
+func AnswerDigest(raw []byte) string {
+	if !json.Valid(raw) {
+		return ""
+	}
+	var m map[string]any
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if d.Decode(&m) != nil || m == nil {
+		return ""
+	}
+	return domain.Key("model-answer.v1", m)
+}
 
 // TurnProof is independently observed by the supervisor on the App Server
 // stream. Only digests and counters cross the seal boundary. It is a local

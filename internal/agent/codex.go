@@ -338,7 +338,7 @@ func (w *wire) stream(ctx context.Context) error {
 			if !json.Valid(b) || domain.Sensitive(b) || w.request.Validate(b) != nil {
 				return ErrProtocol
 			}
-			w.meter.Output = domain.Hash(b)
+			w.meter.Output = AnswerDigest(b)
 			w.result.Output = b
 			w.notify("completed")
 			return nil

@@ -105,7 +105,7 @@ func (g *guard) observe(method string, raw []byte) {
 				g.invalid = true
 				return
 			}
-			g.output = domain.Hash([]byte(p.Item.Text))
+			g.output = agent.AnswerDigest([]byte(p.Item.Text))
 		}
 	case "turn/completed":
 		g.complete = p.Turn.ID == g.turn && p.Turn.Status == "completed" && (len(p.Turn.Error) == 0 || string(p.Turn.Error) == "null")

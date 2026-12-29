@@ -85,6 +85,13 @@ func (r Check) command(source, tests []byte) ([]string, error) {
 	return nil, domain.ErrDenied
 }
 
+// Matches reconstructs the exact fixed command from the sealed input files.
+// Verification performs no execution and needs no credentials or filesystem.
+func (r Check) Matches(report pilot.Receipt, image, toolchain string, source, tests, log []byte) bool {
+	argv, e := r.command(source, tests)
+	return e == nil && domain.Digest(image) && domain.ID(toolchain) && report.Toolchain == toolchain && report.Exit == 0 && report.DurationMS >= 0 && report.SHA == r.Head && report.CommandHash == domain.Key(image, argv, r) && report.LogDigest == domain.Hash(log)
+}
+
 type limitedLog struct{ buf bytes.Buffer }
 
 func (b *limitedLog) Bytes() []byte { return b.buf.Bytes() }

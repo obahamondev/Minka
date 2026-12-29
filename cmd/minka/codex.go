@@ -72,6 +72,9 @@ func codex(ctx context.Context, args []string) error {
 		return domain.ErrInvalid
 	}
 	action := args[0]
+	if action == "receipt" {
+		return inspectPilot(ctx, args[1:])
+	}
 	if action == "prepare" {
 		return prepareTicket(args[1:])
 	}
@@ -164,6 +167,35 @@ func codex(ctx context.Context, args []string) error {
 	}
 	return summary(r)
 }
+func inspectPilot(ctx context.Context, args []string) error {
+	f := flag.NewFlagSet("codex receipt", flag.ContinueOnError)
+	dir := f.String("state", ".minka/codex", "private state directory")
+	pg := f.String("postgres", "", "private TLS connection profile for migrated state")
+	id := f.String("id", "", "completed run digest")
+	request := f.String("request", "", "reviewed request digest")
+	if e := f.Parse(args); e != nil {
+		return e
+	}
+	if f.NArg() != 0 || !domain.Digest(*id) || *request != "" && !domain.Digest(*request) {
+		return domain.ErrInvalid
+	}
+	db, e := openState(ctx, *dir, false, *pg)
+	if e != nil {
+		return e
+	}
+	defer db.Close()
+	objects, e := artifacts.Open(filepath.Join(*dir, "objects"))
+	if e != nil {
+		return e
+	}
+	defer objects.Close()
+	proof, e := codexpilot.Inspect(ctx, db, objects, *id, *request)
+	if e != nil {
+		return e
+	}
+	return printJSON(map[string]any{"receipt": proof, "digest": domain.Key(proof)})
+}
+
 func prepareTicket(args []string) error {
 	f := flag.NewFlagSet("codex prepare", flag.ContinueOnError)
 	ticket := f.String("ticket", "", "trusted local spool path")
