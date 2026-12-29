@@ -183,7 +183,16 @@ func (q *request) deliver(p Plan, g trackerGrant, pin tracker.Connection, d trac
 	return func(ctx context.Context) error {
 		bounded, cancel := context.WithTimeout(ctx, 18*time.Second)
 		defer cancel()
-		client, closeKeys, err := q.c.bindings.client(g, publish)
+		client, closeKeys, err := q.trackerClient(bounded, p, g, publish, func() error {
+			link, err := q.connection(p)
+			if err != nil {
+				return err
+			}
+			if link.Receipt == nil || domain.Key(*link.Receipt) != domain.Key(pin) || publish && !link.MayRequest {
+				return domain.ErrStale
+			}
+			return nil
+		})
 		if err != nil {
 			return err
 		}

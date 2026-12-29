@@ -100,7 +100,19 @@ func startTrackerSync(q *request) (any, error) {
 		bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		var page tracker.Page
-		client, closeKeys, err := q.c.bindings.client(g, false)
+		client, closeKeys, err := q.trackerClient(bounded, p, g, false, func() error {
+			if _, _, err := q.readGrant(p, input.Probe); err != nil {
+				return err
+			}
+			current, err := q.poll(p, g)
+			if err != nil {
+				return err
+			}
+			if current.status != "syncing" || current.attempt != id || current.probe != input.Probe || current.until <= q.now {
+				return domain.ErrStale
+			}
+			return nil
+		})
 		if err == nil {
 			defer closeKeys()
 			var fresh tracker.Connection

@@ -3,6 +3,7 @@ package console
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/base64"
 	"io"
 	"net/http"
@@ -214,10 +215,11 @@ func (q *request) registeredGrant(p Plan, actor string) (trackerGrant, bool) {
 type operationKeys struct {
 	alias        string
 	read, create []byte
+	recheck      func(context.Context) error
 }
 
 func (k *operationKeys) Resolve(ctx context.Context, id, action string) ([]byte, error) {
-	if ctx.Err() != nil || k.alias != id {
+	if ctx.Err() != nil || k.alias != id || k.recheck == nil || k.recheck(ctx) != nil {
 		return nil, domain.ErrDenied
 	}
 	if action == "read" && len(k.read) > 0 {
@@ -230,9 +232,9 @@ func (k *operationKeys) Resolve(ctx context.Context, id, action string) ([]byte,
 }
 func (k *operationKeys) close() { clear(k.read); clear(k.create) }
 
-func (b *TrackerBindings) client(g trackerGrant, write bool) (tracker.Client, func(), error) {
+func (b *TrackerBindings) keys(g trackerGrant, write bool) (*operationKeys, error) {
 	k := &operationKeys{alias: g.Alias}
-	fail := func() (tracker.Client, func(), error) { k.close(); return tracker.Client{}, nil, domain.ErrDenied }
+	fail := func() (*operationKeys, error) { k.close(); return nil, domain.ErrDenied }
 	load := func(name string) []byte {
 		data, err := b.file(name, 8192)
 		if err != nil {
@@ -262,6 +264,39 @@ func (b *TrackerBindings) client(g trackerGrant, write bool) (tracker.Client, fu
 		if len(k.create) == 0 || bytes.Equal(k.create, k.read) || g.Provider == "jira" && !jiraBasic(k.create) {
 			return fail()
 		}
+	}
+	return k, nil
+}
+
+// A probe, sync or delivery may issue multiple HTTP requests. Recheck the
+// actor and the operation fence before releasing credentials for each one.
+// Never carry a rotated credential or a replacement grant into an old attempt.
+// No transaction spans the network round trip.
+func (q *request) trackerClient(ctx context.Context, p Plan, g trackerGrant, write bool, fence func() error) (tracker.Client, func(), error) {
+	if fence == nil {
+		return tracker.Client{}, nil, domain.ErrDenied
+	}
+	if e := q.scoped(ctx, p, g, fence); e != nil {
+		return tracker.Client{}, nil, e
+	}
+	b := q.c.bindings
+	k, e := b.keys(g, write)
+	if e != nil {
+		return tracker.Client{}, nil, e
+	}
+	k.recheck = func(ctx context.Context) error {
+		if err := q.scoped(ctx, p, g, fence); err != nil {
+			return err
+		}
+		current, err := b.keys(g, write)
+		if err != nil {
+			return err
+		}
+		defer current.close()
+		if subtle.ConstantTimeCompare(current.read, k.read) != 1 || subtle.ConstantTimeCompare(current.create, k.create) != 1 {
+			return domain.ErrDenied
+		}
+		return nil
 	}
 	c := tracker.Client{Binding: g.binding(), Target: g.target(), Credentials: k, Transport: b.transport, JiraBasic: g.Provider == "jira"}
 	return c, k.close, nil

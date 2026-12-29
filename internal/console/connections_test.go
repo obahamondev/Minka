@@ -145,7 +145,7 @@ func TestBindingReferences(t *testing.T) {
 	if err := os.Chmod(path, 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := b.client(g, false); err == nil {
+	if _, err := b.keys(g, false); err == nil {
 		t.Fatal("public file")
 	}
 	if err := os.Chmod(path, 0600); err != nil {
@@ -155,7 +155,7 @@ func TestBindingReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.Read = "other.ref"
-	if _, _, err := b.client(g, false); err == nil {
+	if _, err := b.keys(g, false); err == nil {
 		t.Fatal("symlink")
 	}
 	g.Read = "../outside.ref"

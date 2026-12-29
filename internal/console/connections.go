@@ -129,7 +129,16 @@ func probe(q *request) (any, error) {
 	q.after = func(ctx context.Context) error {
 		bounded, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
-		client, closeKeys, err := q.c.bindings.client(g, false)
+		client, closeKeys, err := q.trackerClient(bounded, p, g, false, func() error {
+			link, err := q.connection(p)
+			if err != nil {
+				return err
+			}
+			if link.Status != "checking" || link.Probe != id {
+				return domain.ErrStale
+			}
+			return nil
+		})
 		var receipt tracker.Connection
 		if err == nil {
 			defer closeKeys()
