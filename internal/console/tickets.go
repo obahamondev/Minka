@@ -77,13 +77,9 @@ func preview(q *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	var issue object
-	if v.Publish {
-		d := q.issueDraft(g, v.Draft)
-		if !d.Valid() {
-			return nil, domain.ErrDenied
-		}
-		issue = object{"repository": g.Scope, "resource_id": g.Resource, "title": d.Title, "body": d.Content(), "publisher_id": g.Publisher}
+	issue, e := q.issuePreview(g, v.Draft, v.Publish)
+	if e != nil {
+		return nil, e
 	}
 	digest := q.previewID(p, v.Draft)
 	expires := q.now + 900
@@ -252,7 +248,7 @@ func (c *Server) reconcile(ctx context.Context, limit int, w, pid string) (int, 
 				return e
 			}
 			g, e := p.Config.graph(c.graph)
-			if e != nil || g.Hash() != p.Workflow || p.Config.Tracker != "local" && (p.Config.Tracker != "github" || t.Issue == nil) {
+			if e != nil || g.Hash() != p.Workflow || p.Config.Tracker != "local" && (!issueProvider(p.Config.Tracker) || t.Issue == nil) {
 				return domain.ErrDenied
 			}
 			db, e := c.s.ledger(ctx, q.p)

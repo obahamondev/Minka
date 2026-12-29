@@ -11,7 +11,67 @@ import (
 	"github.com/obahamondev/Minka/internal/tracker"
 )
 
+func issueProvider(provider string) bool {
+	return provider == "github" || provider == "jira" || provider == "linear"
+}
+
+func (q *request) issuePreview(g trackerGrant, draft Draft, publish bool) (object, error) {
+	if !publish {
+		return nil, nil
+	}
+	d := q.issueDraft(g, draft)
+	if !d.ValidFor(g.Provider) {
+		return nil, domain.ErrDenied
+	}
+	issue := object{"provider": g.Provider, "scope": g.Scope, "resource_id": g.Resource, "title": d.Title, "body": d.ContentFor(g.Provider)}
+	if g.Provider == "github" {
+		issue["repository"], issue["publisher_id"] = g.Scope, g.Publisher
+	}
+	for k, v := range map[string]string{"tenant": g.Tenant, "board_id": g.Board, "project_id": g.LinearProject, "issue_type_id": g.IssueType, "publisher_subject": g.Subject} {
+		if v != "" {
+			issue[k] = v
+		}
+	}
+	return issue, nil
+}
+
+// Reopen the exact preview after reload. This handler does not renew consent,
+// fetch credentials, touch the provider or extend the preview deadline.
+func savedIssuePreview(q *request) (any, error) {
+	p, e := q.plan(0)
+	if e != nil {
+		return nil, e
+	}
+	var data []byte
+	var digest string
+	var expires int64
+	e = q.tx.QueryRow("SELECT digest,draft,expires FROM previews WHERE workspace=? AND project=? AND author=? AND version=?", q.w, q.p, q.who.User.ID, p.Version).Scan(&digest, &data, &expires)
+	if e != nil {
+		return nil, e
+	}
+	var draft Draft
+	if domain.Strict(data, &draft) != nil || !draft.valid() {
+		return nil, domain.ErrCorrupt
+	}
+	if expires <= q.now || digest != q.previewID(p, draft) {
+		return nil, domain.ErrStale
+	}
+	publish := p.Config.Tracker != "local"
+	g, _, e := q.target(p, publish)
+	if e != nil {
+		return nil, e
+	}
+	issue, e := q.issuePreview(g, draft, publish)
+	if e != nil {
+		return nil, e
+	}
+	return object{"digest": digest, "expires": expires, "draft": draft, "version": p.Version, "tracker": p.Config.Tracker, "issue": issue, "publish_issue": publish, "workflow_digest": p.Workflow, "policy_digest": p.Digest, "will_execute": false, "max_tokens": p.Config.MaxTokens, "max_cloud_usd": 0, "next": "confirm_ticket"}, nil
+}
+
 func (q *request) issueDraft(g trackerGrant, d Draft) tracker.IssueDraft {
+	if g.Provider != "github" {
+		return tracker.IssueDraft{Title: d.Title, Body: d.content(), Marker: domain.Key("project.issue.v1", q.w, q.p, g.Actor, g.Provider, g.Tenant, g.Resource, g.LinearProject, d)}
+	}
 	return tracker.IssueDraft{Title: d.Title, Body: d.content(), Marker: domain.Key("github.issue.v1", q.w, q.p, g.Actor, g.Resource, d)}
 }
 
@@ -31,7 +91,10 @@ func (q *request) target(p Plan, consent bool) (trackerGrant, tracker.Connection
 		return g, receipt, e
 	}
 	g, ok := q.grantFor(p)
-	if !ok || !link.MayRequest || link.Receipt == nil || g.Create == "" || g.Provider != "github" {
+	if link.Status == "rate_limited" {
+		return g, receipt, errLimit
+	}
+	if !ok || !link.MayRequest || link.Receipt == nil || g.Create == "" || !issueProvider(g.Provider) {
 		return g, receipt, domain.ErrWait
 	}
 	if !consent {
@@ -42,7 +105,7 @@ func (q *request) target(p Plan, consent bool) (trackerGrant, tracker.Connection
 
 func (q *request) prepareIssue(p Plan, d Draft, approval string, g trackerGrant, pin tracker.Connection) error {
 	issue := q.issueDraft(g, d)
-	if !issue.Valid() {
+	if !issue.ValidFor(g.Provider) {
 		return domain.ErrDenied
 	}
 	if e := q.revision(p, 1, d, approval, "issue_requested"); e != nil {
@@ -75,7 +138,7 @@ func issueAction(publish bool) handler {
 		if e != nil {
 			return nil, e
 		}
-		if t.Creator != q.who.User.ID || p.Config.Tracker != "github" {
+		if t.Creator != q.who.User.ID || !issueProvider(p.Config.Tracker) {
 			return nil, domain.ErrDenied
 		}
 		if v.Digest != t.Digest || t.Scope.Revision != 1 || q.active(t, p) != nil {
@@ -84,7 +147,17 @@ func issueAction(publish bool) handler {
 		if !q.c.allow("issue-check:"+t.Creator, 12) {
 			return nil, errLimit
 		}
-		g, pin, e := q.target(p, true)
+		var g trackerGrant
+		var pin tracker.Connection
+		if publish {
+			g, pin, e = q.target(p, true)
+		} else {
+			link, err := q.connection(p)
+			if err != nil {
+				return nil, err
+			}
+			g, pin, e = q.readGrant(p, link.Probe)
+		}
 		if e != nil {
 			return nil, e
 		}
@@ -137,20 +210,30 @@ func (q *request) deliver(p Plan, g trackerGrant, pin tracker.Connection, d trac
 			receipt, err = client.CreateIssue(bounded, d, pin, reserve)
 		} else {
 			fresh, e := client.Probe(bounded, pin.Branch)
-			if e != nil {
-				return e
+			switch {
+			case e != nil:
+				err = e
+			case !verified(p, g, fresh) || domain.Key(fresh) != domain.Key(pin):
+				err = domain.ErrStale
+			default:
+				receipt, err = client.InspectIssue(bounded, d)
 			}
-			if fresh.Resource != g.Resource {
-				return domain.ErrStale
-			}
-			receipt, err = client.InspectIssue(bounded, d)
 		}
 		if err != nil {
-			if reserved {
-				// If the reservation was not taken, leave the request prepared.
-				// Once taken, every error is potentially a lost acknowledgement.
-				_ = q.scoped(ctx, p, g, func() error { return q.deliveryState(g, d, "unknown", nil) })
-			}
+			// Once reserved, every error is potentially a lost acknowledgement.
+			_ = q.scoped(ctx, p, g, func() error {
+				if reserved {
+					if e := q.deliveryState(g, d, "unknown", nil); e != nil {
+						return e
+					}
+				}
+				state, until := providerStatus(err, q.now)
+				if state == "rate_limited" || state == "scope_changed" || state == "check_access" {
+					_, e := q.tx.Exec("UPDATE connections SET status=?,receipt=NULL,updated=?,expires=?"+pollScope, state, q.now, until, q.w, q.p, p.Version, g.Actor, g.pin())
+					return e
+				}
+				return nil
+			})
 			return err
 		}
 		return q.scoped(ctx, p, g, func() error { return q.deliveryState(g, d, "verified", &receipt) })
@@ -167,12 +250,12 @@ func (q *request) deliveryState(g trackerGrant, d tracker.IssueDraft, to string,
 	case "unknown":
 		from, other = "reserved", "reserved"
 	case "verified":
-		if r == nil || !r.Valid(g.Scope) {
+		if r == nil || !r.Matches(g.binding(), g.target()) {
 			return domain.ErrCorrupt
 		}
 		from, other = "reserved", "unknown"
 		raw, _ = json.Marshal(r)
-		id, url, next = r.ID, r.URL, "pending"
+		id, url, next = r.StorageID(), r.URL, "pending"
 	default:
 		return domain.ErrInvalid
 	}
@@ -220,7 +303,7 @@ func (q *request) issue(t Ticket, p Plan) (*tracker.IssueReceipt, error) {
 		return nil, nil
 	}
 	var r tracker.IssueReceipt
-	if domain.Strict(raw, &r) != nil || !r.Valid(p.Config.Scope) || r.ID != id.String || r.URL != url.String {
+	if domain.Strict(raw, &r) != nil || !r.ValidFor(p.Config.Tracker, p.Config.Scope) || r.StorageID() != id.String || r.URL != url.String {
 		return nil, domain.ErrCorrupt
 	}
 	return &r, nil

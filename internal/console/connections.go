@@ -25,7 +25,7 @@ type connectionView struct {
 }
 
 func verified(p Plan, g trackerGrant, r tracker.Connection) bool {
-	return r.Resource == g.Resource && r.Provider == g.Provider && r.Scope == g.Scope && len(r.Capabilities) > 0 &&
+	return r.Resource == g.Resource && r.Provider == g.Provider && r.Scope == g.Scope && r.Tenant == g.Tenant && r.BoardID == g.Board && r.ProjectID == g.LinearProject && len(r.Capabilities) > 0 &&
 		(r.Provider != "github" || r.Head == p.Config.Base && r.Branch == p.Config.Branch && r.Scope == p.Config.Repository)
 }
 func (q *request) connection(p Plan) (connectionView, error) {
@@ -58,12 +58,20 @@ func (q *request) connection(p Plan) (connectionView, error) {
 	}
 	if v.Status == "verified" {
 		var receipt tracker.Connection
-		if domain.Strict(raw, &receipt) != nil || !verified(p, g, receipt) {
+		if domain.Strict(raw, &receipt) != nil {
 			return v, domain.ErrCorrupt
+		}
+		if !q.c.bindings.available(g.Read) {
+			v.Status = "check_access"
+			return v, nil
+		}
+		if !verified(p, g, receipt) {
+			v.Status = "scope_changed"
+			return v, nil
 		}
 		v.Receipt = &receipt
 		v.Next = "read_only"
-		if g.Create != "" {
+		if g.Create != "" && q.c.bindings.available(g.Create) {
 			v.MayRequest = true
 			v.Next = "preview_ticket"
 		}
@@ -98,6 +106,16 @@ func probe(q *request) (any, error) {
 	if !ok {
 		return nil, domain.ErrWait
 	}
+	prior, e := q.connection(p)
+	if e != nil {
+		return nil, e
+	}
+	if prior.Status == "rate_limited" {
+		return nil, errLimit
+	}
+	if prior.Status == "checking" {
+		return nil, domain.ErrConflict
+	}
 	if !q.c.allow("probe:"+q.who.User.ID, 8) {
 		return nil, errLimit
 	}
@@ -117,26 +135,21 @@ func probe(q *request) (any, error) {
 			defer closeKeys()
 			receipt, err = client.Probe(bounded, p.Config.Branch)
 		}
-		state := "unavailable"
-		var payload []byte
-		var rate tracker.RetryAfter
-		switch {
-		case errors.Is(err, tracker.Denied), errors.Is(err, domain.ErrDenied), errors.Is(err, tracker.NotFound):
-			state = "check_access"
-		case errors.As(err, &rate):
-			state = "rate_limited"
-		case err != nil:
-			state = "unavailable"
-		case !verified(p, g, receipt):
-			state = "scope_changed"
-		default:
-			state = "verified"
-			payload, _ = json.Marshal(receipt)
+		if err == nil && !verified(p, g, receipt) {
+			err = domain.ErrStale
 		}
 		return q.scoped(ctx, p, g, func() error {
+			state, until := providerStatus(err, q.now)
+			if until == 0 {
+				until = q.now + 600
+			}
+			var payload []byte
+			if state == "verified" {
+				payload, _ = json.Marshal(receipt)
+			}
 			res, e := q.tx.Exec(`UPDATE connections SET status=?,receipt=?,updated=?,expires=?
  WHERE workspace=? AND project=? AND version=? AND actor=? AND pin=? AND probe=? AND status='checking' AND expires>?`,
-				state, payload, q.now, q.now+600, q.w, q.p, p.Version, g.Actor, g.pin(), id, q.now)
+				state, payload, q.now, until, q.w, q.p, p.Version, g.Actor, g.pin(), id, q.now)
 			if e != nil {
 				return e
 			}

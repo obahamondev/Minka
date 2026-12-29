@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 
@@ -18,18 +19,27 @@ import (
 // This registry is installed by the operator. The API accepts only an alias.
 // Scope includes an individual actor, not every editor of a project.
 type trackerGrant struct {
-	Workspace string `json:"workspace"`
-	Project   string `json:"project"`
-	Actor     string `json:"actor"`
-	Alias     string `json:"alias"`
-	Provider  string `json:"provider"`
-	Scope     string `json:"scope"`
-	Resource  string `json:"resource_id"`
-	Tenant    string `json:"tenant,omitempty"`
-	Revision  int64  `json:"revision"`
-	Read      string `json:"read_ref"`
-	Create    string `json:"create_ref,omitempty"`
-	Publisher int64  `json:"publisher_id,omitempty"`
+	Workspace     string `json:"workspace"`
+	Project       string `json:"project"`
+	Actor         string `json:"actor"`
+	Alias         string `json:"alias"`
+	Provider      string `json:"provider"`
+	Scope         string `json:"scope"`
+	Resource      string `json:"resource_id"`
+	Tenant        string `json:"tenant,omitempty"`
+	Revision      int64  `json:"revision"`
+	Read          string `json:"read_ref"`
+	Create        string `json:"create_ref,omitempty"`
+	Publisher     int64  `json:"publisher_id,omitempty"`
+	Subject       string `json:"publisher_subject,omitempty"`
+	IssueType     string `json:"issue_type_id,omitempty"`
+	Board         string `json:"board_id,omitempty"`
+	LinearProject string `json:"project_id,omitempty"`
+	Repository    string `json:"repository,omitempty"`
+	Branch        string `json:"branch,omitempty"`
+	Base          string `json:"base_sha,omitempty"`
+	Ready         string `json:"ready,omitempty"`
+	ShowTitles    bool   `json:"show_titles,omitempty"`
 }
 type TrackerBindings struct {
 	path      string
@@ -38,7 +48,20 @@ type TrackerBindings struct {
 }
 
 func (g trackerGrant) binding() tracker.Binding {
-	return tracker.Binding{ID: g.Alias, Project: g.Project, Provider: g.Provider, Scope: g.Scope, Tenant: g.Tenant, Ready: "factory:ready", PublisherID: g.Publisher}
+	ready := g.Ready
+	if ready == "" {
+		ready = "factory:ready"
+	}
+	return tracker.Binding{ID: g.Alias, Project: g.Project, Provider: g.Provider, Scope: g.Scope, Tenant: g.Tenant, Ready: ready, PublisherID: g.Publisher}
+}
+func (g trackerGrant) target() tracker.Target {
+	return tracker.Target{ResourceID: g.Resource, BoardID: g.Board, ProjectID: g.LinearProject, IssueTypeID: g.IssueType, PublisherSubject: g.Subject}
+}
+func (g trackerGrant) repository() string {
+	if g.Provider == "github" {
+		return g.Scope
+	}
+	return g.Repository
 }
 func (g trackerGrant) pin() string { return domain.Key("scope.v1", g) }
 func (g trackerGrant) key() string { return domain.Key(g.Workspace, g.Project, g.Actor, g.Alias) }
@@ -54,11 +77,15 @@ func (g trackerGrant) valid() bool {
 	if !slug.MatchString(g.Alias) || !domain.ID(g.Scope) || !slug.MatchString(g.Resource) || g.Revision < 1 || !ref(g.Read) {
 		return false
 	}
+	if !g.target().ValidFor(g.binding()) || (g.Ready != "" && !domain.ID(g.Ready)) || (g.Repository != "" && (!repoName(g.Repository) || g.Repository != g.repository())) ||
+		(g.Branch != "" || g.Base != "") && (g.repository() == "" || !branchName(g.Branch) || !domain.SHA(g.Base)) {
+		return false
+	}
 	if g.Create != "" {
-		if g.Provider != "github" || !ref(g.Create) || g.Create == g.Read || g.Publisher <= 0 {
+		if !ref(g.Create) || g.Create == g.Read || (g.Provider == "github" && g.Publisher <= 0) || (g.Provider != "github" && g.Subject == "") {
 			return false
 		}
-	} else if g.Publisher != 0 {
+	} else if g.Publisher != 0 || g.Subject != "" || g.IssueType != "" {
 		return false
 	}
 	if _, err := (tracker.Client{Binding: g.binding()}).Source(); err != nil {
@@ -75,8 +102,22 @@ func (g trackerGrant) valid() bool {
 	return false
 }
 
-func (b *TrackerBindings) file(name string, max int64) ([]byte, error) {
+// Check revocation without fetching credential bytes for a view request.
+func (b *TrackerBindings) available(name string) bool {
 	if !slug.MatchString(name) || !private(b.path, true) {
+		return false
+	}
+	real, err := filepath.EvalSymlinks(b.path)
+	if err != nil || real != b.path {
+		return false
+	}
+	st, err := os.Lstat(filepath.Join(b.path, name))
+	return err == nil && st.Mode().IsRegular() && st.Mode().Perm() == 0600 && st.Size() > 0 &&
+		st.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid()) && st.Sys().(*syscall.Stat_t).Nlink == 1
+}
+
+func (b *TrackerBindings) file(name string, max int64) ([]byte, error) {
+	if !b.available(name) {
 		return nil, domain.ErrDenied
 	}
 	dir, err := os.OpenRoot(b.path)
@@ -94,7 +135,7 @@ func (b *TrackerBindings) file(name string, max int64) ([]byte, error) {
 	}
 	defer f.Close()
 	st, err := f.Stat()
-	if err != nil || !os.SameFile(st, info) || !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || st.Sys().(*syscall.Stat_t).Nlink != 1 {
+	if err != nil || !os.SameFile(st, info) || !st.Mode().IsRegular() || st.Mode().Perm() != 0600 || st.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) || st.Sys().(*syscall.Stat_t).Nlink != 1 {
 		return nil, domain.ErrDenied
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, max+1))
@@ -148,7 +189,9 @@ func (q *request) grantFor(p Plan) (trackerGrant, bool) {
 		return trackerGrant{}, false
 	}
 	g, ok := b.grants[domain.Key(q.w, q.p, q.who.User.ID, p.Config.Binding)]
-	return g, ok && g.Provider == p.Config.Tracker && g.Scope == p.Config.Scope && (g.Provider != "github" || g.Scope == p.Config.Repository)
+	return g, ok && g.Provider == p.Config.Tracker && g.Scope == p.Config.Scope &&
+		(g.repository() == "" || g.repository() == p.Config.Repository) &&
+		(g.Branch == "" || g.Branch == p.Config.Branch && g.Base == p.Config.Base)
 }
 
 type operationKeys struct {
@@ -191,26 +234,49 @@ func (b *TrackerBindings) client(g trackerGrant, write bool) (tracker.Client, fu
 	if len(k.read) == 0 {
 		return fail()
 	}
-	if g.Provider == "jira" {
-		plain := make([]byte, base64.StdEncoding.DecodedLen(len(k.read)))
-		defer clear(plain)
-		n, err := base64.StdEncoding.Decode(plain, k.read)
-		name, key, valid := bytes.Cut(plain[:n], []byte(":"))
-		if err != nil || !valid || len(name) == 0 || len(key) == 0 {
-			return fail()
-		}
+	if g.Provider == "jira" && !jiraBasic(k.read) {
+		return fail()
 	}
 	if write {
-		if g.Create == "" || g.Provider != "github" {
+		if g.Create == "" || !g.valid() {
 			return fail()
 		}
 		k.create = load(g.Create)
-		if len(k.create) == 0 || bytes.Equal(k.create, k.read) {
+		if len(k.create) == 0 || bytes.Equal(k.create, k.read) || g.Provider == "jira" && !jiraBasic(k.create) {
 			return fail()
 		}
 	}
-	c := tracker.Client{Binding: g.binding(), Credentials: k, Transport: b.transport, JiraBasic: g.Provider == "jira"}
+	c := tracker.Client{Binding: g.binding(), Target: g.target(), Credentials: k, Transport: b.transport, JiraBasic: g.Provider == "jira"}
 	return c, k.close, nil
+}
+
+func jiraBasic(data []byte) bool {
+	plain := make([]byte, base64.StdEncoding.DecodedLen(len(data)))
+	defer clear(plain)
+	n, err := base64.StdEncoding.Strict().Decode(plain, data)
+	name, key, ok := bytes.Cut(plain[:n], []byte(":"))
+	return err == nil && ok && len(name) > 0 && len(key) > 0 && !bytes.ContainsAny(plain[:n], "\x00\r\n")
+}
+
+// Return selectable destinations, never operator filenames or other actors.
+func trackerOptions(q *request) (any, error) {
+	options := []object{}
+	if b := q.c.bindings; b != nil {
+		for _, g := range b.grants {
+			if g.Workspace != q.w || g.Project != q.p || g.Actor != q.who.User.ID {
+				continue
+			}
+			out := object{"alias": g.Alias, "provider": g.Provider, "scope": g.Scope, "resource_id": g.Resource, "create_configured": g.Create != "", "show_titles": g.ShowTitles}
+			for k, v := range map[string]string{"tenant": g.Tenant, "repository": g.repository(), "branch": g.Branch, "base_sha": g.Base, "board_id": g.Board, "project_id": g.LinearProject, "issue_type_id": g.IssueType} {
+				if v != "" {
+					out[k] = v
+				}
+			}
+			options = append(options, out)
+		}
+	}
+	sort.Slice(options, func(i, j int) bool { return options[i]["alias"].(string) < options[j]["alias"].(string) })
+	return object{"bindings": options}, nil
 }
 
 func (b *TrackerBindings) allowsIssueRequests() bool {

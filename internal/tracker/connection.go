@@ -14,6 +14,9 @@ import (
 type Connection struct {
 	Provider     string   `json:"provider"`
 	Resource     string   `json:"resource_id"`
+	Tenant       string   `json:"tenant,omitempty"`
+	BoardID      string   `json:"board_id,omitempty"`
+	ProjectID    string   `json:"project_id,omitempty"`
 	Scope        string   `json:"scope"`
 	Branch       string   `json:"branch,omitempty"`
 	Head         string   `json:"head,omitempty"`
@@ -22,7 +25,7 @@ type Connection struct {
 
 func (c Client) Probe(ctx context.Context, branch string) (Connection, error) {
 	b, err := c.Source()
-	if err != nil || c.PublicRead || c.Credentials == nil {
+	if err != nil || c.PublicRead || c.Credentials == nil || !c.Target.ValidFor(b) {
 		return Connection{}, Denied
 	}
 	out := Connection{Provider: b.Provider, Scope: b.Scope}
@@ -90,8 +93,25 @@ func (c Client) Probe(ctx context.Context, branch string) (Connection, error) {
 		if !permissions.Permissions["BROWSE_PROJECTS"].Allowed {
 			return Connection{}, Denied
 		}
-		out.Resource = p.ID
+		out.Resource, out.Tenant = p.ID, b.Tenant
 		out.Capabilities = []string{"browse_projects"}
+		if c.Target.BoardID != "" {
+			var board struct {
+				ID       int64
+				Location struct {
+					ProjectID  int64
+					ProjectKey string
+				}
+			}
+			if err := c.call(ctx, "GET", "/rest/agile/1.0/board/"+c.Target.BoardID, nil, &board, false); err != nil {
+				return Connection{}, err
+			}
+			if strconv.FormatInt(board.ID, 10) != c.Target.BoardID || board.Location.ProjectKey != b.Scope || strconv.FormatInt(board.Location.ProjectID, 10) != p.ID {
+				return Connection{}, Denied
+			}
+			out.BoardID = c.Target.BoardID
+			out.Capabilities = append(out.Capabilities, "board")
+		}
 	case "linear":
 		var result struct {
 			Data struct {
@@ -111,6 +131,13 @@ func (c Client) Probe(ctx context.Context, branch string) (Connection, error) {
 		}
 		out.Resource = b.Scope
 		out.Capabilities = []string{"team", "issues"}
+		if c.Target.ProjectID != "" {
+			if err := c.linearProject(ctx); err != nil {
+				return Connection{}, err
+			}
+			out.ProjectID = c.Target.ProjectID
+			out.Capabilities = append(out.Capabilities, "project")
+		}
 	default:
 		return Connection{}, Unsupported
 	}
@@ -135,6 +162,10 @@ func (d IssueDraft) Valid() bool {
 func (d IssueDraft) Content() string { return d.Body + "\n\n<!-- minka-issue " + d.Marker + " -->" }
 
 type IssueReceipt struct {
+	Provider          string `json:"provider,omitempty"`
+	Tenant            string `json:"tenant,omitempty"`
+	Resource          string `json:"resource_id,omitempty"`
+	ProjectID         string `json:"project_id,omitempty"`
 	DependenciesClear bool   `json:"dependencies_clear"`
 	ID                string `json:"id"`
 	Number            string `json:"number"`
@@ -152,7 +183,7 @@ type issued struct {
 
 func (c Client) validDelivery(d IssueDraft) bool {
 	_, err := c.base()
-	return err == nil && c.Binding.Provider == "github" && c.Binding.PublisherID > 0 && !c.Binding.AllowComments && !c.PublicRead && c.Credentials != nil && d.Valid()
+	return err == nil && c.canPublish() && d.ValidFor(c.Binding.Provider)
 }
 func (c Client) match(d IssueDraft, i issued) (IssueReceipt, error) {
 	base, err := c.base()
@@ -168,7 +199,13 @@ func (c Client) match(d IssueDraft, i issued) (IssueReceipt, error) {
 // CreateIssue requires a caller-owned durable reservation. Never retry a POST
 // after an ambiguous outcome. Identity and repository are checked first.
 func (c Client) CreateIssue(ctx context.Context, d IssueDraft, pin Connection, reserve func() error) (IssueReceipt, error) {
-	if reserve == nil || !c.validDelivery(d) || pin.Provider != "github" || pin.Scope != c.Binding.Scope || !number.MatchString(pin.Resource) || !domain.SHA(pin.Head) {
+	if reserve == nil || !c.validDelivery(d) || pin.Provider != c.Binding.Provider || pin.Scope != c.Binding.Scope || c.Target.ResourceID != "" && c.Target.ResourceID != pin.Resource {
+		return IssueReceipt{}, Denied
+	}
+	if c.Binding.Provider != "github" {
+		return c.createProjectIssue(ctx, d, pin, reserve)
+	}
+	if !number.MatchString(pin.Resource) || !domain.SHA(pin.Head) {
 		return IssueReceipt{}, Denied
 	}
 	var who struct{ ID int64 }
@@ -200,6 +237,9 @@ func (c Client) CreateIssue(ctx context.Context, d IssueDraft, pin Connection, r
 func (c Client) InspectIssue(ctx context.Context, d IssueDraft) (IssueReceipt, error) {
 	if !c.validDelivery(d) {
 		return IssueReceipt{}, Denied
+	}
+	if c.Binding.Provider != "github" {
+		return c.inspectProjectIssue(ctx, d)
 	}
 	var matched IssueReceipt
 	for page := 1; page <= 5; page++ {

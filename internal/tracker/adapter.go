@@ -55,7 +55,8 @@ type Binding struct {
 	PublisherID                                                             int64 `json:",omitempty"`
 }
 type Client struct {
-	JiraBasic   bool // Only for private Atlassian site credentials (base64 email + API token).
+	Target      Target // Optional private controls for the console's pre-registered destination.
+	JiraBasic   bool   // Only for private Atlassian site credentials (base64 email + API token).
 	PublicRead  bool
 	Binding     Binding
 	Credentials Credentials
@@ -124,16 +125,18 @@ func (c Client) exchange(ctx context.Context, method, path string, payload, out 
 	}
 	write := scope == "comment" || scope == "create"
 	if scope == "create" || scope == "publisher" {
-		if c.PublicRead || c.Binding.Provider != "github" || c.Binding.PublisherID <= 0 || c.Binding.AllowComments {
+		if !c.canPublish() {
 			return Denied
 		}
 		if scope == "publisher" {
-			if method != "GET" || path != "/user" || payload != nil {
+			if !c.publisherRead(method, path, payload) {
 				return Denied
 			}
-			base = "https://api.github.com"
+			if c.Binding.Provider == "github" {
+				base = "https://api.github.com"
+			}
 			scope = "create"
-		} else if method != "POST" || path != "/issues" {
+		} else if !c.createRequest(method, path, payload) {
 			return Denied
 		}
 	} else if scope != "read" && scope != "comment" {
@@ -144,6 +147,13 @@ func (c Client) exchange(ctx context.Context, method, path string, payload, out 
 	}
 	if scope == "comment" && !c.Binding.AllowComments || !c.PublicRead && c.Credentials == nil {
 		return Denied
+	}
+	if c.Binding.Provider == "jira" && strings.HasPrefix(path, "/rest/") {
+		if scope != "read" || method != "GET" || !number.MatchString(c.Target.BoardID) ||
+			(path != "/rest/agile/1.0/board/"+c.Target.BoardID && !strings.HasPrefix(path, "/rest/software/1.0/board/"+c.Target.BoardID+"/issue?")) {
+			return Denied
+		}
+		base = strings.TrimSuffix(base, "/rest/api/3")
 	}
 	var token []byte
 	if !c.PublicRead {
@@ -220,7 +230,11 @@ func (c Client) exchange(ctx context.Context, method, path string, payload, out 
 		}
 		return Transient
 	}
-	if scope == "create" && write && resp.StatusCode >= 200 && resp.StatusCode < 300 && resp.StatusCode != http.StatusCreated {
+	expected := http.StatusCreated
+	if c.Binding.Provider == "linear" {
+		expected = http.StatusOK
+	}
+	if scope == "create" && write && resp.StatusCode >= 200 && resp.StatusCode < 300 && resp.StatusCode != expected {
 		return domain.ErrUnknown
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

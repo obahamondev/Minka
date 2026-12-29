@@ -90,6 +90,9 @@ func (c Client) githubPage(ctx context.Context, cursor string) (Page, error) {
 	if e = c.call(ctx, "GET", "/issues?state=all&sort=updated&direction=desc&per_page=50&page="+strconv.Itoa(n), nil, &issues, false); e != nil {
 		return Page{}, e
 	}
+	if issues == nil || len(issues) > 50 {
+		return Page{}, Malformed
+	}
 	var page Page
 	for _, v := range issues {
 		i, e := c.githubItem(ctx, v)

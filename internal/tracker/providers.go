@@ -27,8 +27,11 @@ type notionPage struct {
 	}
 }
 type adf struct {
-	Text    string
-	Content []adf
+	Type    string            `json:"type,omitempty"`
+	Version int               `json:"version,omitempty"`
+	Text    string            `json:"text,omitempty"`
+	Content []adf             `json:"content,omitempty"`
+	Marks   []json.RawMessage `json:"marks,omitempty"`
 }
 
 func (a adf) plain() string {
@@ -47,7 +50,9 @@ type jiraIssue struct {
 	ID, Key string
 	Fields  struct {
 		Summary, Updated string
-		Project          struct{ Key string }
+		Project          struct{ ID, Key string }
+		Creator          struct{ AccountID string }
+		IssueType        struct{ ID string }
 		Description      adf
 		Status           struct {
 			ID             string
@@ -68,6 +73,8 @@ type linearIssue struct {
 	ID, Identifier, Title, Description, URL string
 	UpdatedAt                               time.Time
 	Team                                    struct{ ID string }
+	Project                                 struct{ ID string }
+	Creator                                 struct{ ID string }
 	State                                   struct{ ID, Type string }
 	Parent                                  *struct{ ID string }
 	InverseRelations                        struct {
@@ -106,13 +113,19 @@ func (c Client) normalize(raw any) (domain.Item, error) {
 	switch v := raw.(type) {
 	case jiraIssue:
 		f := v.Fields
-		if f.Project.Key != b.Scope {
+		if f.Project.Key != b.Scope || !jiraKey(b.Scope, v.Key) || !number.MatchString(v.ID) ||
+			c.Target.ResourceID != "" && (f.Project.ID != c.Target.ResourceID || f.Status.ID == "") {
 			return i, Denied
 		}
 		i.Native = v.ID
 		i.External = v.Key
 		i.Title = f.Summary
 		i.Body = f.Description.plain()
+		if c.Target.ResourceID != "" {
+			if plain, ok := f.Description.exactText(); ok {
+				i.Body = plain
+			}
+		}
 		i.SourceState = f.Status.ID
 		i.URL = "https://" + b.Tenant + ".atlassian.net/browse/" + v.Key
 		i.Updated, _ = time.Parse("2006-01-02T15:04:05.000-0700", f.Updated)
@@ -140,7 +153,7 @@ func (c Client) normalize(raw any) (domain.Item, error) {
 			}
 		}
 	case linearIssue:
-		if v.Team.ID != b.Scope {
+		if v.Team.ID != b.Scope || c.Target.ProjectID != "" && v.Project.ID != c.Target.ProjectID {
 			return i, Denied
 		}
 		i.Native = v.ID
@@ -149,6 +162,12 @@ func (c Client) normalize(raw any) (domain.Item, error) {
 		i.Body = v.Description
 		i.SourceState = v.State.ID
 		i.URL = v.URL
+		if c.Target.ResourceID != "" {
+			i.URL = linearURL(v.URL, v.Identifier)
+			if i.URL == "" || !atom.MatchString(v.ID) || v.State.ID == "" || v.State.Type == "" {
+				return i, Denied
+			}
+		}
 		i.Updated = v.UpdatedAt
 		closed = v.State.Type == "canceled" || v.State.Type == "completed"
 		i.DependenciesKnown = v.InverseRelations.Nodes != nil && !v.InverseRelations.PageInfo.HasNextPage
@@ -225,7 +244,7 @@ func (c Client) byID(ctx context.Context, id string) (domain.Item, error) {
 		v = issue
 	case "linear":
 		var r graphResponse
-		if e := c.call(ctx, "POST", "", object{"query": "query One($id:String!){issue(id:$id){" + selection + "}}", "variables": object{"id": id}}, &r, false); e != nil {
+		if e := c.call(ctx, "POST", "", object{"query": "query One($id:String!){issue(id:$id){" + c.linearSelection(false) + "}}", "variables": object{"id": id}}, &r, false); e != nil {
 			return domain.Item{}, e
 		}
 		if len(r.Errors) > 0 {
@@ -246,21 +265,14 @@ func (c Client) otherPage(ctx context.Context, cursor string) (Page, error) {
 	var items []any
 	switch c.Binding.Provider {
 	case "jira":
-		body := object{"jql": "project = " + c.Binding.Scope + " ORDER BY updated DESC", "maxResults": 50, "fields": []string{"project", "summary", "updated", "description", "status", "issuelinks"}}
-		if cursor != "" {
-			body["nextPageToken"] = cursor
-		}
-		var r struct {
-			Issues        []jiraIssue
-			NextPageToken string
-		}
-		if e := c.call(ctx, "POST", "/search/jql", body, &r, false); e != nil {
+		issues, next, e := c.jiraPage(ctx, cursor, false)
+		if e != nil {
 			return page, e
 		}
-		for _, x := range r.Issues {
+		for _, x := range issues {
 			items = append(items, x)
 		}
-		page.Next = r.NextPageToken
+		page.Next = next
 	case "notion":
 		body := object{"page_size": 50}
 		if cursor != "" {
@@ -278,24 +290,14 @@ func (c Client) otherPage(ctx context.Context, cursor string) (Page, error) {
 		}
 		page.Next = r.Next
 	case "linear":
-		vars := object{"team": c.Binding.Scope}
-		if cursor != "" {
-			vars["after"] = cursor
-		}
-		query := "query Poll($team:ID!,$after:String){issues(first:50,after:$after,filter:{team:{id:{eq:$team}}}){nodes{" + selection + "} pageInfo{hasNextPage endCursor}}}"
-		var r graphResponse
-		if e := c.call(ctx, "POST", "", object{"query": query, "variables": vars}, &r, false); e != nil {
+		issues, next, e := c.linearPage(ctx, cursor, false)
+		if e != nil {
 			return page, e
 		}
-		if len(r.Errors) > 0 {
-			return page, Transient
-		}
-		for _, x := range r.Data.Issues.Nodes {
+		for _, x := range issues {
 			items = append(items, x)
 		}
-		if r.Data.Issues.PageInfo.HasNextPage {
-			page.Next = r.Data.Issues.PageInfo.EndCursor
-		}
+		page.Next = next
 	default:
 		return page, Unsupported
 	}
