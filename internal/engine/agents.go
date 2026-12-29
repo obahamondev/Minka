@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/obahamondev/Minka/internal/agent"
+	"github.com/obahamondev/Minka/internal/artifacts"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/phase"
 	"github.com/obahamondev/Minka/internal/store"
@@ -23,11 +24,13 @@ type Role struct {
 type AgentPolicy struct {
 	Model, Effort, Account string
 	Worker                 string `json:",omitempty"`
+	RunnerDigest           string `json:",omitempty"`
 	Roles                  map[string]Role
 	Project                phase.Policy
 }
 type AgentExecutor struct {
 	DB            store.Sessions
+	Objects       artifacts.Store
 	Runtime       agent.Runtime
 	Policy        AgentPolicy
 	Deterministic Executor
@@ -69,10 +72,27 @@ func (a *AgentExecutor) Execute(ctx context.Context, s *Step) error {
 		input[path] = string(raw)
 	}
 	if s.Node.ID == "review" {
+		q, e := stepQA(s, p.RunnerDigest)
+		if e != nil {
+			return e
+		}
+		if _, e = checkedQA(q, s.Inputs["qa_execute"], "ok"); e != nil {
+			return e
+		}
 		input["qa_evidence_digest"] = s.Run.Records["qa_execute"].Output
 	}
+	var prior Feedback
 	if s.Node.ID == "implement" && s.Run.Findings != "" {
-		input["prior_findings_digest"] = s.Run.Findings
+		v, e := a.feedback(ctx, s)
+		if e != nil {
+			return e
+		}
+		data, e := json.Marshal(v)
+		if e != nil || len(data) > 65536 || domain.Sensitive(data) {
+			return domain.ErrDenied
+		}
+		prior = v
+		input["prior_findings.json"] = string(data)
 	}
 	payload, e := json.Marshal(input)
 	if e != nil {
@@ -194,6 +214,9 @@ func (a *AgentExecutor) Execute(ctx context.Context, s *Step) error {
 		if s.Output.Decode("candidate.json", &c) != nil || !domain.SHA(c.Head) || c.Head == p.Project.Base || c.Base != p.Project.Base || len(s.Output["candidate.patch"]) == 0 || c.Diff != domain.Hash(s.Output["candidate.patch"]) || len(c.Files) == 0 {
 			return domain.ErrInvalid
 		}
+		if c.Head == prior.SHA || c.Diff == prior.Diff {
+			return domain.ErrStale
+		}
 		for name, digest := range c.Files {
 			if !phase.SafePath(name) || !slices.Contains(p.Project.AllowedFiles, name) || !domain.Digest(digest) {
 				return domain.ErrDenied
@@ -228,6 +251,9 @@ func (a *AgentExecutor) validate(s *Step, raw []byte) error {
 		if e := domain.Strict(raw, &v); e != nil {
 			return e
 		}
+		if v.Revision != s.Run.Item.Revision || v.Build != s.Run.Profile.Build || v.Target != s.Run.Profile.Target || domain.Key(v.Budget) != domain.Key(s.Run.Workflow.Defaults.Budget) {
+			return domain.ErrStale
+		}
 		_, e := v.Assess(a.Policy.Project)
 		return e
 	case "qa_plan":
@@ -248,12 +274,7 @@ func (a *AgentExecutor) validate(s *Step, raw []byte) error {
 		if s.Inputs["spec"].Decode("acceptance.json", &criteria) != nil || len(criteria) == 0 {
 			return domain.ErrCorrupt
 		}
-		for _, finding := range r.Findings {
-			if _, ok := c.Files[finding.Path]; !ok || !slices.ContainsFunc(criteria, func(v phase.Criterion) bool { return v.ID == finding.Criterion }) {
-				return domain.ErrDenied
-			}
-		}
-		return nil
+		return checkFindings(r, c, criteria)
 	case "investigate", "implement":
 		var fact Fact
 		if domain.Strict(raw, &fact) != nil || fact.Summary == "" || len(fact.Evidence) == 0 {

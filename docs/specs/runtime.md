@@ -20,6 +20,12 @@ A role may resume only its own attempt with the same input, policy, model, works
 
 The Linux launcher requires a dedicated immutable root filesystem, pinned Codex executable, private checkout, explicit authorization callback and a working user/network namespace probe. The bundled launcher is offline and has no host credential mounts. It cannot supply a live model connection. A separately reviewed model access boundary is required for live sessions. Do not mount a personal credential directory, use an unapproved connection or relax namespace policy to make a test pass.
 
+## Independent QA and rework
+
+For preview or production, pin the independent runner digest in the agent policy. The [QA executor](../../internal/engine/quality.go) accepts one result per required check for the exact candidate and approved plan. It verifies the runner's request identity, command and log digests, exit status, case results and observed duration. A missing or skipped check blocks progression. The runner must obtain the actual tree and execute only protected commands in its own sandbox. Coverage remains absent unless measured.
+
+On an assertion failure or requested review changes, [the developer input](../../internal/engine/feedback.go) is rebuilt from the prior immutable candidate, checks and findings. Only the failed criteria or reviewed file locations and details cross that boundary. The previous session, raw test logs and provider tool calls stay private. A new SHA with an unchanged patch fails validation. A change of specification, budget, delivery target or build profile requires a new pinned run. The bounded two-turn pilot stops on failure and has no repair budget.
+
 ## Verification status
 
 `TestTwoRoleProtocol` uses a scripted JSON-lines peer over an in-memory pipe. It exercises the actual controller, SQLite checkpoints, immutable artifacts, separate scopes, a manual decision and a real Git snapshot. The test deliberately supplies no independent worker and requires the run to block before executing candidate code. `TestSpecCannotWeakenChecks` rejects an altered expected response. Neither test calls a model. No live model or sandboxed candidate execution is claimed.

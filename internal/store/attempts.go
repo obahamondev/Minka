@@ -74,5 +74,14 @@ func (s *DB) ReadAttempt(ctx context.Context, r *Run, node string, epoch int64, 
 	if a.Node != node || a.Manifest == "" || a.State == "running" {
 		return nil, domain.ErrInvalid
 	}
+	return a.Read(ctx, r, objects)
+}
+
+// Read revalidates a single entry from a checked history. Each manifest
+// binds run, node, epoch and input independently of the database snapshot.
+func (a Attempt) Read(ctx context.Context, r *Run, objects artifacts.Store) (artifacts.Bundle, error) {
+	if r == nil || objects == nil || a.Epoch < 1 || a.Epoch > r.Epoch || !domain.Digest(a.Manifest) || a.State == "running" {
+		return nil, domain.ErrInvalid
+	}
 	return artifacts.Read(ctx, objects, a.Manifest, a.expect(r))
 }
