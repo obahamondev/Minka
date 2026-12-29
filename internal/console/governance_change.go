@@ -14,16 +14,17 @@ import (
 const previewLifetime int64 = 900
 
 type guidanceInput struct {
-	Stage     *stageRequest `json:"transition,omitempty"`
-	Revision  int64         `json:"revision"`
-	Digest    string        `json:"revision_digest"`
-	Message   string        `json:"message"`
-	Reason    string        `json:"justification"`
-	Restart   string        `json:"restart_node"`
-	After     []string      `json:"after"`
-	Candidate *phase.Design `json:"proposed_design"`
-	Preview   string        `json:"preview_digest"`
-	Accepted  bool          `json:"accepted"`
+	Tracker   *trackerIntent `json:"tracker_change,omitempty"`
+	Stage     *stageRequest  `json:"transition,omitempty"`
+	Revision  int64          `json:"revision"`
+	Digest    string         `json:"revision_digest"`
+	Message   string         `json:"message"`
+	Reason    string         `json:"justification"`
+	Restart   string         `json:"restart_node"`
+	After     []string       `json:"after"`
+	Candidate *phase.Design  `json:"proposed_design"`
+	Preview   string         `json:"preview_digest"`
+	Accepted  bool           `json:"accepted"`
 }
 
 func (q *request) planGuidance(t Ticket, p Plan, v guidanceInput) (proposal, error) {
@@ -40,22 +41,39 @@ func (q *request) planGuidance(t Ticket, p Plan, v guidanceInput) (proposal, err
 		v.Restart = stage.Entry
 	}
 	req := guidance.Request{Message: v.Message, Justification: v.Reason, RestartNode: v.Restart, Before: t.Draft.Criteria, After: v.After}
+	var source *trackerImpact
+	if v.Tracker != nil {
+		if p.Config.Tracker == "local" || t.Issue == nil || v.Stage != nil || v.Restart != "intake" || v.Reason == "" || v.After != nil ||
+			!domain.Digest(v.Tracker.ID) || !v.Tracker.Draft.valid() || domain.Key(v.Tracker.Draft) == domain.Key(t.Draft) {
+			return proposal{}, domain.ErrInvalid
+		}
+		_, _, source, e = q.trackerReview(t, p)
+		if e != nil {
+			return proposal{}, e
+		}
+		if source == nil || source.ID != v.Tracker.ID {
+			return proposal{}, domain.ErrStale
+		}
+		req.After = v.Tracker.Draft.Criteria
+	}
 	impact, e := guidance.Plan(t.Scope, req, g)
 	if e != nil {
 		return proposal{}, e
 	}
-	prop := proposal{Stage: stage, Message: v.Message, Justification: v.Reason, Impact: impact, RequestedNode: v.Restart, RequestedCriteria: v.After}
+	prop := proposal{Tracker: source, Stage: stage, Message: v.Message, Justification: v.Reason, Impact: impact, RequestedNode: v.Restart, RequestedCriteria: v.After}
 	if impact.Kind != guidance.Change {
 		if v.Candidate != nil {
 			return proposal{}, domain.ErrInvalid
 		}
 		return prop, nil
 	}
-	if p.Config.Tracker != "local" {
+	if p.Config.Tracker != "local" && source == nil {
 		return proposal{}, domain.ErrWait
 	}
 	next := t.Draft
-	if v.After != nil && !slices.Equal(v.After, t.Draft.Criteria) {
+	if source != nil {
+		next = v.Tracker.Draft
+	} else if v.After != nil && !slices.Equal(v.After, t.Draft.Criteria) {
 		next.Criteria = v.After
 	} else {
 		next.Context += "\n" + v.Message
@@ -166,7 +184,7 @@ func processGuidance(q *request, preview bool) (any, error) {
 	if v.Revision != t.Scope.Revision || v.Digest != t.Digest {
 		return nil, domain.ErrStale
 	}
-	if transition && t.Creator != q.who.User.ID {
+	if (transition || v.Tracker != nil) && t.Creator != q.who.User.ID {
 		return nil, domain.ErrDenied
 	}
 	if e = q.active(t, p); e != nil {
@@ -207,6 +225,9 @@ func processGuidance(q *request, preview bool) (any, error) {
 		if kind == guidance.Change {
 			prop.Context = &ctx
 			out["proposed_draft"] = prop.Next
+			if prop.Tracker != nil {
+				out["tracker_change"] = prop.Tracker
+			}
 			if ctx.Prior != "" {
 				out["before"] = ctx.Prior
 				if prop.Candidate == nil {
@@ -269,6 +290,9 @@ func (q *request) verifyChange(t Ticket, p Plan, prop proposal) error {
 		return domain.ErrStale
 	}
 	v := guidanceInput{Message: prop.Message, Reason: prop.Justification, Restart: prop.RequestedNode, After: prop.RequestedCriteria, Candidate: prop.Candidate}
+	if prop.Tracker != nil {
+		v.Tracker = &trackerIntent{ID: prop.Tracker.ID, Draft: *prop.Next}
+	}
 	if prop.Stage != nil {
 		v.Stage = &prop.Stage.Input
 	}

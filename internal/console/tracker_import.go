@@ -15,6 +15,7 @@ import (
 // The draft is authored by the operator. Remote descriptions stay outside
 // the admission, the prompt and the audit log.
 type sourceObservation struct {
+	Change   string `json:"change_id,omitempty"`
 	Revision string `json:"observed_revision"`
 	State    string `json:"state"`
 	Updated  int64  `json:"updated"`
@@ -28,7 +29,7 @@ func (r importedObservation) marker(t Ticket, p Plan, grant string) string {
 	return domain.Key("console.import.receipt.v1", t.Scope, t.Creator, t.Digest, p.Digest, grant, r)
 }
 func (r importedObservation) valid(t Ticket, p Plan, grant, marker string) bool {
-	return t.Scope.Revision == 1 && domain.Digest(grant) && r.Issue.ValidFor(p.Config.Tracker, p.Config.Scope) &&
+	return (t.Scope.Revision == 1 && r.Source.Change == "" || t.Scope.Revision > 1 && domain.Digest(r.Source.Change)) && domain.Digest(grant) && r.Issue.ValidFor(p.Config.Tracker, p.Config.Scope) &&
 		domain.Digest(r.Source.Revision) && r.Source.Updated >= 0 &&
 		(r.Source.State == "ready" || r.Source.State == "open" || r.Source.State == "unknown") &&
 		r.marker(t, p, grant) == marker
@@ -118,7 +119,7 @@ func importObservation(preview bool) handler {
 				return nil, err
 			}
 		}
-		receipt := importedObservation{Source: sourceObservation{s.Revision, s.State, s.Updated}, Issue: s.reference(g)}
+		receipt := importedObservation{Source: sourceObservation{Revision: s.Revision, State: s.State, Updated: s.Updated}, Issue: s.reference(g)}
 		receipt.Issue.DependenciesClear = s.DependenciesClear
 		digest := domain.Key("console.import.preview.v1", q.w, q.p, p.Digest, g.Actor, g.pin(), membership, v.Probe, v.Sync, receipt, v.Draft, key, created)
 		if preview {
@@ -144,38 +145,52 @@ func (q *request) admitImport(p Plan, g trackerGrant, s trackerSummary, receipt 
 	if _, err := q.tx.Exec("UPDATE admissions SET issue_id=?,issue_url=? WHERE workspace=? AND project=? AND ticket=? AND revision=1", receipt.Issue.StorageID(), receipt.Issue.URL, q.w, q.p, q.t); err != nil {
 		return nil, err
 	}
-	var t Ticket
-	t.Scope.Workspace, t.Scope.Project, t.Scope.Ticket, t.Scope.Revision = q.w, q.p, q.t, 1
-	t.Creator = g.Actor
-	if err := q.tx.QueryRow("SELECT subject FROM revisions WHERE workspace=? AND project=? AND ticket=? AND revision=1", q.w, q.p, q.t).Scan(&t.Digest); err != nil {
+	if err := q.saveObservation(p, g, s, receipt, 1); err != nil {
 		return nil, err
+	}
+	return object{"ticket": q.t, "revision": 1, "observed_revision": s.Revision, "tracker_write": false, "execution_authorized": false}, nil
+}
+
+// The issue ID remains unique on admission one. A successor archives the
+// reviewed observation without creating a second delivery for that issue.
+func (q *request) saveObservation(p Plan, g trackerGrant, s trackerSummary, receipt importedObservation, rev int64) error {
+	status, event := "read_import", "tracker_issue_imported"
+	if rev > 1 {
+		status, event = "read_revision", "tracker_change_adopted"
+		if _, err := q.tx.Exec("UPDATE admissions SET issue_url=? WHERE workspace=? AND project=? AND ticket=? AND revision=?", receipt.Issue.URL, q.w, q.p, q.t, rev); err != nil {
+			return err
+		}
+		s.Change = nil
+	}
+	var t Ticket
+	t.Scope.Workspace, t.Scope.Project, t.Scope.Ticket, t.Scope.Revision = q.w, q.p, q.t, rev
+	t.Creator = g.Actor
+	if err := q.tx.QueryRow("SELECT subject FROM revisions WHERE workspace=? AND project=? AND ticket=? AND revision=?", q.w, q.p, q.t, rev).Scan(&t.Digest); err != nil {
+		return err
 	}
 	marker := receipt.marker(t, p, g.pin())
 	if !receipt.valid(t, p, g.pin(), marker) {
-		return nil, domain.ErrCorrupt
+		return domain.ErrCorrupt
 	}
 	raw, err := json.Marshal(receipt)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if _, err = q.tx.Exec(`INSERT INTO issue_deliveries(workspace,project,ticket,revision,pin,marker,status,receipt,updated)
- VALUES(?,?,?,1,?,?,'read_import',?,?)`, q.w, q.p, q.t, g.pin(), marker, raw, q.now); err != nil {
-		return nil, err
+ VALUES(?,?,?,?,?,?,?,?,?)`, q.w, q.p, q.t, rev, g.pin(), marker, status, raw, q.now); err != nil {
+		return err
 	}
 	s.Ticket = q.t
 	raw, err = json.Marshal(s)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	res, err := q.tx.Exec("UPDATE tracker_items SET summary=?"+pollScope+" AND native=?", raw, q.w, q.p, p.Version, g.Actor, g.pin(), s.ID)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if n, _ := res.RowsAffected(); n != 1 {
-		return nil, domain.ErrStale
+		return domain.ErrStale
 	}
-	if err = q.emit(1, "tracker_issue_imported", "intake", "read_import", marker); err != nil {
-		return nil, err
-	}
-	return object{"ticket": q.t, "revision": 1, "observed_revision": s.Revision, "tracker_write": false, "execution_authorized": false}, nil
+	return q.emit(rev, event, "intake", status, marker)
 }

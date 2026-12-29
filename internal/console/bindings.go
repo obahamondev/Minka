@@ -193,11 +193,17 @@ func OpenTrackerBindings(dir string) (*TrackerBindings, error) {
 	return b, nil
 }
 func (q *request) grantFor(p Plan) (trackerGrant, bool) {
+	return q.registeredGrant(p, q.who.User.ID)
+}
+
+// Look up the immutable registration for a named actor. Never resolve a
+// credential or authorize a provider request on behalf of a reviewer.
+func (q *request) registeredGrant(p Plan, actor string) (trackerGrant, bool) {
 	b := q.c.bindings
 	if b == nil {
 		return trackerGrant{}, false
 	}
-	g, ok := b.grants[domain.Key(q.w, q.p, q.who.User.ID, p.Config.Binding)]
+	g, ok := b.grants[domain.Key(q.w, q.p, actor, p.Config.Binding)]
 	return g, ok && g.Provider == p.Config.Tracker && g.Scope == p.Config.Scope &&
 		(g.repository() == "" || g.repository() == p.Config.Repository) &&
 		(g.Branch == "" || g.Branch == p.Config.Branch && g.Base == p.Config.Base)

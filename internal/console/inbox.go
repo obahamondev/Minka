@@ -27,6 +27,7 @@ type ReviewRequest struct {
 	Responder string          `json:"responder,omitempty"`
 }
 type proposal struct {
+	Tracker           *trackerImpact    `json:"tracker_change,omitempty"`
 	Stage             *stageImpact      `json:"transition,omitempty"`
 	RequestedNode     string            `json:"requested_node,omitempty"`
 	RequestedCriteria []string          `json:"requested_criteria,omitempty"`
@@ -205,6 +206,11 @@ func decide(q *request) (any, error) {
 		next["draft_guidance"] = follow
 	case "design":
 		if state == "approved" {
+			if blocked, err := q.needsSourceReview(t, p); err != nil {
+				return nil, err
+			} else if blocked {
+				return nil, domain.ErrWait
+			}
 			var mid string
 			e = q.tx.QueryRow("SELECT digest FROM designs WHERE workspace=? AND project=? AND ticket=? AND revision=?", q.w, q.p, q.t, x.Revision).Scan(&mid)
 			if e != nil {
@@ -271,7 +277,7 @@ func decide(q *request) (any, error) {
 			if e = q.reportSuperseded(rows, "revision_advanced"); e != nil {
 				return nil, e
 			}
-			if e = q.addRevision(p, rev, *prop.Next, x.Subject); e != nil {
+			if e = q.applyChange(t, p, rev, prop, x.Subject); e != nil {
 				return nil, e
 			}
 			if prior != "" {

@@ -287,7 +287,7 @@ func (q *request) issue(t *Ticket, p Plan) (*tracker.IssueReceipt, error) {
 	var state, marker, grant string
 	var raw []byte
 	var id, url sql.NullString
-	err := q.tx.QueryRow(`SELECT d.status,d.marker,d.receipt,a.issue_id,a.issue_url,d.pin FROM issue_deliveries d
+	err := q.tx.QueryRow(`SELECT d.status,d.marker,d.receipt,COALESCE(a.issue_id,(SELECT origin.issue_id FROM admissions origin WHERE origin.workspace=a.workspace AND origin.project=a.project AND origin.ticket=a.ticket AND origin.revision=1)),a.issue_url,d.pin FROM issue_deliveries d
  JOIN admissions a USING(workspace,project,ticket,revision)
  WHERE workspace=? AND project=? AND ticket=? AND revision=?`, q.w, q.p, q.t, t.Scope.Revision).Scan(&state, &marker, &raw, &id, &url, &grant)
 	if errors.Is(err, sql.ErrNoRows) || !domain.Digest(marker) {
@@ -296,7 +296,10 @@ func (q *request) issue(t *Ticket, p Plan) (*tracker.IssueReceipt, error) {
 	if err != nil {
 		return nil, err
 	}
-	if state == "read_import" {
+	if state == "read_import" || state == "read_revision" {
+		if (state == "read_import") != (t.Scope.Revision == 1) {
+			return nil, domain.ErrCorrupt
+		}
 		var record importedObservation
 		if domain.Strict(raw, &record) != nil || !record.valid(*t, p, grant, marker) || record.Issue.StorageID() != id.String || record.Issue.URL != url.String {
 			return nil, domain.ErrCorrupt

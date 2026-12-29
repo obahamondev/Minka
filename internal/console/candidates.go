@@ -32,7 +32,7 @@ func (q *request) priorDesign(t Ticket) (string, error) {
 }
 func (q *request) candidate(t Ticket, p Plan, prop proposal, requestID string) (candidate, error) {
 	var c candidate
-	if prop.Candidate == nil || prop.Next == nil || !prop.Next.valid() || p.Config.Tracker != "local" || prop.Impact.Kind != guidance.Change ||
+	if prop.Candidate == nil || prop.Next == nil || !prop.Next.valid() || (p.Config.Tracker != "local") != (prop.Tracker != nil) || prop.Impact.Kind != guidance.Change ||
 		!prop.Impact.RequiresApproval || prop.Impact.Scope != t.Scope || prop.Impact.WorkflowDigest != p.Workflow {
 		return c, domain.ErrDenied
 	}
@@ -40,6 +40,17 @@ func (q *request) candidate(t Ticket, p Plan, prop proposal, requestID string) (
 		return c, domain.ErrDenied
 	}
 	c.ticket = t
+	if prop.Tracker != nil {
+		_, _, source, err := q.trackerReview(t, p)
+		if err != nil {
+			return c, err
+		}
+		if source == nil || domain.Key(source) != domain.Key(prop.Tracker) {
+			return c, domain.ErrStale
+		}
+		receipt := source.evidence(t)
+		c.ticket.Import, c.ticket.Issue = &receipt.Source, &receipt.Issue
+	}
 	c.ticket.Scope.Revision++
 	c.ticket.Draft = *prop.Next
 	c.ticket.Run, c.ticket.Digest, c.ticket.State = "", "", "proposed"

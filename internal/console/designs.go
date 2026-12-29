@@ -142,6 +142,11 @@ func importDesign(q *request) (any, error) {
 	if t.Creator != q.who.User.ID {
 		return nil, domain.ErrDenied
 	}
+	if blocked, err := q.needsSourceReview(t, p); err != nil {
+		return nil, err
+	} else if blocked {
+		return nil, domain.ErrWait
+	}
 	if e = q.active(t, p); e != nil || v.Revision != t.Scope.Revision || t.Digest != v.Input || p.Digest != v.Policy {
 		return nil, domain.ErrStale
 	}

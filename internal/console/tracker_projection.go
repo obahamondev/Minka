@@ -118,14 +118,14 @@ func (q *request) linkObservation(p Plan, g trackerGrant, item domain.Item, old 
 	}
 	child := *q
 	child.t = s.Ticket
-	t, _, e := child.current(1)
+	t, _, e := child.current(0)
 	if e != nil {
 		return e
 	}
 	if t.Issue == nil || t.Issue.ID != s.ID {
 		return domain.ErrCorrupt
 	}
-	if old.Ticket == s.Ticket && old.Revision == s.Revision {
+	if old.Ticket == s.Ticket && old.Revision == s.Revision && (old.Change == nil || old.Change.Base == t.Digest) {
 		s.Change = old.Change
 		return nil
 	}
@@ -143,8 +143,8 @@ func (q *request) linkObservation(p Plan, g trackerGrant, item domain.Item, old 
 	id := domain.Key("tracker.change.v1", q.w, q.p, g.pin(), t.Digest, s.Revision, item.Updated.UnixNano())
 	v := trackerChange{ID: id, Base: t.Digest, Observed: s.Revision, Status: "review_required"}
 	res, e := q.tx.Exec(`INSERT INTO tracker_changes(id,workspace,project,ticket,revision,sequence,base,observed,modified,pin,created)
- SELECT ?,?,?,?,1,COALESCE(MAX(sequence),0)+1,?,?,?,?,? FROM tracker_changes WHERE workspace=? AND project=? AND ticket=?
- ON CONFLICT(id) DO NOTHING`, id, q.w, q.p, s.Ticket, t.Digest, s.Revision, item.Updated.UnixNano(), g.pin(), q.now, q.w, q.p, s.Ticket)
+ SELECT ?,?,?,?,?,COALESCE(MAX(sequence),0)+1,?,?,?,?,? FROM tracker_changes WHERE workspace=? AND project=? AND ticket=?
+ ON CONFLICT(id) DO NOTHING`, id, q.w, q.p, s.Ticket, t.Scope.Revision, t.Digest, s.Revision, item.Updated.UnixNano(), g.pin(), q.now, q.w, q.p, s.Ticket)
 	if e != nil {
 		return e
 	}
@@ -155,5 +155,12 @@ func (q *request) linkObservation(p Plan, g trackerGrant, item domain.Item, old 
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
 		return err
 	}
-	return child.emit(1, "tracker_change_proposed", "intake", v.Status, id)
+	rows, err := q.tx.Query(`UPDATE inbox SET status='superseded' WHERE workspace=? AND project=? AND ticket=? AND revision=? AND status='pending' AND kind IN ('change','design') RETURNING project,ticket,revision,subject`, q.w, q.p, s.Ticket, t.Scope.Revision)
+	if err != nil {
+		return err
+	}
+	if err = child.reportSuperseded(rows, "tracker_revision_changed"); err != nil {
+		return err
+	}
+	return child.emit(t.Scope.Revision, "tracker_change_proposed", "intake", v.Status, id)
 }

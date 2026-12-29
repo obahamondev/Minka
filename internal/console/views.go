@@ -194,9 +194,21 @@ func inspect(q *request) (any, error) {
 		out["tracker_sync"] = "creation_verified"
 		if t.Import != nil {
 			out["tracker_sync"] = "read_import"
+			if t.Import.Change != "" {
+				out["tracker_sync"] = "read_revision"
+			}
 			if t.Import.State != "ready" {
 				blockers = append(blockers, "source_readiness_unverified")
 				out["blockers"] = blockers
+			}
+		}
+		if t.Creator == q.who.User.ID && ranks[q.role] >= ranks["editor"] {
+			_, _, source, err := q.trackerReview(t, p)
+			if err != nil {
+				return nil, err
+			}
+			if source != nil {
+				out["tracker_change"] = source
 			}
 		}
 		if !t.Issue.DependenciesClear {

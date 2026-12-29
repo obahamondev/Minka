@@ -122,7 +122,15 @@ func (q *request) reviewContext(t Ticket, p Plan, affected []string) (reviewCont
 	}
 	context.Budget = budgetForReview(p.Config, obs)
 	if p.Config.Tracker != "local" {
-		context.Budget.Blockers = append(context.Budget.Blockers, "tracker_revision_unsupported")
+		_, _, source, err := q.trackerReview(t, p)
+		if err != nil {
+			return context, err
+		}
+		if source == nil {
+			context.Budget.Blockers = append(context.Budget.Blockers, "current_tracker_change_required")
+		} else {
+			context.Warnings = append(context.Warnings, "external_change", "local_revision_only")
+		}
 	}
 	prior, e := q.priorDesign(t)
 	if e != nil {
