@@ -15,4 +15,5 @@ jobs:
       contents: read
     uses: ./.github/workflows/minka-ci.yml
     with:
+      project_checks: true
       sha: ${{ github.sha }}

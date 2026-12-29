@@ -12,6 +12,10 @@ import (
 func main() {
 	defer jsii.Close()
 	app := awscdk.NewApp(nil)
+	define(app)
+	app.Synth(nil)
+}
+func define(app awscdk.App) {
 	stack := awscdk.NewStack(app, jsii.String("MinkaEvidence"), &awscdk.StackProps{TerminationProtection: jsii.Bool(true)})
 	registry := awsecr.NewRepository(stack, jsii.String("ReleaseRegistry"), &awsecr.RepositoryProps{
 		ImageTagMutability: awsecr.TagMutability_IMMUTABLE,
@@ -25,5 +29,4 @@ func main() {
 	})
 	awscdk.NewCfnOutput(stack, jsii.String("RegistryURI"), &awscdk.CfnOutputProps{Value: registry.RepositoryUri()})
 	awscdk.NewCfnOutput(stack, jsii.String("EvidenceBucket"), &awscdk.CfnOutputProps{Value: bucket.BucketName()})
-	app.Synth(nil)
 }

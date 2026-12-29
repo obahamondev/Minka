@@ -2,6 +2,11 @@ name: Minka reusable Go checks
 on:
   workflow_call:
     inputs:
+      project_checks:
+        description: Run the repository's database and offline infrastructure checks
+        type: boolean
+        required: false
+        default: false
       sha:
         description: Exact candidate or release SHA
         required: true
@@ -44,3 +49,37 @@ jobs:
           go build -mod=readonly -trimpath ./...
           git diff --exit-code -- go.mod go.sum
           echo "sha=$REQUESTED_SHA" >> "$GITHUB_OUTPUT"
+      - name: Check SQLite and PostgreSQL contracts over verified TLS
+        if: inputs.project_checks
+        run: bash ci/check-postgres.sh
+      - name: Verify AWS adapter contracts and synthesize CDK offline
+        if: inputs.project_checks
+        shell: bash
+        env:
+          AWS_EC2_METADATA_DISABLED: 'true'
+          CDK_DISABLE_VERSION_CHECK: 'true'
+        run: |
+          set -euo pipefail
+          for dir in integrations/aws infra/cdk; do
+            (
+              cd "$dir"
+              go mod download
+              go mod verify
+              go vet -mod=readonly ./...
+              go test -count=1 -mod=readonly -v ./...
+              git diff --exit-code -- go.mod go.sum
+            )
+          done
+      - name: Report worker readiness without granting a session
+        if: inputs.project_checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          go build -mod=readonly -trimpath -o "$RUNNER_TEMP/minka" ./cmd/minka
+          report="$RUNNER_TEMP/readiness.json"
+          if "$RUNNER_TEMP/minka" doctor -json > "$report"; then
+            echo "::error::Worker authorization must be absent from the CI runner"
+            exit 1
+          fi
+          jq -e '.ready_for_admission == false and .supervisor == "not_configured" and .model_authorization == "unverified"' "$report"
+          cat "$report"
