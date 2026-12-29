@@ -2,7 +2,7 @@ import { readIndex, readReview } from '../app/reviewQueue.ts'
 import { ref, nextTick } from 'vue'
 import { waitForProjection } from '../app/draftGate.ts'
 import { changedFields } from '../app/delta.ts'
-import { reviewTarget, verifyReview, designDraft } from '../app/artifact.ts'
+import { reviewTarget, verifyReview, designDraft, designTarget, archiveBytes } from '../app/artifact.ts'
 import { createHash } from 'node:crypto'
 import { reconcile, rollup } from '../app/meter.ts'
 import { linkInProject, matchesRevision, readRevision, revisionHref } from '../app/revision.ts'
@@ -621,4 +621,47 @@ test('Inbox pages and decisions stay pinned to the exact cursor and subject', as
   await assert.rejects(readReview(client(item), base, cursor, { ...item, id: '../other' }))
   await assert.rejects(readReview(client(item), 'https://other.example', cursor, item))
   assert.equal(calls.length, before)
+})
+
+test('Design archive checks the selected route, digest and transport before download', async (t) => {
+  const base = '/api/v1/workspaces/w/projects/p'
+  const hash = (b) => 'sha256:' + createHash('sha256').update(b).digest('hex')
+  const manifest = hash('pinned design')
+  const path = base + '/tickets/T/designs/2/' + manifest + '/'
+  const links = {
+    manifest,
+    reader: path + 'review.html',
+    reader_es: path + 'review.es.html',
+    manifest_url: path + 'review-manifest.json',
+  }
+  const target = designTarget(base, 'T', 2, links)
+  assert.equal(target.archive, path + 'review.zip')
+  assert.equal(designTarget(base, 'T', 1, links), null)
+  assert.equal(designTarget(base, 'T', 2, { ...links, reader: 'https://other.invalid/' }), null)
+  assert.equal(designTarget(base + '2', 'T', 2, links), null)
+  const expected = hash('archive')
+  const signal = new AbortController().signal
+  let changed = false,
+    calls = 0
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    calls++
+    assert.equal(url, target.archive)
+    assert.equal(opts.redirect, 'error')
+    assert.equal(opts.mode, 'same-origin')
+    return new Response(changed ? 'other' : 'archive', {
+      headers: {
+        'X-Minka-Manifest': manifest,
+        'X-Minka-Digest': expected,
+        'Content-Type': 'application/zip',
+      },
+    })
+  })
+  await assert.rejects(archiveBytes({ ...target, revision: 3 }, signal))
+  await assert.rejects(
+    archiveBytes({ ...target, archive: 'https://other.invalid/' + target.archive }, signal),
+  )
+  assert.equal(calls, 0)
+  assert.equal((await archiveBytes(target, signal)).checksum, expected)
+  changed = true
+  await assert.rejects(archiveBytes(target, signal), /invalid_archive_digest/)
 })

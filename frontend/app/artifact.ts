@@ -44,6 +44,7 @@ export function reviewTarget(r: Inbox, base: string, lang: Locale) {
   const filename = lang === 'es' ? 'review.es.html' : 'review.html'
   return {
     manifest: doc.links.manifest_url as string,
+    archive: path + 'review.zip',
     reader: path + filename,
     filename,
     revision: rev,
@@ -181,4 +182,82 @@ export async function designDraft(
   }
   signal.throwIfAborted()
   return JSON.stringify(draft, null, 2)
+}
+
+export type DownloadTarget = { archive: string; digest: string; revision: number }
+export function designTarget(
+  base: string,
+  ticket: string,
+  revision: number,
+  links: Record<string, unknown>,
+): DownloadTarget | null {
+  const digest = links?.manifest
+  if (
+    !projectPath.test(base) ||
+    typeof ticket !== 'string' ||
+    !/^[\w-]+$/.test(ticket) ||
+    !Number.isSafeInteger(revision) ||
+    revision < 1 ||
+    typeof digest !== 'string' ||
+    !digestPattern.test(digest)
+  )
+    return null
+  const path = `${base}/tickets/${ticket}/designs/${revision}/${digest}/`
+  if (
+    links.reader !== path + 'review.html' ||
+    links.reader_es !== path + 'review.es.html' ||
+    links.manifest_url !== path + 'review-manifest.json'
+  )
+    return null
+  return { archive: path + 'review.zip', digest, revision }
+}
+
+// The transport hash protects the download. The operator command verifies
+// each inner file against the independently pinned manifest offline.
+export async function archiveBytes(target: DownloadTarget, signal: AbortSignal) {
+  const { archive, digest, revision } = target
+  const pattern =
+    /^\/api\/v1\/workspaces\/[\w-]+\/projects\/[\w-]+\/tickets\/[\w-]+\/(?:designs|proposals\/[\w-]+)\/([1-9]\d*)\/(sha256:[a-f0-9]{64})\/review\.zip$/
+  const match = pattern.exec(archive)
+  if (!match || match[1] !== String(revision) || match[2] !== digest) throw Error('invalid_archive_target')
+  const response = await fetch(archive, {
+    credentials: 'same-origin',
+    mode: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    signal,
+  })
+  const expected = response.headers.get('x-minka-digest')
+  if (
+    response.status !== 200 ||
+    response.headers.get('x-minka-manifest') !== digest ||
+    response.headers.get('content-type') !== 'application/zip' ||
+    !expected ||
+    !digestPattern.test(expected) ||
+    !response.body
+  )
+    throw Error('invalid_archive_headers')
+  const stream = response.body.getReader()
+  const data: Uint8Array<ArrayBuffer>[] = []
+  let count = 0
+  for (;;) {
+    const chunk = await stream.read()
+    if (chunk.done) break
+    count += chunk.value.byteLength
+    if (count > 8 * 1024 * 1024) {
+      await stream.cancel()
+      throw Error('invalid_archive_size')
+    }
+    data.push(chunk.value.slice())
+  }
+  const file = new Blob(data, { type: 'application/zip' })
+  const bytes = await file.arrayBuffer()
+  const sum = await crypto.subtle.digest('SHA-256', bytes)
+  if (
+    !count ||
+    'sha256:' + Array.from(new Uint8Array(sum), (b) => b.toString(16).padStart(2, '0')).join('') !== expected
+  )
+    throw Error('invalid_archive_digest')
+  signal.throwIfAborted()
+  return { file, checksum: expected }
 }

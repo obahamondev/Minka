@@ -34,6 +34,7 @@ import { linkInProject, matchesRevision, readRevision, revisionHref, type Revisi
 import { usePolicyEditor } from './policyEditor'
 import PolicyCenter from './components/PolicyCenter.vue'
 import PolicyConfirmation from './components/PolicyConfirmation.vue'
+import DownloadDesign from './components/DownloadDesign.vue'
 import DesignSubmission from './components/DesignSubmission.vue'
 import ExecutionEvidence from './components/ExecutionEvidence.vue'
 import DecisionList from './components/DecisionList.vue'
@@ -52,7 +53,7 @@ import ChangeReview from './components/ChangeReview.vue'
 import ImpactDetails from './components/ImpactDetails.vue'
 import PackageCheck from './components/PackageCheck.vue'
 import DesignDelta from './components/DesignDelta.vue'
-import { hasPackage, reviewTarget } from './artifact'
+import { designTarget, hasPackage, reviewTarget } from './artifact'
 import TicketPages from './components/TicketPages.vue'
 import StageBoard from './components/StageBoard.vue'
 import InfinityGraph from './components/InfinityGraph.vue'
@@ -166,6 +167,12 @@ const searched = computed(() =>
 )
 const filtered = computed(() => searched.value.filter((t) => !stage.value || t.phase === stage.value))
 const currentTicket = computed(() => detail.value?.ticket || null)
+const downloadTarget = computed(() => {
+  const scope = currentTicket.value?.scope
+  return scope && detail.value?.review
+    ? designTarget(base.value, scope.ticket, scope.revision, detail.value.review)
+    : null
+})
 const inspectorLink = computed(() => revisionHref(currentTicket.value, 'board'))
 const knowledgeLink = computed(() => revisionHref(currentTicket.value, 'knowledge'))
 let pinned: RevisionPin | null = null
@@ -2017,6 +2024,7 @@ onBeforeUnmount(() => {
                 <Button @click="openReview(detail.review.manifest_url)">{{
                   tr('Open manifest', 'Abrir manifiesto')
                 }}</Button>
+                <DownloadDesign :target="downloadTarget" :fresh="snapshotFresh" :lang="lang" />
               </div>
               <DesignSubmission
                 v-else-if="
@@ -2239,6 +2247,7 @@ onBeforeUnmount(() => {
             <Button @click="openReview(lang === 'es' ? detail.review.reader_es : detail.review.reader)"
               >{{ tr('Open design reader', 'Abrir lector de diseño') }}<ExternalLink :size="15"
             /></Button>
+            <DownloadDesign :target="downloadTarget" :fresh="snapshotFresh" :lang="lang" />
           </div>
           <p class="muted">
             {{
@@ -2459,6 +2468,7 @@ onBeforeUnmount(() => {
         v-if="hasPackage(reviewSelected)"
         :key="reviewSelected.subject"
         :request="reviewSelected"
+        :fresh="snapshotFresh"
         :base="base"
         :lang="lang"
         :can-approve="

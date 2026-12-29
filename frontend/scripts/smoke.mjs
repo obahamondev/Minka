@@ -766,6 +766,38 @@ try {
   if (!/^sha256:[a-f0-9]{64}$/.test(manifest)) throw Error('Missing manifest identity')
   await page.evaluate(() => window.scrollTo(0, 0))
   await page.screenshot({ path: join(out, 'minka-knowledge.png'), fullPage: true, animations: 'disabled' })
+
+  const [archive] = await Promise.all([
+    page.waitForEvent('download', { timeout: 15000 }),
+    knowledge.getByRole('button', { name: 'Download design ZIP' }).click(),
+  ])
+  if (archive.suggestedFilename() !== 'minka-design-r1-' + manifest.slice(7, 19) + '.zip')
+    throw Error('Wrong archive name')
+  const zipData = await readFile(await archive.path())
+  await archive.delete()
+  const verify = spawnSync(bin, ['verify-design', '-manifest', manifest], {
+    input: zipData,
+    cwd: root,
+    env: { PATH: process.env.PATH, HOME: root, LANG: 'C' },
+  })
+  if (verify.status !== 0) throw Error('Offline verification failed')
+  const receipt = JSON.parse(verify.stdout.toString())
+  if (
+    receipt.manifest !== manifest ||
+    receipt.verified_files !== 10 ||
+    receipt.execution_authorized !== false ||
+    receipt.status !== 'planned'
+  )
+    throw Error('Unexpected review archive')
+  await knowledge.getByText('Verify offline', { exact: true }).click()
+  await expect(knowledge.locator('code')).toContainText(manifest)
+  await expect(knowledge.locator('.archive-link details')).toContainText(
+    'sha256:' + createHash('sha256').update(zipData).digest('hex'),
+  )
+  await knowledge.getByText('Verify offline', { exact: true }).click()
+  result.checks.push(
+    'Private design ZIP downloaded in Chrome and verified by the packaged offline CLI against the recorded manifest',
+  )
   const destination = await knowledge
     .getByRole('link', { name: 'Architecture', exact: true })
     .getAttribute('href')

@@ -3,8 +3,15 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { ExternalLink, FileCheck2 } from 'lucide-vue-next'
 import type { Inbox } from '../types'
 import { reviewTarget, verifyReview } from '../artifact'
+import DownloadDesign from './DownloadDesign.vue'
 import Button from './ui/button/Button.vue'
-const props = defineProps<{ request: Inbox; base: string; lang: 'en' | 'es'; canApprove: boolean }>()
+const props = defineProps<{
+  request: Inbox
+  base: string
+  lang: 'en' | 'es'
+  canApprove: boolean
+  fresh: boolean
+}>()
 const emit = defineEmits<{ reviewed: [digest: string] }>()
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const target = computed(() => reviewTarget(props.request, props.base, props.lang))
@@ -66,6 +73,7 @@ function acknowledge() {
         }}</small>
         <div class="mono break">{{ target.digest }}</div>
       </div>
+      <DownloadDesign :target="target" :fresh="fresh" :lang="lang" />
       <template v-if="canApprove">
         <div class="actions">
           <Button v-if="state !== 'ready'" :disabled="state === 'loading'" @click="check">
