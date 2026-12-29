@@ -6,6 +6,7 @@ test "${GITHUB_ACTIONS:-}" = true
 test "$GITHUB_REF" = refs/heads/codex/readiness-review
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 umask 077
+source_dir="$PWD"
 cd "$RUNNER_TEMP/qualification"
 test -s operator.tar
 jq -e --arg sha "$GITHUB_SHA" '.controller_sha == $sha and .release_authorized == false' rebuild.json
@@ -40,5 +41,31 @@ jq -ec --arg sha "$GITHUB_SHA" --arg db "$(sha256sum cache/db/trivy.db | cut -d'
 jq -e '.packages > 0 and .secrets == 0' scan.json
 scanner "${offline[@]}" --format cyclonedx --output operator.cdx.json
 jq -e '.bomFormat == "CycloneDX" and (.components|length>0)' operator.cdx.json
-sha256sum rebuild.json scan.json operator.cdx.json | tee SHA256SUMS
+# The scratch image contains transformed JS, not its dependency manifests.
+# Separate npm inputs (including build tooling) from executable image findings.
+# Read the pinned commit, never directories modified by an npm lifecycle.
+mkdir npm-input npm-input/quality
+for input in package-lock.json quality/package-lock.json; do
+  git -C "$source_dir" show "$GITHUB_SHA:frontend/$input" > "npm-input/$input"
+  jq -e '.lockfileVersion == 3 and (.packages | length>1)' "npm-input/$input"
+done
+env -i PATH=/usr/bin:/bin HOME="$PWD/home" LANG=C ./trivy --cache-dir "$PWD/cache" \
+  fs --disable-telemetry --skip-version-check --no-progress --skip-db-update \
+  --skip-java-db-update --skip-vex-repo-update --offline-scan --include-dev-deps \
+  --scanners vuln --list-all-pkgs --format json --output lock-report.json npm-input
+jq -ec --arg sha "$GITHUB_SHA" --arg npm "$(sha256sum npm-input/package-lock.json | cut -d' ' -f1)" \
+  --arg quality "$(sha256sum npm-input/quality/package-lock.json | cut -d' ' -f1)" \
+  --slurpfile scan scan.json '
+  select(.SchemaVersion == 2 and .ArtifactType == "filesystem") |
+  {schema:"minka.npm.inventory.v1",controller_sha:$sha,trivy:$scan[0].trivy,db_sha256:$scan[0].db_sha256,
+    included_dev:true,release_authorized:false,
+    inventories:([.Results[] | select(.Type=="npm") |
+      {lock:.Target,sha256:(if .Target=="package-lock.json" then $npm else $quality end),
+       packages:([.Packages[]?]|length),
+       high_or_critical:([.Vulnerabilities[]? | select(.Severity=="HIGH" or .Severity=="CRITICAL")]|length),
+       other_findings:([.Vulnerabilities[]? | select(.Severity!="HIGH" and .Severity!="CRITICAL")]|length)}] | sort_by(.lock))}
+  | select([.inventories[].lock] == ["package-lock.json","quality/package-lock.json"]
+    and all(.inventories[]; .packages>0))
+' lock-report.json | tee npm.json
+sha256sum rebuild.json scan.json operator.cdx.json npm.json | tee SHA256SUMS
 jq -e '.high_or_critical == 0' scan.json

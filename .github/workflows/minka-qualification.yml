@@ -97,6 +97,7 @@ jobs:
             ${{ runner.temp }}/qualification/rebuild.json
             ${{ runner.temp }}/qualification/scan.json
             ${{ runner.temp }}/qualification/operator.cdx.json
+            ${{ runner.temp }}/qualification/npm.json
             ${{ runner.temp }}/qualification/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
