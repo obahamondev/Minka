@@ -49,9 +49,10 @@ type Delivery struct {
 	VerifyNative func(context.Context, release.Artifact, []byte, string) error
 	// Authorize verifies an independent human or staging policy decision.
 	// It must bind the operator identity, live lease and operation purpose.
-	Authorize func(context.Context, store.Lease, release.Binding, string) (release.Grant, error)
-	KnownGood func(context.Context, release.Plan) (release.Plan, release.Evidence, error)
-	Next      Executor
+	Authorize    func(context.Context, store.Lease, release.Binding, string) (release.Grant, error)
+	VerifySchema SchemaVerifier
+	KnownGood    func(context.Context, release.Plan) (release.Plan, release.Evidence, error)
+	Next         Executor
 }
 
 func (d Delivery) Execute(ctx context.Context, s *Step) error {

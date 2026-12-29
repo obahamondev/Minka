@@ -54,6 +54,10 @@ func (d Delivery) dispatch(ctx context.Context, s *Step, p deliveryPlans) error 
 	if d.Broker.Permit == nil || d.Broker.Monitor == nil || d.Broker.Driver == nil || d.Authorize == nil {
 		return domain.ErrDenied
 	}
+	schema, e := d.reviewSchema(ctx, s, p)
+	if e != nil {
+		return e
+	}
 	g, e := d.Authorize(ctx, s.Lease, p.binding, p.subject(s))
 	if e != nil {
 		return e
@@ -89,6 +93,15 @@ func (d Delivery) dispatch(ctx context.Context, s *Step, p deliveryPlans) error 
 			if err := p.grant(s, g, time.Now()); err != nil {
 				return err
 			}
+			if schema != nil {
+				current, e := d.reviewSchema(ctx, s, p)
+				if e != nil {
+					return e
+				}
+				if current == nil || *current != *schema {
+					return domain.ErrStale
+				}
+			}
 			return d.State.CheckOperation(ctx, s.Lease, intent)
 		}
 		switch s.Node.ID {
@@ -111,6 +124,11 @@ func (d Delivery) dispatch(ctx context.Context, s *Step, p deliveryPlans) error 
 	}
 	if s.Node.ID == "rollback" {
 		if e = s.Output.JSON("restored.json", p.target); e != nil {
+			return e
+		}
+	}
+	if schema != nil {
+		if e = s.Output.JSON("schema-review.json", schema); e != nil {
 			return e
 		}
 	}

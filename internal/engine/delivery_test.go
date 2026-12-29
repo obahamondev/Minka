@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/phase"
 	"github.com/obahamondev/Minka/internal/release"
 	"github.com/obahamondev/Minka/internal/store"
 	"github.com/obahamondev/Minka/internal/tracker"
@@ -120,6 +121,10 @@ func TestDeliveryInspection(t *testing.T) {
 			s.Result.Tokens = &zero
 		}
 		switch s.Node.ID {
+		case "spec":
+			return s.Output.JSON("architecture.json", phase.Design{Project: r.Item.Project, Revision: r.Item.Revision, Base: r.Profile.Base, Target: r.Profile.Target, Data: "none", Migration: "none"})
+		case "implement":
+			return s.Output.JSON("candidate.json", CandidateEvidence{Base: r.Profile.Base, Head: strings.Repeat("b", 40), Files: map[string]string{"main.go": domain.Key("candidate")}})
 		case "merge":
 			s.Output["release.sha"] = []byte(sha)
 			return s.Output.JSON("merge-proof.json", tracker.MergeProof{Base: s.Run.Profile.Base, Head: strings.Repeat("b", 40), Final: sha, Tree: strings.Repeat("c", 40), Gate: s.Run.Records["ci_merge_gate"].Output, Subject: domain.Key("observed"), Merged: start - 2})
