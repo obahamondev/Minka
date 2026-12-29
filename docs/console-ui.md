@@ -38,6 +38,12 @@ MINKA_BINARY=../bin/minka node scripts/smoke.mjs
 
 The script generates a disposable local owner and other actor, validates the generated loopback TLS pin, logs in through the real UI, creates a scoped workspace/project, pins local policy, previews and confirms a local synthetic test ticket, inspects the actual queued result and reloads. It tests SSE reattachment, language/theme, saved preview recovery, scoped timeline export, a second actor denied before grant, separate review and revocation of live access. It takes screenshots under `frontend/test-results` (not versioned); no provider calls, credentials or deployment. A real pilot must separately evidence the actual agent phases and independent QA.
 
+### What Chrome checks
+
+Before packaging, run `npm --prefix quality ci --ignore-scripts --no-audit --no-fund` and `npm run lint` from `frontend` to check the console, reader and scripts with the pinned version of Oxlint. The auxiliary lockfile is independent of the application dependencies. The hosted Chrome job runs axe-core inside the test browser on five historical screens and eight console states. Wait for the exact job to pass before treating them as verified. A rule violation fails the job. Incomplete rules are kept in `evidence.json` for human review. This sampling cannot establish complete WCAG conformance.
+
+The private sign-in flow checks an unavailable service and keyboard retry, a rejected disposable local login and password clearing. The read-only pilot remains public. The trip through the console uses synthetic accounts. Both files, their independent reports and the browser captures are listed in `SHA256SUMS`.
+
 ## Performance at 1,000 tickets
 
 ### Review measurements · 29 December 2026

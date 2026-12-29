@@ -7,6 +7,8 @@ import "embed"
 //
 //go:embed .github/workflows/product-integration.yml .github/workflows/minka-ci.yml ci/check-catalog-policies.sh ci/check-postgres.sh
 //go:embed .github/workflows/minka-ui-check.yml frontend/scripts/smoke.mjs frontend/scripts/guide/export.mjs frontend/scripts/scale.mjs internal/console/scale_test.go
+//go:embed frontend/quality/package.json frontend/quality/package-lock.json frontend/scripts/verify-entry.mjs frontend/scripts/accessibility.mjs
+//go:embed frontend/pilot/fallback.css
 //go:embed frontend/scripts/pilot.mjs frontend/scripts/verify-pilot.mjs internal/portable/history/pilot-42.json
 //go:embed .github/workflows/minka-native-check.yml ci/package-operator.sh ci/check-console.go
 //go:embed .github/workflows/minka-vercel-catalog.yml ci/catalog-release.py cmd/minka-catalog/check_smoke.go

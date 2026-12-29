@@ -16,7 +16,7 @@ func TestSuiteReceipt(t *testing.T) {
 	sha := strings.Repeat("1", 40)
 	for suite, spec := range suites {
 		t.Run(suite, func(t *testing.T) {
-			for _, scenario := range []string{"pass", "review pass", "wrong branch", "missing visibility", "wrong attempt", "step skipped", "changed input", "rerun", "duplicate job", "reordered step", "rate limit"} {
+			for _, scenario := range []string{"pass", "review pass", "wrong branch", "missing visibility", "wrong attempt", "step skipped", "changed input", "rerun", "duplicate job", "reordered step", "rate limit", "missing last input", "missing last check"} {
 				t.Run(scenario, func(t *testing.T) {
 					requested := IntegrationBranch
 					if scenario == "review pass" {
@@ -67,6 +67,8 @@ func TestSuiteReceipt(t *testing.T) {
 							}
 							steps := jobs[0]["steps"].([]object)
 							switch scenario {
+							case "missing last check":
+								jobs[0]["steps"] = steps[:len(steps)-1]
 							case "wrong attempt":
 								jobs[0]["run_attempt"] = 2
 							case "step skipped":
@@ -90,7 +92,7 @@ func TestSuiteReceipt(t *testing.T) {
 							if e != nil {
 								t.Fatal(e)
 							}
-							if scenario == "changed input" {
+							if scenario == "changed input" || scenario == "missing last input" && name == spec.inputs[len(spec.inputs)-1] {
 								data = append(data, ' ')
 							}
 							if scenario == "rate limit" {
