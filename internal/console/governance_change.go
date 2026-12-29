@@ -14,6 +14,7 @@ import (
 const previewLifetime int64 = 900
 
 type guidanceInput struct {
+	Source    string         `json:"proposed_design_json"`
 	Tracker   *trackerIntent `json:"tracker_change,omitempty"`
 	Stage     *stageRequest  `json:"transition,omitempty"`
 	Revision  int64          `json:"revision"`
@@ -25,6 +26,15 @@ type guidanceInput struct {
 	Candidate *phase.Design  `json:"proposed_design"`
 	Preview   string         `json:"preview_digest"`
 	Accepted  bool           `json:"accepted"`
+}
+
+// Keep the exact editor bytes bound to confirmation. Only the validated
+// design becomes part of the review. Existing typed clients keep their pin.
+func (v guidanceInput) binding(prop proposal) any {
+	if v.Source == "" {
+		return prop
+	}
+	return []any{prop, domain.Hash([]byte(v.Source))}
 }
 
 func (q *request) planGuidance(t Ticket, p Plan, v guidanceInput) (proposal, error) {
@@ -148,7 +158,7 @@ func (q *request) requirePreview(t Ticket, p Plan, prop proposal, v guidanceInpu
 	if !v.Accepted || !domain.Digest(v.Preview) {
 		return domain.ErrDenied
 	}
-	if e := q.verifyPreview(guidancePreview, t, p, prop, v.Preview); e != nil {
+	if e := q.verifyPreview(guidancePreview, t, p, v.binding(prop), v.Preview); e != nil {
 		return e
 	}
 	digest := v.Preview
@@ -189,6 +199,15 @@ func processGuidance(q *request, preview bool) (any, error) {
 	}
 	if e = q.active(t, p); e != nil {
 		return nil, e
+	}
+	if v.Source != "" {
+		if v.Candidate != nil {
+			return nil, domain.ErrInvalid
+		}
+		v.Candidate, e = decodeDesignSource(v.Source)
+		if e != nil {
+			return nil, e
+		}
 	}
 	prop, e := q.planGuidance(t, p, v)
 	if e != nil {
@@ -254,7 +273,7 @@ func processGuidance(q *request, preview bool) (any, error) {
 				return out, nil
 			}
 			if preview {
-				digest, e := q.boundPreview(guidancePreview, t, p, prop, q.r.Header.Get("Idempotency-Key"), q.now)
+				digest, e := q.boundPreview(guidancePreview, t, p, v.binding(prop), q.r.Header.Get("Idempotency-Key"), q.now)
 				if e != nil {
 					return nil, e
 				}

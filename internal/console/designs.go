@@ -116,6 +116,20 @@ func (q *request) compare(t Ticket, p Plan, plan phase.Plan, m design.Manifest) 
 
 const manualPreview = "console.design.preview.v1"
 
+// Parse the original editor input here, before any browser JSON conversion
+// can discard duplicate keys. Check both the typed and submitted forms.
+func decodeDesignSource(source string) (*phase.Design, error) {
+	var d phase.Design
+	if domain.Strict([]byte(source), &d) != nil || domain.Sensitive([]byte(source)) {
+		return nil, domain.ErrInvalid
+	}
+	normalized, err := json.Marshal(&d)
+	if err != nil || domain.Sensitive(normalized) {
+		return nil, domain.ErrInvalid
+	}
+	return &d, nil
+}
+
 func importDesign(q *request) (any, error) {
 	preview := q.r.Pattern == "POST "+ticket+"/designs/preview"
 	var v struct {
@@ -159,13 +173,9 @@ func importDesign(q *request) (any, error) {
 		}
 	}
 	if v.Source != "" {
-		v.Design = &phase.Design{}
-		if domain.Strict([]byte(v.Source), v.Design) != nil || domain.Sensitive([]byte(v.Source)) {
-			return nil, domain.ErrInvalid
-		}
-		normalized, err := json.Marshal(v.Design)
-		if err != nil || domain.Sensitive(normalized) {
-			return nil, domain.ErrInvalid
+		v.Design, e = decodeDesignSource(v.Source)
+		if e != nil {
+			return nil, e
 		}
 		if !preview && (!v.Accepted || !domain.Digest(v.Manifest) || !domain.Digest(v.Preview)) {
 			return nil, domain.ErrDenied

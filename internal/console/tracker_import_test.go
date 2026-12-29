@@ -124,9 +124,24 @@ func TestReadOnlyTrackerImport(t *testing.T) {
 					design.Decision = "Review explicit missing item handling."
 					design.Criteria[1].Expected = replacement.Criteria[1]
 					design.Review.Overview.Journeys[0].Output = "Explicit error on a missing item"
-					prev["proposed_design"] = design
+					raw, err := json.Marshal(design)
+					if err != nil {
+						t.Fatal(err)
+					}
+					prev["proposed_design_json"] = string(raw)
+					duplicate := maps.Clone(prev)
+					duplicate["proposed_design_json"] = strings.Replace(string(raw), "{", "{\"revision\":\"r1\",\"revision\":\"r2\",", 1)
+					u.call(400, route+"/guidance/preview", duplicate)
+					mixed := maps.Clone(prev)
+					mixed["proposed_design"] = design
+					u.call(400, route+"/guidance/preview", mixed)
 				}
 				confirm := u.acceptChange(route, prev)
+				if provider == "github" {
+					changed := maps.Clone(confirm)
+					changed["proposed_design_json"] = confirm["proposed_design_json"].(string) + "\n"
+					u.call(409, route+"/guidance", changed)
+				}
 				req := u.call(200, route+"/guidance", confirm)["request"].(object)
 				decision := base + "/inbox/" + req["id"].(string) + "/decision"
 				body := object{"revision": 1, "subject": req["subject"], "decision": "approve", "reason": "The review matches the new scope"}
