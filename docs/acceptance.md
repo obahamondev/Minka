@@ -1,5 +1,7 @@
 # Acceptance and evidence
 
+[Production closure criteria](specs/production-closure.md) · [Pinned checks and handoff](production-handoff.md). Results below retain their original revision and environment.
+
 [Start the 90-second review](start.md) · [PILOT-42 receipt index](pilot-evidence.md) · [Engineering comparison and decisions](comparison.md)
 
 **Scope update · 29 December 2026.** The portable macOS path completed two real turns, manifest-bound review and independent build and QA for one synthetic ticket. The strict Linux worker remains a separate gate. This evidence grants no release, funding or provider access. Earlier rows retain their original test scope.

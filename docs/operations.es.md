@@ -2,17 +2,21 @@
 
 ## Instalar la CLI
 
-Usa Linux con Go 1.26.12, un compilador de C para SQLite y Git en `/usr/bin/git`. Para los ejemplos de lectura de JSON instala `jq`. Elige una revisión revisada de la rama de desarrollo y comprueba su ejecución de Actions antes de instalarla.
+Usa Linux con Go 1.26.12, un compilador de C para SQLite y Git en `/usr/bin/git`. Para los ejemplos de lectura de JSON instala `jq`. Fija en `MINKA_SHA` el SHA completo de la revisión de `codex/readiness-review` que vas a comprobar. Verifica los [cuatro resultados de Actions](../README.md#verify-an-integration-run) antes de instalar. Para incluir la interfaz también se requiere Node 24.
 
 ```sh
-git clone --branch codex/core-fixture --single-branch https://github.com/obahamondev/Minka.git
+test -n "$MINKA_SHA" || exit 1
+git clone --branch codex/readiness-review --single-branch https://github.com/obahamondev/Minka.git
 cd Minka
-git rev-parse HEAD
+git merge-base --is-ancestor "$MINKA_SHA" HEAD || exit 1
+git switch --detach "$MINKA_SHA"
+test "$(git rev-parse HEAD)" = "$MINKA_SHA" || exit 1
 export GOTOOLCHAIN=local
 go mod download
 go mod verify
+(cd frontend && npm ci --ignore-scripts --no-audit --no-fund && npm run build) || exit 1
 mkdir -p "$HOME/.local/bin"
-go build -mod=readonly -trimpath -o "$HOME/.local/bin/minka" ./cmd/minka
+go build -mod=readonly -buildvcs=true -trimpath -o "$HOME/.local/bin/minka" ./cmd/minka || exit 1
 export PATH="$HOME/.local/bin:$PATH"
 minka version
 minka validate

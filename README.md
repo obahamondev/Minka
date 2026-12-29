@@ -18,7 +18,7 @@ A local readiness probe needs an answer it can trust. In [PILOT-42](docs/pilot-e
 
 **Review candidate.** The service queues new work with execution disabled by default. [Login and tracker grants](docs/provider-setup.md), [strict Linux isolation](docs/specs/worker.md) and [catalog release](docs/catalog-execution.md) have independent gates. No production service is claimed.
 
-[Acceptance map](docs/acceptance.md) · [Comparison with Symphony and Archon](docs/comparison.md) · [Scale measurements](docs/console-ui.md#performance-at-1000-tickets) · [Architecture](#architecture) · [Instalación, operación y recuperación](docs/operations.es.md) · [Project by Oscar Bahamonde](https://oscarbahamonde.com)
+[Production gates and recovery](docs/production-handoff.md) · [Acceptance map](docs/acceptance.md) · [Comparison with Symphony and Archon](docs/comparison.md) · [Scale measurements](docs/console-ui.md#performance-at-1000-tickets) · [Architecture](#architecture) · [Instalación, operación y recuperación](docs/operations.es.md) · [Project by Oscar Bahamonde](https://oscarbahamonde.com)
 
 ## Inspect a proposed design
 
@@ -38,9 +38,11 @@ bash ci/prepare-operator.sh
 go run ci/check-console.go -require-ui -operator ./bin/minka
 ```
 
-The smoke program runs the packaged executable outside the source tree, generates an ephemeral account, verifies the loopback certificate, checks one durable local admission, fetches ten hash-checked files and verifies SSE resume and logout. It deletes its private temporary state on exit. For persistent use, [create a private owner](docs/console.md#persistent-local-account) and run `./bin/minka serve`. Add `-open-browser` to launch the local system browser. Verify the server certificate first. No user registration, account linking, issue writing or agent execution is enabled implicitly. The operator supervisor remains a [separate Linux service](docs/specs/worker.md#installing-the-linux-supervisor).
+The smoke program runs the packaged executable outside the source tree. It verifies TLS, the exact embedded UI, one durable local admission, ten artifact hashes, SSE resume and logout. It restores an isolated copy, rejects the earlier cookie and certificate, and checks that the ticket and design are unchanged. A local password session cannot generate a provider callback receipt. It deletes its private temporary state on exit. For persistent use, [create a private owner](docs/console.md#persistent-local-account) and run `./bin/minka serve`. Add `-open-browser` to launch the local system browser. Verify the server certificate first. No user registration, account linking, issue writing or agent execution is enabled implicitly. The operator supervisor remains a [separate Linux service](docs/specs/worker.md#installing-the-linux-supervisor).
 
 For a private Linux AMD64 handoff, [build the offline kit](docs/operator-kit.es.md) with `bash ci/package-operator.sh` from a clean checkout after installing the locked Go and frontend dependencies. The [activity endpoint](docs/console.md#inspect-recorded-activity) returns recorded state changes, attempts and the source of usage data.
+
+Prepare [registration metadata](docs/provider-setup.md) with `minka access-check -form -origin "$ORIGIN" > registration.html` in a private directory. The form works offline. Use [service-check, private HTTP observations and snapshot recovery](docs/operations.es.md#smoke-de-la-consola-de-admisión) for an approved intake installation. The operator can correlate scoped login and issue acknowledgements with `minka access-evidence`. Live acceptance still needs the independent provider record.
 
 ## Development evidence
 
@@ -50,13 +52,15 @@ A product push has its own workflow. Its two jobs verify the Go sources and the 
 
 ```sh
 SHA="$(git rev-parse HEAD)"
-go build -trimpath -o bin/minka ./cmd/minka
-./bin/minka ci -suite integration -repo obahamondev/Minka -sha "$SHA" -run "$RUN_INTEGRATION"
-./bin/minka ci -suite browser -repo obahamondev/Minka -sha "$SHA" -run "$RUN_BROWSER"
-./bin/minka ci -suite macos -repo obahamondev/Minka -sha "$SHA" -run "$RUN_MACOS"
+BRANCH=codex/readiness-review
+go build -buildvcs=true -trimpath -o bin/minka ./cmd/minka
+./bin/minka ci -suite integration -branch "$BRANCH" -repo obahamondev/Minka -sha "$SHA" -run "$RUN_INTEGRATION"
+./bin/minka ci -suite browser -branch "$BRANCH" -repo obahamondev/Minka -sha "$SHA" -run "$RUN_BROWSER"
+./bin/minka ci -suite macos -branch "$BRANCH" -repo obahamondev/Minka -sha "$SHA" -run "$RUN_MACOS"
+./bin/minka ci -suite qualification -branch "$BRANCH" -repo obahamondev/Minka -sha "$SHA" -run "$RUN_QUALIFICATION"
 ```
 
-Use a successful run on `codex/product-integration` for that exact commit. Each profile checks the latest attempt before and after inspecting job IDs, required steps and the workflow files embedded in the executable. Public API rate limits and unavailable jobs stop verification. There is no automatic retry or fallback to a different commit. These receipts cannot authorize a model turn, a candidate release or a merge.
+Use successful push runs on `codex/readiness-review` for the same exact commit. Historical `codex/product-integration` checks cover the first three suites. [Qualification](docs/specs/ci.md#production-closure-checks-on-the-review-branch) covers race detection, two independent builds, the local container scan and offline template comparison. Each profile checks the latest attempt before and after inspecting job IDs, required steps and the workflow files embedded in the executable. Public API rate limits and unavailable jobs stop verification. There is no automatic retry or fallback to a different commit. These receipts cannot authorize a model turn, a candidate release or a merge.
 
 ### Verify the original development run
 
