@@ -96,6 +96,11 @@ func TestGovernancePreviewAndReview(t *testing.T) {
 		next["scope"].(object)["revision"] != float64(2) || len(next["requests"].([]any)) != 0 {
 		t.Fatal("revision isolation or unsafe execution")
 	}
+	cursor := reviewer.call(200, base+"/snapshot", nil)["cursor"].(string)
+	meters := reviewer.call(200, base+"/metrics?at="+cursor, nil)["tickets"].([]any)
+	if len(meters) != 1 || meters[0].(object)["revision"] != float64(2) || meters[0].(object)["usage"].(object)["recorded_revisions"] != float64(2) {
+		t.Fatal("rollup dropped or duplicated revision accounting")
+	}
 }
 
 func TestGovernancePreviewExpiryAndAuthority(t *testing.T) {

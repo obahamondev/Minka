@@ -51,7 +51,7 @@ func runStage(r *store.Run) string {
 
 // A page shares one private ledger handle. Validate every selected run
 // against its own immutable item and policy before disclosing its state.
-func (q *request) projectStages(rows []object) error {
+func (q *request) projectStages(rows []object, measure bool) error {
 	var db *store.DB
 	ctx := q.r.Context()
 	for _, row := range rows {
@@ -76,7 +76,18 @@ func (q *request) projectStages(rows []object) error {
 		if e != nil {
 			return e
 		}
-		r, e := db.Load(ctx, id)
+		var r *store.Run
+		if measure {
+			obs, err := db.Observe(ctx, id, t.item(p), sub.profile(p), p.Workflow)
+			if err != nil {
+				return err
+			}
+			r = obs.Run
+			row["usage"] = usageView(obs.Budget)
+			row["measurement"] = measureRun(t, p, obs, q.now)
+		} else {
+			r, e = db.Load(ctx, id)
+		}
 		if e != nil {
 			return e
 		}

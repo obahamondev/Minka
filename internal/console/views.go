@@ -63,7 +63,9 @@ func (q *request) nodes(run *store.Run) []object {
 	return out
 }
 
-func snapshot(q *request) (any, error) {
+func snapshot(q *request) (any, error) { return q.readSnapshot(false) }
+
+func (q *request) readSnapshot(measure bool) (any, error) {
 	var seq, version int64
 	var name string
 	if e := q.tx.QueryRow("SELECT name,version,sequence FROM projects WHERE workspace=? AND id=?", q.w, q.p).Scan(&name, &version, &seq); e != nil {
@@ -71,7 +73,7 @@ func snapshot(q *request) (any, error) {
 	}
 	params := q.r.URL.Query()
 	after := params.Get("after")
-	if after != "" && (params.Get("at") != q.cursor(seq) || !slug.MatchString(after)) {
+	if ((measure || after != "") && params.Get("at") != q.cursor(seq)) || (after != "" && !slug.MatchString(after)) {
 		return nil, errCursor
 	}
 	rows, e := q.tx.Query(`SELECT t.id,t.creator,t.version,r.revision,r.draft,a.status,a.run_id,a.updated
@@ -83,6 +85,10 @@ func snapshot(q *request) (any, error) {
 	}
 	defer rows.Close()
 	out := object{"workspace": q.w, "project": q.p, "name": name, "version": version, "sequence": seq, "cursor": q.cursor(seq), "role": q.role, "phases": stages, "workflow": q.nodes(nil), "worker_authorized": false}
+	if measure {
+		out["observed_at"] = q.now
+		out["format"] = "minka.project.metrics.v1"
+	}
 	list := []object{}
 	for rows.Next() {
 		if len(list) == 100 {
@@ -104,8 +110,11 @@ func snapshot(q *request) (any, error) {
 		if run.Valid {
 			row["run_id"] = run.String
 		}
+		if measure {
+			row["measurement"] = nil
+		}
 		if id == portableTicket {
-			if e := q.portableRow(row); e != nil {
+			if e := q.portableRow(row, measure); e != nil {
 				return nil, e
 			}
 		}
@@ -117,7 +126,7 @@ func snapshot(q *request) (any, error) {
 	if e = rows.Err(); e != nil {
 		return nil, e
 	}
-	if e = q.projectStages(list); e != nil {
+	if e = q.projectStages(list, measure); e != nil {
 		return nil, e
 	}
 	out["tickets"] = list

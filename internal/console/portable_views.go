@@ -92,7 +92,7 @@ func portablePhase(a portable.Archive) (string, int) {
 	return "implement", 1
 }
 
-func (q *request) portableRow(row object) error {
+func (q *request) portableRow(row object, measure bool) error {
 	a, e := q.archive()
 	if e != nil {
 		return e
@@ -101,6 +101,9 @@ func (q *request) portableRow(row object) error {
 	row["phase"], row["run_version"], row["execution"] = phase, version, "portable_observation"
 	row["read_only"], row["worker_authorized"] = true, false
 	row["usage"], row["evidence"] = portableUsage(a), portableLinks(a)
+	if measure {
+		row["measurement"] = object{"scope": "pilot_revision", "revision": 1, "state_seconds": portableTimes(a), "delivery": deliveryWindow{}, "remaining_tokens": nil, "remaining_turns": nil, "remaining_cloud_usd_micros": nil}
+	}
 	return nil
 }
 
