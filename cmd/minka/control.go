@@ -34,7 +34,7 @@ minka codex approve|reject|request-changes [-feedback DIGEST] -worker PROFILE -t
 minka project -config FILE -workflow FILE
 minka plan -design FILE -policy FILE [-workspace ID -ticket FILE] [-out NEW_DIR]
 minka review -binding FILE -policy FILE -pr NUMBER -sha HEAD -base BASE -spec DIGEST [-public-read]
-minka ci -repo OWNER/REPO -run ID -sha COMMIT [-branch BRANCH] [-full | -protocol]
+minka ci -repo OWNER/REPO -run ID -sha COMMIT [-branch BRANCH] [-full | -protocol | -suite integration|browser|macos]
 minka poll -binding FILE -base SHA [-state DIR] [-public-read]
 minka refresh -binding FILE -id RUN [-state DIR] [-public-read]
 minka access-check [-origin HTTPS_ORIGIN] [-login-providers FILE] [-require-login github|google|microsoft]
