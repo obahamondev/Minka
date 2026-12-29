@@ -38,3 +38,15 @@ This supplements the existing 17 approved specifications and UI-01. Scope is a p
 
 ## Release acceptance and reporting
 R1–R4 and GitHub Actions in R5 are essential for the product objective; one real reviewed Vercel + Supabase catalog scenario is the requested end-to-end demonstration. Present an installation/operator runbook, live console and evidence links. Report exact commit, check suite/run, proof for each criterion, deployment target, outstanding permissions and limitations. Do not call the product production-ready until operational, security and recovery checks pass on the actual deployment boundary; distinguish the single validated deployment from generalized CD support, and distinguish all provider live validations from synthetic integration checks. The near-term target is 08:30 Lima on 29 December 2026; date is a prioritization goal, not justification for bypassing a gate.
+
+## Review evidence delta · 29 December 2026
+
+These checks clarify how to inspect the existing gates. [Current observations and trade-offs](../comparison.md) have separate live, verified, synthetic and pending scopes.
+
+| Gate | Pass condition for review | What remains outside that proof |
+| --- | --- | --- |
+| R1 | From one English starting point, trace the need, revision, manifest, decision digest, child SHA and two distinct job IDs in 90 seconds. The recorded candidate must pass three independent cases. Change one token in a local copy and observe rejection. | No original operator grant is recoverable from a public report. |
+| R2 | Open the recorded walk-through with networking disabled and no account. Present the separate synthetic console in English and Spanish. Check keyboard return, narrow screens, event catch-up and unknown billing labels. | A captured console is not evidence of a running agent. |
+| R3 | Exercise a scoped first ticket and a lost acknowledgement, revoke access and verify the stream and reads stop. | Hosted SSO and external write permissions require explicit operator connections. |
+| R4 | Verify stale claims, altered bytes, expired approvals, scoped replay and restart with focused negative tests. Reuse only validated, matching projections. Compare 20 samples per interval using the unchanged 1,000-ticket profile. | The [catalog extension](../catalog-renewal-review.md) is pending owner review. No acceptance window changes. |
+| R5 | Identify the independent build and QA evidence on their exact candidate and show the closed release gate. | Original deployment acceptance still requires its own reviewed target, migration and real smoke evidence. |

@@ -18,7 +18,7 @@ A local readiness probe needs an answer it can trust. In [PILOT-42](docs/pilot-e
 
 **Review candidate.** The service queues new work with execution disabled by default. [Login and tracker grants](docs/provider-setup.md), [strict Linux isolation](docs/specs/worker.md) and [catalog release](docs/catalog-execution.md) have independent gates. No production service is claimed.
 
-[Acceptance map](docs/acceptance.md) · [Scale measurements](docs/console-ui.md#performance-at-1000-tickets) · [Architecture](#architecture) · [Instalación, operación y recuperación](docs/operations.es.md) · [Project by Oscar Bahamonde](https://oscarbahamonde.com)
+[Acceptance map](docs/acceptance.md) · [Comparison with Symphony and Archon](docs/comparison.md) · [Scale measurements](docs/console-ui.md#performance-at-1000-tickets) · [Architecture](#architecture) · [Instalación, operación y recuperación](docs/operations.es.md) · [Project by Oscar Bahamonde](https://oscarbahamonde.com)
 
 ## Inspect a proposed design
 
