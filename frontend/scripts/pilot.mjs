@@ -87,7 +87,8 @@ const notices = licenses
 const style =
   fonts.join('') +
   'body{margin:0;background:#0a101b}#notices{color:#c5d2e6;background:#0a101b;font:12px/1.5 system-ui;padding:12px 4%}#notices pre{white-space:pre-wrap;overflow-wrap:anywhere}#notices summary{cursor:pointer}' +
-  css[0]
+  css[0] +
+  (await readFile('pilot/fallback.css', 'utf8'))
 assert.doesNotMatch(script, /<\/script/i)
 assert.doesNotMatch(style, /<\/style/i)
 const hash = (data) => "'sha256-" + sha(data, 'base64') + "'"

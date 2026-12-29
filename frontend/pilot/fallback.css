@@ -1,0 +1,54 @@
+/* Vue's scoped attributes are only present when JavaScript is enabled. */
+[data-offline-fallback] {
+  color-scheme: dark;
+  background: #0a101b;
+  color: #f1f6ff;
+  font:
+    15px/1.6 'Manrope Variable',
+    system-ui,
+    sans-serif;
+  padding: clamp(18px, 5vw, 48px);
+  overflow-wrap: anywhere;
+}
+[data-offline-fallback] .pj-nojs {
+  max-width: 790px;
+  margin: 0 auto;
+}
+[data-offline-fallback] .pj-kicker,
+[data-offline-fallback] code {
+  font:
+    500 13px/1.6 'JetBrains Mono Variable',
+    monospace;
+  color: #65ebbc;
+}
+[data-offline-fallback] h1 {
+  font-size: clamp(26px, 4vw, 42px);
+  letter-spacing: -0.03em;
+  line-height: 1.17;
+  margin: 14px 0;
+}
+[data-offline-fallback] h2 {
+  border-top: 1px solid #3c526a;
+  padding-top: 18px;
+  margin: 24px 0 10px;
+  font-size: 20px;
+}
+[data-offline-fallback] p {
+  color: #c6d2e4;
+  margin: 8px 0 13px;
+}
+[data-offline-fallback] ol {
+  padding-left: 22px;
+}
+[data-offline-fallback] li + li {
+  margin-top: 8px;
+}
+[data-offline-fallback] code {
+  border: 1px solid #3c526a;
+  border-radius: 10px;
+  padding: 10px 14px;
+  display: block;
+  background: #111b2b;
+  white-space: normal;
+  word-break: break-all;
+}

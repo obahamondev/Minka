@@ -919,16 +919,3 @@
   color: var(--pj-muted);
   font: 500 13px/1.7 var(--pj-mono);
 }
-.pj .pj-nojs {
-  padding: 32px 0;
-}
-.pj .pj-nojs h2 {
-  margin-top: 26px;
-}
-.pj .pj-nojs code {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.pj .pj-nojs li + li {
-  margin-top: 8px;
-}

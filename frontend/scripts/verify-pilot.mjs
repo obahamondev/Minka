@@ -172,6 +172,16 @@ export async function checkPilot(browser, bin, root, out) {
       await fallback.goto(url)
       const summary = fallback.locator('[data-offline-fallback]')
       await expect(summary).toBeVisible()
+      await expect(summary).toHaveCSS('color', 'rgb(241, 246, 255)')
+      await expect(summary).toHaveCSS('background-color', 'rgb(10, 16, 27)')
+      await expect(summary.locator('code').first()).toHaveCSS('color', 'rgb(101, 235, 188)')
+      const size = await summary.boundingBox()
+      assert.ok(size && size.width <= 390)
+      for (const hash of await summary.locator('code').all()) {
+        const box = await hash.boundingBox()
+        assert.ok(box && box.x >= 0 && box.x + box.width <= 390)
+        if ((await hash.textContent()).startsWith('sha256:')) assert.ok(box.height > 53)
+      }
       for (const expected of [
         h.Manifest,
         h.SHA,
@@ -226,6 +236,7 @@ export async function checkPilot(browser, bin, root, out) {
       'exact offline test source',
       'receipt intervals',
       'inert fallback with JavaScript disabled',
+      'readable fallback colors and mobile digest wrapping',
     ],
     screenshots: images,
     provider_calls: 0,
