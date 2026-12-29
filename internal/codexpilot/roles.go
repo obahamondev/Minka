@@ -44,7 +44,7 @@ func policy(item domain.Item, b domain.Budget, cfg Config) (engine.AgentPolicy, 
 	if e != nil {
 		return engine.AgentPolicy{}, e
 	}
-	spec, e := engine.NewRole("Design a small Go HTTP service for this ticket. Read only. Do not invoke tools or change files. Explain the outcome, non-goals, alternatives, security and rollback. Use one implementation task with ID implement, no dependencies, Files [\"main.go\"] and all three criterion IDs. Require routes() http.Handler and a loopback-only server at 127.0.0.1:8080. No database, deployment or third-party modules. Keep these exact policy fields: "+string(fixed), phase.Design{})
+	spec, e := engine.NewRole("Design a small Go HTTP service for this ticket. Read only. Do not invoke tools or change files. Explain the outcome, non-goals, alternatives, security and rollback. Use one implementation task with ID implement, no dependencies, Files [\"main.go\"] and all three criterion IDs. Require routes() http.Handler and a loopback-only server at 127.0.0.1:8080. No database, deployment or third-party modules. "+phase.DesignInstruction+"For this stateless service a single Go API node with technology go and all three criteria is sufficient. Keep these exact policy fields: "+string(fixed), phase.Design{})
 	if e != nil {
 		return engine.AgentPolicy{}, e
 	}

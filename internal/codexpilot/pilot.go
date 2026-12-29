@@ -123,8 +123,14 @@ func (p *Pilot) Decide(ctx context.Context, d store.Decision) error {
 	if e = p.refresh(ctx, r); e != nil {
 		return e
 	}
-	if _, e = p.control.Read(ctx, r); e != nil {
+	in, e := p.control.Read(ctx, r)
+	if e != nil {
 		return e
+	}
+	if d.Allow {
+		if e = p.policy.CheckSpec(r, in["spec"], false); e != nil {
+			return e
+		}
 	}
 	if e = p.cfg.Authority.Confirm(ctx, d, p.profile); e != nil {
 		return e

@@ -16,6 +16,7 @@ import (
 
 	"github.com/obahamondev/Minka/internal/agent"
 	"github.com/obahamondev/Minka/internal/artifacts"
+	"github.com/obahamondev/Minka/internal/design"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/engine"
 	"github.com/obahamondev/Minka/internal/phase"
@@ -181,6 +182,13 @@ func setup(t *testing.T) (*protocolFixture, *domain.Item) {
 	f := &protocolFixture{p: p, design: phase.Design{
 		Project: item.Project, Revision: item.Revision, Base: engine.Base, Requirement: item.Body, Outcome: "Signal readiness", Risk: "low", Rollout: "Run checks", Rollback: "Discard binary", Runtime: "go", Artifact: "binary", Build: "go-binary", Target: "local", Staging: "local", Data: "none", Security: "Loopback", Availability: "Local", Decision: "Decision from approved spec", Migration: "none",
 		Alternatives: []string{"proxy"}, NonGoals: []string{"Remote delivery"}, Interfaces: []string{"routes() http.Handler"}, Criteria: criteria(checks), Tasks: []phase.Task{{ID: "implement", Files: []string{"main.go"}, Needs: []string{}, Criteria: []string{"AC-01", "AC-02", "AC-03"}}}, Budget: w.Defaults.Budget, CostMicros: &zero}}
+	ids := []string{"AC-01", "AC-02", "AC-03"}
+	f.design.Review =
+		design.Model{
+			Schema: design.Schema, Stateless: true, Stores: []design.Store{}, Questions: []design.Question{},
+			Architecture: design.Graph{Nodes: []design.Node{{ID: "readiness", Kind: "api", Tech: "go", Label: "Readiness", Purpose: "Return the local readiness result", Boundary: "Loopback", Status: "planned", Requirements: ids, Sources: []string{"requirement"}}}, Edges: []design.Edge{}},
+			Overview:     design.Overview{Summary: "A probe can check the local process.", Actors: []string{"Probe"}, Journeys: []design.Journey{{ID: "check", Actor: "Probe", Capability: "Check readiness", Input: "HTTP request", Output: "HTTP response", Requirements: ids, Nodes: []string{"readiness"}}}},
+		}
 	p.control.Worker = f
 	return f, &item
 }

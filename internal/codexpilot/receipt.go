@@ -136,7 +136,8 @@ func inspect(ctx context.Context, db store.Sessions, r *store.Run, req Request, 
 	}
 	plan, e := d.Compile(roles.Project)
 	expected := artifacts.Bundle{}
-	if e != nil || plan.Write(expected) != nil {
+	_, renderErr := plan.WriteReview(expected, roles.ReviewScope(ticket))
+	if e != nil || renderErr != nil {
 		return bad("design")
 	}
 	for name, raw := range expected {

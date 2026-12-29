@@ -62,7 +62,8 @@ func TestReceiptBoundary(t *testing.T) {
 	put("intake", "work-item.json", item)
 	put("triage", "triage.json", triage(*item, r.Records["intake"].Output))
 	plan, e := f.design.Compile(roles.Project)
-	if e != nil || plan.Write(in["spec"]) != nil {
+	_, renderErr := plan.WriteReview(in["spec"], roles.ReviewScope(*item))
+	if e != nil || renderErr != nil {
 		t.Fatal("design", e)
 	}
 	put("implement", "implementation.json", engine.Fact{Summary: "private detail", Evidence: []string{"main.go"}})
