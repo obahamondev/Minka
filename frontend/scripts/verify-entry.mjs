@@ -45,7 +45,7 @@ export async function checkEntry(page, origin, out, checks) {
     'The failed capabilities read exposes no form. Keyboard retry restores the private sign-in screen.',
   )
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('button', { name: 'Switch to Spanish' }).press('Enter')
+  await page.getByRole('button', { name: 'ES · Switch to Spanish', exact: true }).press('Enter')
   await page.getByRole('button', { name: 'Cambiar tema' }).press('Enter')
   await expect(page.locator('html')).toHaveAttribute('lang', 'es')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
@@ -54,7 +54,7 @@ export async function checkEntry(page, origin, out, checks) {
   await capture('entry-mobile-es')
   await auditPage(page, 'entry-mobile-es')
   await page.setViewportSize({ width: 1440, height: 950 })
-  await page.getByRole('button', { name: 'Cambiar a inglés' }).press('Space')
+  await page.getByRole('button', { name: 'EN · Cambiar a inglés', exact: true }).press('Space')
   await page.getByRole('button', { name: 'Change theme' }).press('Space')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')

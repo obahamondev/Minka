@@ -21,6 +21,7 @@ const groups = computed(() =>
   props.stages.map((stage, i) => ({
     stage,
     i,
+    number: String(i + 1).padStart(2, '0'),
     label: props.labels[i] || stage,
     node: point(i, props.stages.length),
     d: path(i, props.stages.length),
@@ -63,10 +64,17 @@ function caption(label: string) {
   const letters = Array.from(label)
   for (let i = 0; i < letters.length; i++) {
     const c = letters[i]!
-    units += /[^\u0000-\u024f]|[MW@]/u.test(c) ? 1.55 : 1
+    units += c.codePointAt(0)! > 0x024f || /[MW@]/.test(c) ? 1.55 : 1
     if (units > 26) return letters.slice(0, i).join('') + '…'
   }
   return label
+}
+function code(row?: TicketRow) {
+  return row ? row.ticket.slice(0, 12) + ' · r' + row.revision : tr('No tickets', 'Sin tickets')
+}
+function cardLabel(stage: string, row?: TicketRow) {
+  const task = row ? tr('Open ticket ', 'Abrir ticket ') : tr('Filter stage ', 'Filtrar etapa ')
+  return task + code(row) + ' ' + caption(row?.title || stage)
 }
 const zoom = ref(1),
   cx = ref(width / 2),
@@ -230,7 +238,7 @@ onBeforeUnmount(() => {
           v-for="g in groups"
           :key="'point' + g.stage"
           role="button"
-          :aria-label="`${g.label} · ${g.tickets.length} tickets`"
+          :aria-label="`${g.number} · ${g.label} · ${g.tickets.length} ${g.tickets.length === 1 ? 'ticket' : 'tickets'}`"
           :aria-pressed="g.stage === selected"
           :class="['orbit-stop', `phase-${g.i}`, { lit: current?.stage === g.stage }]"
           :transform="`translate(${g.node.x} ${g.node.y})`"
@@ -245,7 +253,7 @@ onBeforeUnmount(() => {
           <title>{{ g.label }} · {{ g.tickets.length }}</title>
           <circle r="23" class="orbit-ring" />
           <circle r="16" class="orbit-core" />
-          <text dominant-baseline="central" text-anchor="middle">{{ String(g.i + 1).padStart(2, '0') }}</text>
+          <text dominant-baseline="central" text-anchor="middle">{{ g.number }}</text>
         </g>
         <g v-if="current" :class="`phase-${current.i}`">
           <g
@@ -254,7 +262,10 @@ onBeforeUnmount(() => {
             class="orbit-card"
             role="button"
             tabindex="0"
-            :aria-label="entry.row ? tr('Open ticket ', 'Abrir ticket ') + entry.row.title : current.label"
+            :aria-label="cardLabel(current.label, entry.row)"
+            :aria-description="
+              entry.row && caption(entry.row.title) !== entry.row.title ? entry.row.title : undefined
+            "
             :transform="`translate(${entry.x} ${entry.y}) scale(${1 / zoom})`"
             @click="openNode(entry.row)"
             @keydown.enter.prevent="openNode(entry.row)"
@@ -264,11 +275,7 @@ onBeforeUnmount(() => {
             <rect x="-146" y="0" width="292" height="60" rx="14" />
             <circle r="5" cx="-126" cy="19" />
             <text x="-113" y="23" class="orbit-code">
-              {{
-                entry.row
-                  ? entry.row.ticket.slice(0, 12) + ' · r' + entry.row.revision
-                  : tr('No tickets', 'Sin tickets')
-              }}
+              {{ code(entry.row) + ' ' }}
             </text>
             <text x="-129" y="46" class="orbit-label">{{ caption(entry.row?.title || current.label) }}</text>
             <text x="130" y="23" text-anchor="end" class="orbit-code" aria-hidden="true">↗</text>

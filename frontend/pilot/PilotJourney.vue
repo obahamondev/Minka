@@ -240,7 +240,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
           <span class="pj-locked"><LockKeyhole :size="13" />{{ tr('Read only', 'Solo lectura') }}</span>
           <button
             type="button"
-            :aria-label="tr('Switch to Spanish', 'Cambiar a inglés')"
+            :aria-label="tr('ES · Switch to Spanish', 'EN · Cambiar a inglés')"
             data-pilot-language
             @click="lang = lang === 'en' ? 'es' : 'en'"
           >
@@ -286,7 +286,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
           )
         }}
       </p>
-      <div class="pj-metrics" :aria-label="tr('Measurements', 'Mediciones')">
+      <div class="pj-metrics" role="group" :aria-label="tr('Measurements', 'Mediciones')">
         <div v-for="[label, value, hint] in stats" :key="label">
           <span>{{ label }}</span
           ><strong>{{ value }}</strong
@@ -584,7 +584,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
               </p>
               <div class="pj-code">
                 <span><Braces :size="15" />pilots/PILOT-42/main.go</span>
-                <pre tabindex="0" aria-label="main.go"><code>{{candidate}}</code></pre>
+                <pre tabindex="0" role="region" aria-label="main.go"><code>{{candidate}}</code></pre>
               </div>
             </template>
             <template v-else-if="active === 4">
@@ -626,7 +626,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
                 </summary>
                 <div class="pj-code">
                   <span><Braces :size="15" />pilots/PILOT-42/main_test.go</span>
-                  <pre tabindex="0" aria-label="main_test.go"><code>{{checks}}</code></pre>
+                  <pre tabindex="0" role="region" aria-label="main_test.go"><code>{{checks}}</code></pre>
                 </div>
               </details>
               <div class="pj-row">

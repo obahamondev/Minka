@@ -300,6 +300,7 @@ const pendingCount = computed(
     (inbox.value?.pending || 0) +
     (canAdmin.value ? policyData.value?.reviews.filter((r) => r.status === 'pending').length || 0 : 0),
 )
+const badgeCount = computed(() => (pendingCount.value > 99 ? '99+' : String(pendingCount.value)))
 const clearError = () => {
   error.value = ''
   notice.value = ''
@@ -1263,7 +1264,7 @@ onBeforeUnmount(() => {
         <div class="session-tools">
           <Button
             size="sm"
-            :aria-label="tr('Switch to Spanish', 'Cambiar a inglés')"
+            :aria-label="tr('ES · Switch to Spanish', 'EN · Cambiar a inglés')"
             @click="lang = lang === 'en' ? 'es' : 'en'"
             >{{ lang === 'en' ? 'ES' : 'EN' }}</Button
           >
@@ -1367,13 +1368,13 @@ onBeforeUnmount(() => {
             :key="n.id"
             :class="{ active: active === n.id }"
             :title="n.label"
-            :aria-label="n.id === 'approvals' && pendingCount ? n.label + ' · ' + pendingCount : n.label"
+            :aria-label="n.id === 'approvals' && pendingCount ? n.label + ' · ' + badgeCount : n.label"
             :aria-current="active === n.id ? 'page' : undefined"
             @click="go(n.id)"
           >
             <component :is="n.icon" :size="18" /><span>{{ n.label }}</span
             ><span v-if="n.id === 'approvals' && pendingCount" class="nav-count" aria-hidden="true">{{
-              pendingCount > 99 ? '99+' : pendingCount
+              ' ' + badgeCount
             }}</span>
           </button>
         </nav>

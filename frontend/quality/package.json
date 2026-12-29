@@ -6,7 +6,7 @@
     "node": ">=22.17"
   },
   "scripts": {
-    "lint": "oxlint --deny-warnings ../app ../pilot ../nuxt.config.ts ../scripts"
+    "lint": "cd .. && oxlint --deny-warnings app pilot nuxt.config.ts scripts"
   },
   "devDependencies": {
     "axe-core": "4.14.1",

@@ -406,7 +406,14 @@ try {
   await page.getByRole('button', { name: 'Close inspector' }).click()
   await expect(page.getByRole('heading', { name: 'From intent to evidence' })).toBeVisible()
   await expect(page.locator('.orbit-stop')).toHaveCount(7)
-  await expect(page.locator('.orbit-card')).toHaveAccessibleName('Open ticket Verify health endpoint')
+  await expect(page.locator('.orbit-stop').first()).toHaveAccessibleName('01 · Intake · 1 ticket')
+  await expect(page.getByRole('button', { name: 'Approvals · 1', exact: true })).toBeVisible()
+  const markerName = async (marker, title) => {
+    const code = (await marker.locator('.orbit-code').first().textContent()).trim()
+    expect(code).toMatch(/^.{12} · r[1-9][0-9]*$/u)
+    await expect(marker).toHaveAccessibleName('Open ticket ' + code + ' ' + title)
+  }
+  await markerName(page.locator('.orbit-card'), 'Verify health endpoint')
   await page.locator('.orbit-card').press('Enter')
   await expect(page.locator('.inspector h2')).toHaveText('Verify health endpoint')
   await page.getByRole('button', { name: 'Close inspector' }).click()
@@ -1086,9 +1093,7 @@ try {
   await expect(groupMap.locator('.lead')).toHaveCount(3)
   await expect(pager).toContainText('1–3 of 4')
   const labels = async () =>
-    markers.evaluateAll((nodes) =>
-      nodes.map((n) => n.getAttribute('aria-label')?.slice('Open ticket '.length)),
-    )
+    markers.evaluateAll((nodes) => nodes.map((n) => n.querySelector('.orbit-label').textContent.trim()))
   const visibleNames = await labels()
   await page.screenshot({ path: join(out, 'minka-grouped.png'), animations: 'disabled' })
   await pager.getByRole('button', { name: 'Next tickets in stage' }).press('Enter')
@@ -1102,7 +1107,7 @@ try {
   await page.getByRole('button', { name: 'Close inspector' }).click()
   await page.getByLabel('Search tickets', { exact: true }).fill(extraTitles[0])
   await expect(pager).toHaveCount(0)
-  await expect(markers).toHaveAccessibleName('Open ticket ' + extraTitles[0])
+  await markerName(markers, extraTitles[0])
   result.checks.push(
     'Three stage nodes page across four real local tickets, open by keyboard and follow the search filter',
   )
@@ -1111,7 +1116,7 @@ try {
   if (messages.length)
     throw Error(
       'Browser errors: ' +
-        messages.map((m) => m.replace(/data:[^'\"]+/g, '[inline resource]').slice(0, 300)).join('; '),
+        messages.map((m) => m.replace(/data:[^'"]+/g, '[inline resource]').slice(0, 300)).join('; '),
     )
   result.checks.push('No CSP or uncaught runtime errors')
   result.actual = observed
