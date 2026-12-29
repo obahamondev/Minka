@@ -13,6 +13,7 @@ const props = defineProps<{
   actor: string
   fresh: boolean
   writable: boolean
+  draft?: Obj
   target?: string
   stages?: string[]
   labels?: string[]
@@ -68,6 +69,23 @@ const pending = ref(false),
 const creator = computed(() => props.detail.ticket.creator === props.actor)
 const ticket = computed(() => props.detail.ticket)
 const transition = computed(() => props.target !== undefined)
+// Never restore a preview, signature, acceptance or candidate. Even a
+// server-projected draft must be reviewed under the current ticket scope.
+const initial = props.draft
+if (
+  initial &&
+  !transition.value &&
+  creator.value &&
+  initial.revision === ticket.value.scope.revision &&
+  initial.revision_digest === ticket.value.revision_digest
+) {
+  message.value = initial.message || ''
+  reason.value = initial.justification || ''
+  if (!tracked.value) {
+    node.value = initial.restart_node || ''
+    criteria.value = initial.after?.join('\n') || ''
+  }
+}
 const endpoint = computed(
   () =>
     `${props.base}/tickets/${enc(ticket.value.scope.ticket)}/${transition.value ? 'transitions' : 'guidance'}`,

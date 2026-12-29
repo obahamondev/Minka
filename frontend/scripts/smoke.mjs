@@ -248,6 +248,21 @@ try {
   await page.getByRole('button', { name: 'Open attempt history' }).click()
   await expect(page.getByText('No recorded agent attempts for this revision.')).toBeVisible()
   result.checks.push('Scoped timeline export, cited status and empty run history without invented usage')
+  const conversation = page.locator('.conversation')
+  await expect(conversation.getByText('Clarify the intake evidence', { exact: true })).toBeVisible()
+  await expect(conversation.getByRole('link', { name: 'Thread link · r1' })).toHaveAttribute(
+    'href',
+    pin.replace('/board', '/threads'),
+  )
+  await conversation.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await page.screenshot({ path: join(out, 'minka-threads.png'), animations: 'disabled' })
+  await conversation.getByRole('button', { name: 'Ask or propose a change' }).click()
+  await conversation.getByLabel('Question or instruction').fill('What should I check?')
+  await conversation.getByRole('button', { name: 'Preview impact' }).click()
+  await expect(conversation.getByText(/These are the current criteria/)).toBeVisible()
+  await expect(conversation.getByRole('button', { name: 'Send to inbox' })).toHaveCount(0)
+  await conversation.getByRole('button', { name: 'Discard draft' }).click()
+  result.checks.push('Revision-pinned public messages and inline clarification without a new request or turn')
   await page.getByRole('button', { name: 'Overview', exact: true }).click()
   await page.getByRole('button', { name: 'Close inspector' }).click()
   await expect(page.getByRole('heading', { name: 'From intent to evidence' })).toBeVisible()

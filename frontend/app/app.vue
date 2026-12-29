@@ -31,6 +31,7 @@ import {
 import { linkInProject, matchesRevision, readRevision, revisionHref, type RevisionPin } from './revision'
 import DesignSubmission from './components/DesignSubmission.vue'
 import ExecutionEvidence from './components/ExecutionEvidence.vue'
+import TicketThread from './components/TicketThread.vue'
 import ProjectMetrics from './components/ProjectMetrics.vue'
 import ProjectTimeline from './components/ProjectTimeline.vue'
 import BindingSelect from './components/BindingSelect.vue'
@@ -1677,13 +1678,25 @@ onBeforeUnmount(() => {
             ></template>
           </template>
           <template v-if="detail && ['threads', 'monitoring', 'knowledge'].includes(active)">
-            <Card v-if="active === 'threads'"
-              ><div class="section-title">
-                <h2>{{ tr('Authorized attempt evidence', 'Evidencia autorizada de intentos') }}</h2>
-                <Badge>{{ wording(activity?.source) }}</Badge>
-              </div>
-              <ExecutionEvidence :detail="detail" :activity="activity" :lang="lang" thread-view />
-            </Card>
+            <TicketThread
+              v-if="active === 'threads' && snapshot && currentTicket"
+              :key="base + currentTicket.revision_digest"
+              :snapshot="snapshot"
+              :base="base"
+              :client="client"
+              :lang="lang"
+              :detail="detail"
+              :revisions="revisions"
+              :activity="activity"
+              :actor="session.user.id"
+              :inbox="inbox"
+              :fresh="snapshotFresh"
+              :writable="canEdit && detail.plan.digest === onboarding.plan?.digest"
+              @revision="loadDetail"
+              @recorded="recordReview"
+              @review="chooseReview"
+              @fail="fail"
+            />
             <Card v-if="active === 'monitoring'"
               ><div class="section-title">
                 <h2>{{ tr('Ticket-wide measured usage', 'Consumo medido del ticket') }}</h2>

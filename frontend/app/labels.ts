@@ -2,6 +2,29 @@
 // Only known, controlled enums are translated. Never translate issue text.
 type Locale = 'en' | 'es'
 const labels: Record<string, [string, string]> = {
+  creator: ['Creator', 'Creador'],
+  reviewer: ['Reviewer', 'Revisor'],
+  control_event: ['Control plane', 'Plano de control'],
+  operator_observation: ['Operator observation', 'Observación del operador'],
+  revision_recorded: ['Revision recorded', 'Revisión registrada'],
+  review_decided: ['Decision recorded', 'Decisión registrada'],
+  review_superseded: ['Superseded review', 'Revisión sustituida'],
+  portable_spec_observed: ['SPEC turn observed', 'Turno de SPEC observado'],
+  portable_spec_approved: ['Manifest approved', 'Manifiesto aprobado'],
+  portable_candidate_observed: ['Candidate recorded', 'Candidato registrado'],
+  portable_build_verified: ['Build verified', 'Compilación verificada'],
+  portable_qa_verified: ['QA verified', 'QA verificada'],
+  'Which part of the current revision should we clarify or change?': [
+    'Which part of the current revision should we clarify or change?',
+    '¿Qué parte de la revisión vigente debemos aclarar o cambiar?',
+  ],
+  'What outcome requires a new revision?': [
+    'What outcome requires a new revision?',
+    '¿Qué resultado requiere una nueva revisión?',
+  ],
+  clarify: ['Clarify', 'Aclarar'],
+  change_criteria: ['Change criteria', 'Cambiar criterios'],
+  change_implementation: ['Change implementation', 'Cambiar implementación'],
   owner: ['Owner', 'Propietario'],
   admin: ['Administrator', 'Administrador'],
   editor: ['Editor', 'Editor'],

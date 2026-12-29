@@ -146,6 +146,7 @@ test('A link pins workspace, project, ticket, revision, and digest without switc
   ])
     assert.equal(readRevision(bad), null)
   assert.equal(readRevision(revisionHref(data, 'knowledge')).view, 'knowledge')
+  assert.equal(readRevision(revisionHref(data, 'threads')).view, 'threads')
 })
 
 test('Meters cover one authorized snapshot and refuse torn, partial and duplicate pages', () => {

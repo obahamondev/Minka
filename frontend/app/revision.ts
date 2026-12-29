@@ -1,6 +1,6 @@
 // Fragments contain only a public routing tuple and the immutable revision pin.
 // A link never selects a tenant on the server, carries a session or authorizes a write.
-export type RevisionView = 'board' | 'knowledge'
+export type RevisionView = 'board' | 'knowledge' | 'threads'
 export type RevisionPin = {
   workspace: string
   project: string
@@ -10,7 +10,7 @@ export type RevisionPin = {
   view: RevisionView
 }
 const route =
-  /^#\/workspaces\/([A-Za-z0-9][\w-]{0,199})\/projects\/([A-Za-z0-9][\w-]{0,199})\/tickets\/([A-Za-z0-9][\w-]{0,199})\/revisions\/([1-9]\d{0,15})\/(sha256:[a-f0-9]{64})\/(board|knowledge)$/
+  /^#\/workspaces\/([A-Za-z0-9][\w-]{0,199})\/projects\/([A-Za-z0-9][\w-]{0,199})\/tickets\/([A-Za-z0-9][\w-]{0,199})\/revisions\/([1-9]\d{0,15})\/(sha256:[a-f0-9]{64})\/(board|knowledge|threads)$/
 export function readRevision(fragment: string): RevisionPin | null {
   const m = fragment.match(route)
   if (!m || m[0] !== fragment || !Number.isSafeInteger(Number(m[4]))) return null
