@@ -8,5 +8,5 @@ export default defineNuxtConfig({
   spaLoadingTemplate: false,
   experimental: { payloadExtraction: false },
   nitro: { prerender: { routes: ['/'], crawlLinks: false } },
-  vite: { build: { sourcemap: false } }
+  vite: { build: { sourcemap: false, assetsInlineLimit: 0 } }
 })

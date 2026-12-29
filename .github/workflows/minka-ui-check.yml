@@ -27,8 +27,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund && npm run typecheck && npm run build
       - name: Verify reviewed bundled Go control plane
         run: |
-          git clean -fdX frontend/bundle
-          git restore --worktree frontend/bundle
+          test -s frontend/bundle/index.html
+          test -s frontend/bundle/csp.json
           go mod download
           go mod verify
           go test ./internal/console
