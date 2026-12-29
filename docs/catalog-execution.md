@@ -42,9 +42,12 @@ catalog_ticket() {
   shift
   "$C" "$operation" -pilot-state "$PILOT_STATE" -state "$STATE" -request "$REQUEST" "$@"
 }
+catalog_ticket status -summary es
 catalog_ticket spec -codex-sha256 "$CLI_PIN"
 catalog_ticket inspect
 ```
+
+After an interruption use `catalog_ticket status -summary en` or `-summary es` on the same pinned checkout. It reads both private journals, checks the parent binding and reports recorded tokens, an applicable UTC deadline and the next safe step. It does not contact providers or send a turn. `reconcile` means a claim has no confirmed result. Stop and reconcile the original attempt. `window_expired` and `budget_exhausted` also stop execution. Missing claim markers with surviving outputs block the read. Never remove files or create a replacement journal to get past these states. CI and deployment stay unverified in this local summary.
 
 Review the 11 files in `$STATE/review`, including all four planned views, the 18 criteria, manual migrations and exact technical scope. Match the manifest SHA-256 and the subject before requesting a human decision. A rejected, changed or expired proposal stops the run. Only after the user explicitly approves that exact review may the operator run these commands with the recorded decision alias.
 

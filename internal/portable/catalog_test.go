@@ -34,6 +34,12 @@ func TestCatalogCannotStartFromMissingOrUnapprovedPilot(t *testing.T) {
 	if _, _, e := x.Prepare(t.Context(), p.req.Base, g); !errors.Is(e, domain.ErrInvalid) {
 		t.Fatal(e)
 	}
+	if _, e := x.Status(domain.Key("request"), "es"); e == nil {
+		t.Fatal("unbound catalog")
+	}
+	if _, e := x.Status(domain.Key("request"), "fr"); !errors.Is(e, domain.ErrInvalid) {
+		t.Fatal("bad locale")
+	}
 	if _, e := os.Stat(x.State); !errors.Is(e, os.ErrNotExist) {
 		t.Fatal("created catalog before admission")
 	}
@@ -78,6 +84,12 @@ func TestCatalogReviewProjectionAndBinding(t *testing.T) {
 	got, m, e := s.reviewCatalog()
 	if e != nil || m != manifest(b) || got.Proof != rec.Proof || !domain.Digest(m) {
 		t.Fatal(m, e)
+	}
+	view, e := s.catalogView().read("es")
+	if e != nil || view.Ticket != "CAT-18" || view.Manifest != m || view.Status != "waiting_for_review" ||
+		view.Tokens == nil || *view.Tokens != rec.Proof.Tokens || view.Deadline == nil || !view.Deadline.Equal(rec.Proof.Started.Add(30*time.Minute)) ||
+		view.Proof != "" || view.SettledUSD != nil || stateOf(t, view, "build") != "not_checked" || stateOf(t, view, "deploy") != "not_checked" {
+		t.Fatal("invalid catalog observation", e)
 	}
 	if _, e = s.approved(got, m); e == nil {
 		t.Fatal("unrecorded decision")

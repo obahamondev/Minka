@@ -111,3 +111,25 @@ func TestStatusReadOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestExpiredReviewIsNeverActionable(t *testing.T) {
+	x, s := syntheticState(t)
+	pin := s.req.Digest()
+	old := time.Now().UTC().Add(-time.Hour)
+	rec := savedAnswer(t, s, "spec", pin, narrative, old)
+	cp, _, err := x.Step(t.Context(), pin, "spec")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := x.Status(pin, "es")
+	if err != nil || v.Status != "window_expired" || v.Deadline == nil || !v.Deadline.Equal(old.Add(30*time.Minute)) ||
+		v.Tokens == nil || *v.Tokens != rec.Proof.Tokens || stateOf(t, v, "review") != "expired" || stateOf(t, v, "implement") != "not_observed" {
+		t.Fatal("expired review still actionable", err)
+	}
+	if _, err = x.Approve(pin, cp.Subject, cp.Manifest, "late-review"); !errors.Is(err, domain.ErrStale) {
+		t.Fatal("accepted after expiry", err)
+	}
+	if _, err = s.Lstat("approval.json"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("unexpected decision")
+	}
+}

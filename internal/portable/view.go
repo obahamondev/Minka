@@ -136,16 +136,48 @@ func (x Run) Status(pin, locale string) (Observation, error) {
 		return Observation{}, err
 	}
 	defer s.Close()
-	cp := Checkpoint{Ticket: s.item.External, Revision: s.item.Revision, Status: "prepared"}
-	if _, err = s.Lstat("spec.started"); errors.Is(err, os.ErrNotExist) {
-		for _, name := range []string{"spec.json", "review", "approval.json", "implement.started", "implement.json", "main.go"} {
-			if _, e := s.Lstat(name); !errors.Is(e, os.ErrNotExist) {
-				return Observation{}, domain.ErrCorrupt
-			}
+	return journalView{state: s, ticket: s.item.External, revision: s.item.Revision,
+		inspect: s.inspect, review: s.review, approval: s.approval}.read(locale)
+}
+
+// Status verifies both local bindings before reading a catalog ticket. The
+// earlier pilot receipt cannot mark a catalog build or deployment successful.
+func (x CatalogRun) Status(pin, locale string) (Observation, error) {
+	if locale != "en" && locale != "es" {
+		return Observation{}, domain.ErrInvalid
+	}
+	s, err := x.open(pin)
+	if err != nil {
+		return Observation{}, err
+	}
+	defer s.Close()
+	return s.catalogView().read(locale)
+}
+
+type journalView struct {
+	state
+	ticket, revision string
+	inspect          func() (Checkpoint, error)
+	review           func() (record, string, error)
+	approval         func(record, string) (decision, error)
+}
+
+func (s catalogState) catalogView() journalView {
+	return journalView{state: s.state, ticket: "CAT-18", revision: "v1",
+		inspect: func() (Checkpoint, error) {
+			cp, e := s.inspectCatalog()
+			return cp.Checkpoint, e
+		}, review: s.reviewCatalog, approval: s.approved}
+}
+
+func (s journalView) read(locale string) (Observation, error) {
+	cp := Checkpoint{Ticket: s.ticket, Revision: s.revision, Status: "prepared"}
+	if _, err := s.Lstat("spec.started"); errors.Is(err, os.ErrNotExist) {
+		if err = s.journalOrder(); err != nil {
+			return Observation{}, err
 		}
 		return ticketView(cp, locale), nil
-	}
-	if err != nil {
+	} else if err != nil {
 		return Observation{}, domain.ErrCorrupt
 	}
 	snapshot, err := s.inspect()
@@ -164,25 +196,25 @@ func (x Run) Status(pin, locale string) (Observation, error) {
 	if err != nil {
 		return Observation{}, err
 	}
-	v := ticketView(snapshot, locale)
+	var deadline *time.Time
 	if snapshot.Development == nil {
-		deadline := snapshot.Spec.Started.Add(30 * time.Minute)
+		end := snapshot.Spec.Started.Add(30 * time.Minute)
 		if snapshot.Decision != "" {
 			d, e := s.approval(record{Proof: snapshot.Spec}, snapshot.Manifest)
 			if e != nil || d.ID != snapshot.Decision || d.Subject != snapshot.Subject {
 				return Observation{}, domain.ErrStale
 			}
-			deadline = d.Expires
+			end = d.Expires
 		}
-		v.Deadline = &deadline
-		if !time.Now().Before(deadline) {
-			v.Status = "window_expired"
-			v.Next = v.text("Stop. The decision window has expired.", "Detente. Venció el plazo para la decisión.")
+		deadline = &end
+		if !time.Now().Before(end) {
+			snapshot.Status = "window_expired"
 		} else if snapshot.Tokens >= MaxTokens {
-			v.Status = "budget_exhausted"
-			v.Next = v.text("Stop. The ticket has reached its token limit.", "Detente. El ticket alcanzó el límite de tokens.")
+			snapshot.Status = "budget_exhausted"
 		}
 	}
+	v := ticketView(snapshot, locale)
+	v.Deadline = deadline
 	return v, nil
 }
 
@@ -214,6 +246,13 @@ func ticketView(cp Checkpoint, locale string) Observation {
 			devState = "unknown"
 		}
 		v.Next = v.text("Reconcile the outstanding claim and usage. Do not retry.", "Reconcilia el intento pendiente y su consumo. No lo repitas.")
+	case "window_expired":
+		if cp.Decision == "" {
+			reviewState = "expired"
+		}
+		v.Next = v.text("Stop. The decision window has expired.", "Detente. Venció el plazo para la decisión.")
+	case "budget_exhausted":
+		v.Next = v.text("Stop. The ticket has reached its token limit.", "Detente. El ticket alcanzó el límite de tokens.")
 	case "waiting_for_review":
 		reviewState = "waiting"
 		v.Next = v.text("Review all four views and the exact manifest.", "Revisa las cuatro vistas y el manifiesto exacto.")
@@ -233,7 +272,11 @@ func ticketView(cp Checkpoint, locale string) Observation {
 	v.check("implement", "Development turn", "Turno de desarrollo", devState, development)
 	v.check("build", "Independent build", "Compilación independiente", ci, nil)
 	v.check("qa_review", "Independent QA", "QA independiente", ci, nil)
-	v.check("deploy", "Deployment", "Despliegue", "out_of_scope", nil)
+	deployment := "out_of_scope"
+	if cp.Ticket == "CAT-18" {
+		deployment = "not_checked"
+	}
+	v.check("deploy", "Deployment", "Despliegue", deployment, nil)
 	return v
 }
 

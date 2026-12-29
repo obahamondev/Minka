@@ -21,12 +21,13 @@ import (
 	"github.com/obahamondev/Minka/internal/release"
 )
 
-const help = `minka-catalog contract | prepare | spec | inspect | approve | implement | receipt | verify-release | check-smoke
+const help = `minka-catalog contract | prepare | spec | inspect | status | approve | implement | receipt | verify-release | check-smoke
 Use contract for local policy inspection. Use verify-release -sha SHA -digest DIGEST
 with a reviewed inventory on stdin to recheck public Actions.
 Use check-smoke -sha SHA -inventory FILE -digest DIGEST -artifact DIGEST -run ID
 with the HTTP receipt on stdin for offline consistency only. The remaining commands
 require -pilot-state and -state. Use -h after a command for its exact flags.
+Use status -summary en|es to read the journal without calling GitHub or Codex.
 Build from a clean reviewed checkout with -buildvcs=true. This CLI cannot deploy.`
 
 func main() {
@@ -94,7 +95,7 @@ func run(ctx context.Context, args []string) error {
 	var x portable.CatalogRun
 	var n portable.Native
 	var g portable.PilotGate
-	var base, pin, subject, m, id, sha string
+	var base, pin, subject, m, id, sha, locale string
 	var runID int64
 	var attempt int
 	switch cmd {
@@ -103,6 +104,8 @@ func run(ctx context.Context, args []string) error {
 		f.StringVar(&n.Pin, "codex-sha256", "", "required digest of any non-default CLI")
 		f.StringVar(&n.Profile, "profile", "", "optional authorized Codex profile for the CLI only")
 		x.Worker = n
+	case "status":
+		f.StringVar(&locale, "summary", "en", "read-only journal summary (en or es)")
 	case "inspect", "approve", "receipt":
 	default:
 		return domain.ErrInvalid
@@ -173,6 +176,12 @@ func run(ctx context.Context, args []string) error {
 			return e
 		}
 		return emit(map[string]any{"approval": "recorded", "expires": exp.UTC().Format(time.RFC3339Nano), "deployment_authorized": false})
+	case "status":
+		v, e := x.Status(pin, locale)
+		if e != nil {
+			return e
+		}
+		return emit(v)
 	case "inspect":
 		cp, e := x.Inspect(pin)
 		if e != nil {
