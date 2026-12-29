@@ -73,7 +73,7 @@ func (r Report) DiagnosticView(locale string) Observation {
 	check("executable", "Signed OpenAI executable", "Ejecutable firmado de OpenAI", r.Signed, r.Stage == "official-cli" || r.Stage == "code-signature")
 	check("sandbox", "Sandbox canaries", "Pruebas de aislamiento", r.Canaries, r.Stage == "seatbelt-canaries")
 	check("protocol", "App Server connection", "Conexión a App Server", a.Initialized, r.Stage == "initialize" || r.Stage == "app-server")
-	changed := a.Blocked == "identity_changed" || a.Blocked == "account_changed" || a.Blocked == "usage_owner_mismatch" || a.Blocked == "unexpected_routing_update"
+	changed := a.Blocked == "identity_changed" || a.Blocked == "account_changed" || a.Blocked == "usage_owner_mismatch" || a.Blocked == "unexpected_routing_update" || a.Blocked == "missing_routing_owner"
 	current := a.ChatGPT && !changed && (!a.RoutingReady || a.RoutingRechecked)
 	check("identity", "ChatGPT account", "Cuenta de ChatGPT", current, changed || r.Stage == "account/read" || r.Stage == "configRequirements/read")
 	check("model", "Selected model and effort", "Modelo y esfuerzo seleccionados", a.ModelAndEffort, r.Stage == "model/list")
@@ -98,6 +98,10 @@ func (r Report) DiagnosticView(locale string) Observation {
 		v.Next = v.text("Use the approved Mac for this pilot.", "Usa el Mac autorizado para este piloto.")
 	case a.Blocked == "signed_out" || a.Blocked == "not_chatgpt":
 		v.Next = v.text("Check ChatGPT sign-in in the approved CLI profile.", "Comprueba el inicio de sesión de ChatGPT en el perfil autorizado de la CLI.")
+	case a.Blocked == "account_routing_error":
+		v.Next = v.text("Check workspace routing and service availability.", "Comprueba la ruta del espacio de trabajo y la disponibilidad del servicio.")
+	case a.Blocked == "account_request_rejected" || a.Blocked == "account_rpc_incompatible":
+		v.Next = v.text("Verify the selected account and App Server protocol.", "Verifica la cuenta seleccionada y el protocolo de App Server.")
 	case a.Blocked == "managed_policy":
 		v.Next = v.text("Ask the administrator to review the local policy.", "Solicita la revisión de la política local al administrador.")
 	case changed:

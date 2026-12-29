@@ -40,7 +40,11 @@ func TestPortableRoutingHandshake(t *testing.T) {
 		{"repeated", "unexpected_routing_update", []string{ready, account, ready}},
 		{"external", "account_changed", []string{strings.Replace(ready, "chatgpt", "chatgptAuthTokens", 1)}},
 		{"signed-out", "signed_out", []string{`{"id":10,"result":{"requiresOpenaiAuth":true,"account":null}}`}},
-		{"rpc-error", "server_error", []string{`{"id":10,"error":{"code":-32603,"message":"private-detail"}}`}},
+		{"rpc-incompatible", "account_rpc_incompatible", []string{`{"id":10,"error":{"code":-32602,"message":"private-detail"}}`}},
+		{"rpc-rejected", "account_request_rejected", []string{`{"id":10,"error":{"code":-32600,"message":"private-detail"}}`}},
+		{"rpc-other", "server_error", []string{`{"id":10,"error":{"code":-32030,"message":"private-detail"}}`}},
+		{"no-route", "missing_routing_owner", []string{ready, account, policy, strings.Replace(again, `"workspaceRouting":{"chatgptAccountId":"private-workspace"}`, `"workspaceRouting":null`, 1)}},
+		{"rpc-error", "account_routing_error", []string{`{"id":10,"error":{"code":-32603,"message":"private-detail"}}`}},
 		{"missing-field", "account_schema", []string{`{"id":10,"result":{"account":{"type":"chatgpt"}}}`}},
 		{"api-key", "not_chatgpt", []string{strings.Replace(account, "chatgpt", "apiKey", 1)}},
 		{"unrelated-usage", "usage_owner_mismatch", []string{account, model, strings.Replace(limits, "private-workspace", "other", 1)}},
@@ -64,7 +68,7 @@ func TestPortableRoutingHandshake(t *testing.T) {
 					t.Fatal("incomplete routing check")
 				}
 				r := sent.String()
-				if strings.Count(r, `"refreshToken":false`) != 2 || !strings.Contains(r, `{"id":18,"method":"configRequirements/read"}`) || strings.Contains(r, `"refreshToken":true`) {
+				if !strings.Contains(r, `{"method":"initialized"}`) || strings.Count(r, `"refreshToken":false`) != 2 || !strings.Contains(r, `{"id":18,"method":"configRequirements/read"}`) || strings.Contains(r, `"refreshToken":true`) {
 					t.Fatal("incorrect re-read contract")
 				}
 			}

@@ -25,7 +25,7 @@ Success is `checked-without-turn`. This verifies the channel for a subsequent de
 
 The [App Server contract for the bundled CLI](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/app-server/README.md#selected-workspace-routing) distinguishes initial routing from identity changes. The [wire types](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/app-server-protocol/src/protocol/v2/account.rs) define the optional account and workspace fields. Login status alone cannot verify App Server access or included usage.
 
-During portable admission, only one `account/updated` with `authMode=chatgpt` and `reason=workspaceRoutingReady` can trigger a recheck. Minka reads `configRequirements/read` without parameters, then `account/read` with `refreshToken=false`. It compares the previous user and workspace in memory. Neither the notification nor a success from the CLI grants access. A missing or changed owner, an incompatible managed policy, any other update or a late notification during a thread blocks the pilot. The strict Linux path continues to reject all such notifications.
+During portable admission, only one `account/updated` with `authMode=chatgpt` and `reason=workspaceRoutingReady` can trigger a recheck. Minka reads `configRequirements/read` without parameters, then `account/read` with `refreshToken=false`. It compares the previous user and workspace in memory. Neither the notification nor a success from the CLI grants access. A missing workspace binding after that notification, a changed owner, an incompatible managed policy, any other update or a late notification during a thread blocks the pilot. The strict Linux path continues to reject all such notifications.
 
 | Redacted result | Operator action |
 | --- | --- |
@@ -33,6 +33,8 @@ During portable admission, only one `account/updated` with `authMode=chatgpt` an
 | `signed_out` | Confirm the signed executable's `login status` under the same approved default or explicitly selected profile. If that profile is signed out, only the operator can complete official interactive ChatGPT sign-in. Never transfer credentials. |
 | `account_changed`, `identity_changed` or `usage_owner_mismatch` | Stop and resolve the account and workspace selection with the operator. |
 | `managed_policy` | Have the authorized administrator verify the permitted local profile. Do not bypass policy. |
+| `account_routing_error` | The bundled [account processor](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/app-server/src/request_processors/account_processor/workspace_routing.rs) uses an internal error for routing discovery failures. Confirm the managed workspace and service availability. The label is a diagnostic hint. |
+| `account_request_rejected` or `account_rpc_incompatible` | Verify the selected account and supported protocol with the operator. The server did not grant access. |
 | `server_error` at `account/read` | Account or workspace discovery failed. Check the official client and managed workspace status. A fresh login is not established as necessary. |
 | `allowance_unknown` or `allowance_denied` | Stop. Require an explicit positive included-usage response and valid usage windows before any turn. No paid fallback. |
 

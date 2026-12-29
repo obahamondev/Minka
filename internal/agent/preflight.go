@@ -93,7 +93,11 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 	if strings.TrimSpace(hello.UserAgent) == "" {
 		return ErrProtocol
 	}
-	if e := w.send(ctx, fields{"method": "initialized", "params": fields{}}); e != nil {
+	initialized := fields{"method": "initialized"}
+	if w.portable == nil {
+		initialized["params"] = fields{}
+	}
+	if e := w.send(ctx, initialized); e != nil {
 		return e
 	}
 

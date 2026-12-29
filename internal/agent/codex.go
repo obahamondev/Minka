@@ -152,7 +152,7 @@ func (w *wire) receive(ctx context.Context) (frame, error) {
 			if strings.Contains(string(m.Error)+string(m.Params), "usageLimitExceeded") {
 				return frame{}, ErrQuota
 			}
-			return frame{}, ErrFailed
+			return frame{}, w.accountError(m)
 		}
 		return m, nil
 	}

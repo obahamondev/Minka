@@ -125,12 +125,37 @@ func (w *wire) recheckRouting(ctx context.Context, first accountSnapshot, report
 	if err != nil {
 		return accountSnapshot{}, err
 	}
-	if first.UserID != second.UserID || first.workspaceID() != second.workspaceID() ||
-		(first.UserID == "" && first.workspaceID() == "") {
+	if first.workspaceID() == "" || second.workspaceID() == "" {
+		return accountSnapshot{}, w.blocked("missing_routing_owner", domain.ErrDenied)
+	}
+	if first.UserID != second.UserID || first.workspaceID() != second.workspaceID() {
 		return accountSnapshot{}, w.blocked("identity_changed", domain.ErrDenied)
 	}
 	w.portable.RoutingRechecked = true
 	return second, nil
+}
+
+// The bundled App Server distinguishes account selection errors from routing
+// discovery failures. Interpret only the matched method, request ID and
+// standard numeric code. Never echo provider text or optional error data.
+func (w *wire) accountError(m frame) error {
+	if w.portable == nil || w.portable.Step != "account/read" || m.Method != "" {
+		return ErrFailed
+	}
+	var payload struct{ Code int }
+	var id int
+	if json.Unmarshal(m.ID, &id) != nil || (id != 10 && id != 19) || json.Unmarshal(m.Error, &payload) != nil {
+		return ErrFailed
+	}
+	switch payload.Code {
+	case -32603:
+		return w.blocked("account_routing_error", ErrFailed)
+	case -32600:
+		return w.blocked("account_request_rejected", ErrFailed)
+	case -32601, -32602:
+		return w.blocked("account_rpc_incompatible", ErrProtocol)
+	}
+	return ErrFailed
 }
 
 // Only fixed labels cross the CLI boundary. Do not pass through arbitrary
