@@ -6,7 +6,8 @@
     "node": ">=22.17"
   },
   "scripts": {
-    "build": "nuxt generate && node scripts/bundle.mjs",
+    "build": "nuxt generate && node scripts/bundle.mjs && node scripts/pilot.mjs",
+    "build:pilot": "node scripts/pilot.mjs",
     "typecheck": "nuxt typecheck",
     "test:e2e": "playwright test"
   },
@@ -26,6 +27,8 @@
     "@types/three": "0.188.0",
     "@types/node": "^24.0.0",
     "typescript": "5.9.3",
-    "vue-tsc": "3.4.5"
+    "vue-tsc": "3.4.5",
+    "@vitejs/plugin-vue": "6.1.2",
+    "vite": "8.4.6"
   }
 }

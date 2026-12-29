@@ -57,6 +57,7 @@ import { designTarget, hasPackage, reviewTarget } from './artifact'
 import TicketPages from './components/TicketPages.vue'
 import StageBoard from './components/StageBoard.vue'
 import InfinityGraph from './components/InfinityGraph.vue'
+import PilotLink from './components/PilotLink.vue'
 import Button from './components/ui/button/Button.vue'
 import Card from './components/ui/card/Card.vue'
 import Badge from './components/ui/badge/Badge.vue'
@@ -1207,6 +1208,7 @@ onBeforeUnmount(() => {
           >
         </div>
         <div v-if="error" class="alert danger" role="alert">{{ error }}</div>
+        <PilotLink :lang="lang" :theme="theme" />
         <div class="session-tools">
           <Button size="sm" @click="lang = lang === 'en' ? 'es' : 'en'">{{
             lang === 'en' ? 'ES' : 'EN'
@@ -1738,7 +1740,7 @@ onBeforeUnmount(() => {
                     )
                   }}
                 </p></Card
-              ><ProjectMetrics
+              ><PilotLink :lang="lang" :theme="theme" /><ProjectMetrics
                 :key="base + '/summary'"
                 :base="base"
                 :client="client"
