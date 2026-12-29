@@ -99,6 +99,12 @@ func ScopedTurn(ctx context.Context, conn io.ReadWriteCloser, c ScopedCall) (Res
 		rep.Step = "checked-without-turn"
 		return Result{}, rep, nil
 	}
+	if r.Checkpoint != nil {
+		rep.Step = "claim"
+		if e := r.Checkpoint(w.result.Session); e != nil {
+			return Result{}, rep, e
+		}
+	}
 	rep.Step = "turn/start"
 	var turn struct{ Turn struct{ ID, Status string } }
 	thread := w.result.Session.Thread
