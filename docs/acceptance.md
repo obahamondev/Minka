@@ -90,3 +90,7 @@ The identity, onboarding and review paths are covered by `TestCredentialsAndCall
 |---|---|---|
 | 01, CROSS-04 | [Per-actor probe and migration tests](../internal/console/connections_test.go) cover current grants, private files, role isolation, expiry, restart, branch movement and existing identities. [Transport tests](../internal/tracker/connection_test.go) validate the GitHub publisher and read responses for GitHub, Jira and Linear. | Real operator grants, Jira board and Linear project selection |
 | 01, WORKFLOW-MVP | [First issue recovery](../internal/console/issues_test.go) records one synthetic POST, a lost acknowledgement, restart with zero network requests, read-only receipt recovery and one queued SQLite intake. Only the creator can reconcile. | Real creation and continuous synchronization. This path never runs the model |
+
+### Scoped evidence and packaging
+
+[Activity projection](../internal/console/activity.go) exposes per-revision state time, attempt evidence and ticket-wide accounting. `TestObserveSeparatesRevisionFromTicket` checks settled versus reserved totals across revisions. `TestActivityFromScopedLedger` and `TestPublicAttemptProjection` check access revocation, clock skew, subcounts and removal of private provider fields. The [static Linux package](operator-kit.es.md) contains a loopback smoke tool. Live inference, provider billing, hosted observability and integrated monitoring views still require independent verification.

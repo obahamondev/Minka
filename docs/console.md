@@ -58,6 +58,12 @@ Prefix all routes with `/api/v1`. Always use HTTPS. POST requests require the ex
 
 The console admits into an intake-only engine profile. It cannot issue a developer permit, claim the technical gate for an agent, promote a release or deploy. There is no direct stage mutation endpoint. A manual document review records intent only. A real worker must independently observe and authorize the pinned SPEC manifest. See [the operator prerequisites](specs/worker.md#installing-the-linux-supervisor).
 
+## Inspect recorded activity
+
+Follow the ticket's `activity` URL or request `GET /tickets/{ticket}/activity?revision=N`. Membership is rechecked even on a historical URL. The service reads a single workflow ledger snapshot and verifies the expected ticket, project, policy, workflow, version sequence and attempt count. The event sequence here belongs to the run ledger. The project SSE cursor belongs to the control database.
+
+The response reports per-revision events, attempts, manifest digests and whole seconds in measured states. A clock reversal yields an unknown duration. Provider checkpoints are cumulative by thread. Cached input and reasoning output are subcounts. Never add them to the total or sum repeated checkpoints. The `usage` object is ticket-wide across revisions, distinct from the attempt breakdown. Unsettled holds are separate from settled amounts. A missing measurement is null. No price, ETA, transcript, tool argument, private thread identifier or authentication state is inferred from time in the queue.
+
 ## Review a material change
 
 Start with the current ticket revision and its digest. A compatible question returns a read-only explanation. For a change to an existing design, `POST /tickets/{ticket}/guidance` first returns `next=provide_design`, the current manifest hash, the proposed draft, the review gates and affected phases. No approval is open at that point. Supply `proposed_design` with the revised structured answer at `rN+1`, using a new command key. Do not edit individual SVGs or the current approved document.

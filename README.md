@@ -29,14 +29,16 @@ go run ci/check-console.go -operator ./bin/minka
 
 The smoke program runs the packaged executable outside the source tree, generates an ephemeral account, verifies the loopback certificate, checks one durable local admission, fetches ten hash-checked files and verifies SSE resume and logout. It deletes its private temporary state on exit. For a persistent installation follow the [account and API guide](docs/console.md). No user registration, account linking, issue writing or agent execution is enabled implicitly. The operator supervisor remains a [separate Linux service](docs/specs/worker.md#installing-the-linux-supervisor).
 
+For a private Linux AMD64 handoff, [build the offline kit](docs/operator-kit.es.md) with `bash ci/package-operator.sh` from a clean checkout after downloading the locked modules. The [activity endpoint](docs/console.md#inspect-recorded-activity) returns recorded state changes, attempts and the source of usage data.
+
 ## Development evidence
 
-The [development job for 5d10924](https://github.com/obahamondev/Minka/actions/runs/52438790128/job/162216390643) passed eight required checks in 230 seconds. It covered the Go suite, SQLite and TLS PostgreSQL, offline CDK synthesis, the operator image, container isolation, a signed-out App Server handshake and the check that CI has no model session. The [caller](.github/workflows/development.yml) reads repository contents and cannot publish a release. The receipt covers that exact source commit. To inspect the public result through the CLI, run the following from a Linux checkout with Go 1.26.12, Git and a C compiler.
+The [development job for ab685be](https://github.com/obahamondev/Minka/actions/runs/52451020334/job/162256898936) passed eight required checks in 203 seconds. It covered the Go suite, SQLite and TLS PostgreSQL, offline CDK synthesis, the operator image, container isolation, a signed-out App Server handshake and the check that CI has no model session. The [caller](.github/workflows/development.yml) reads repository contents and cannot publish a release. The receipt covers that exact source commit. To inspect the public result through the CLI, run the following from a Linux checkout with Go 1.26.12, Git and a C compiler.
 
 ```sh
 go build -trimpath -o minka ./cmd/minka
 ./minka version
-./minka ci -protocol -repo obahamondev/Minka -run 52438790128 -sha 5d109241b57b816f23355c9eed58767d2911c85f
+./minka ci -protocol -repo obahamondev/Minka -run 52451020334 -sha ab685bea5e39d22ad2c381669f2ca7519b58fd4a
 ```
 
 ## Prepare a supervised Codex ticket
