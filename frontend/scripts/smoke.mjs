@@ -372,7 +372,18 @@ try {
   const panel = page.getByRole('dialog', { name: 'Verify health endpoint' })
   await expect(panel).toHaveAttribute('aria-modal', 'true')
   await expect(panel.getByRole('button', { name: 'Cerrar inspector' })).toBeFocused()
-  await expect(page.getByRole('navigation')).toHaveCount(0)
+  // A modal makes the background inert without removing it from the DOM.
+  // Test the native property and an actual focus attempt for each surface.
+  for (const selector of ['.sidebar', '.workspace-shell']) {
+    const keptFocus = await page.locator(selector).evaluate((el) => {
+      const before = document.activeElement
+      const control = el.querySelector('button:not(:disabled),select:not(:disabled)')
+      if (!el.inert || !control || !before?.closest('[role=dialog]')) return false
+      control.focus()
+      return document.activeElement === before
+    })
+    if (!keptFocus) throw Error('Background accepted focus behind mobile inspector: ' + selector)
+  }
   await page.keyboard.press('Shift+Tab')
   await expect(panel.getByRole('link', { name: /Enlace de revisión/ })).toBeFocused()
   await page.keyboard.press('Shift+Tab')
