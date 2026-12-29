@@ -1,7 +1,8 @@
 package console
 
 import (
-	"crypto/ed25519"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
@@ -39,11 +40,12 @@ func (s *Store) LoopbackTLS() (tls.Certificate, string, error) {
 	_, ek := os.Lstat(key)
 	_, ec := os.Lstat(cert)
 	if errors.Is(ek, os.ErrNotExist) && errors.Is(ec, os.ErrNotExist) {
-		pub, priv, e := ed25519.GenerateKey(rand.Reader)
+		// Browser TLS 1.3 clients advertise ecdsa_secp256r1_sha256. A
+		// client might not offer Ed25519 even when it trusts the leaf.
+		priv, e := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if e != nil {
 			return empty, "", e
 		}
-		defer clear(priv)
 		serial, e := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 126))
 		if e != nil {
 			return empty, "", e
@@ -55,7 +57,7 @@ func (s *Store) LoopbackTLS() (tls.Certificate, string, error) {
 			KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 			BasicConstraintsValid: true, IPAddresses: []net.IP{net.ParseIP("127.0.0.1")}, DNSNames: []string{"localhost"},
 		}
-		der, e := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, pub, priv)
+		der, e := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &priv.PublicKey, priv)
 		if e != nil {
 			return empty, "", e
 		}
