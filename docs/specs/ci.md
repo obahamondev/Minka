@@ -35,3 +35,6 @@ Required release environment variables are MINKA_AWS_ACCOUNT, MINKA_REGION, MINK
 ## Console packaging
 
 The release target is one Go control-plane binary. After the two-session pilot, build Nuxt, Vue, TypeScript and shadcn-vue into static assets, embed the reviewed output with Go embed and serve the SPA, REST API and SSE on one origin. Run a binary smoke check from an empty working directory. Local startup remains loopback-only. Hosted access requires an explicitly configured HTTPS identity boundary. Never bundle credentials, model sessions or the independent worker image. A successful binary check cannot authorize deployment.
+
+## Release acceptance revision 03
+[R5](production-readiness.md#r5--github-actions-and-one-continuous-deployment-demonstration) requires independent real GitHub Actions build+QA on the same candidate SHA and one approved, separately scoped Vercel deployment of the reviewed generated workload with smoke evidence. This is not an automatic main-branch deployment. Preserve all existing custody and policy gates; broader CD remains deferred.

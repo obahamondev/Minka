@@ -94,3 +94,6 @@ The identity, onboarding and review paths are covered by `TestCredentialsAndCall
 ### Scoped evidence and packaging
 
 [Activity projection](../internal/console/activity.go) exposes per-revision state time, attempt evidence and ticket-wide accounting. `TestObserveSeparatesRevisionFromTicket` checks settled versus reserved totals across revisions. `TestActivityFromScopedLedger` and `TestPublicAttemptProjection` check access revocation, clock skew, subcounts and removal of private provider fields. The [static Linux package](operator-kit.es.md) contains a loopback smoke tool. Live inference, provider billing, hosted observability and integrated monitoring views still require independent verification.
+
+## Operational product release · 29 December 2026
+[Release acceptance SPEC-18 revision 03](specs/production-readiness.md) supersedes the earlier fixture-only milestone as the delivery objective. R1, R2, R3, R4 and R5 remain pending unless their specific live evidence is recorded. Maintain a release matrix with exact commit, real model/session usage, real tracker/identity checks, authenticated UI interaction, audit/recovery evidence, CI run and the isolated workload deployment URL/receipt. Never upgrade historical synthetic/fixture tests or static demos into live evidence.

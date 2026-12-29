@@ -44,3 +44,6 @@ go test ./internal/release
 ```
 
 The tests use local transports. They cannot establish cloud IAM access, hosted runtime availability, a passing real smoke test, provider billing or working production recovery.
+
+## Release acceptance revision 03
+Select exactly one low-risk Vercel Go HTTP service delivery path per [R5](production-readiness.md#r5--github-actions-and-one-continuous-deployment-demonstration). Verify the exact target, actual deploy receipt and HTTP smoke. General AWS/ECR/CDK and other destination adapters remain deferred; no paid resource provisioning. The Minka controller remains a durable application, not the sample stateless server.

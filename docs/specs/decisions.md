@@ -9,3 +9,5 @@
 6. Prefer Codex behind a runtime port, GitHub Issues behind a tracker port, and GitHub pull requests for reviewed changes. Jira, Linear, Notion and Slack retain distinct scope and event semantics.
 7. Use Docker/ECR for AWS container workloads. Vercel and Supabase remain complementary choices where the approved plan calls for frontend hosting or managed relational data. No Kubernetes, Kafka or separate orchestration platform is required.
 8. For a hosted project, use GitHub OIDC to obtain an AWS role, scoped secret references in Secrets Manager, S3 for artifacts/specifications/logs and OpenTelemetry to CloudWatch for trace, failure and metering records. Keep model usage and actual provider billing separate. Local storage uses SQLite until distributed access warrants PostgreSQL.
+
+9. The near-term product acceptance target is [SPEC-18 rev03](production-readiness.md): real Astra ticket, embedded live console, three identity/tracker integrations, governance, independent CI and one verifiable Vercel generated-workload deployment. Full destination matrix and production promotion remain future work; no representation of production readiness without evidence.

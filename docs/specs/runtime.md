@@ -43,3 +43,6 @@ A material instruction waits for the matching approval. Record actor, policy, re
 ## Architect output: user design review bundle
 
 For the Spec role, the [design-artifacts contract](design-artifacts.md) extends the existing schema with a versioned architecture graph, summarized data entities/relations, functional overview and immutable artifact manifest, all bound to the technical spec revision. Prefer a single bounded structured output and deterministic rendering. The controller validates identifiers, references, scope, manifest and review subject before Development. No new separate live agent role is required for rendering. Scope Guardian and summarizer may read scoped structured outputs/events but cannot alter approved spec/manifest or admit work. A changed package invalidates affected approval/checks and enters governed change management. Synthetic compiler/renderer verification is not model inference.
+
+## Release acceptance revision 03
+[R1](production-readiness.md#r1--real-ticket-agent-runtime-and-evidence) now governs delivery: real Astra SPEC and Development turns, immutable review manifest, independent CI and QA bound to the same candidate. Preserve native sandbox and Linux/portable distinction; fixture tests are not sufficient.

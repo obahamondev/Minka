@@ -80,3 +80,6 @@ Under the authenticated [project API](../console.md#api-journey), use these step
 4. `creation_verified` records the provider ID, number and URL. The local intake snapshot is linked to that receipt. Missing or nonzero blocker evidence keeps it blocked. The engine still requires independent authorization for execution. This receipt does not track subsequent edits. Continuous sync in this console and external scope changes are pending. Existing webhook and poll commands remain separate.
 
 Tests inject synthetic HTTP responses. No operator account, tracker deployment or real issue has been used to verify this control-plane path.
+
+## Release acceptance revision 03
+Implement and verify real issue intake and continuous revision/status reconciliation for Jira, Linear and GitHub Issues per [R3](production-readiness.md#r3--identity-onboarding-and-tracker-sync). Respect minimal grants and provider idempotency; never publish blindly or treat external edits as approval. Synthetic transport tests alone are not complete.

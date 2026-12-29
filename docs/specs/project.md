@@ -34,3 +34,6 @@ Store onboarding drafts with an optimistic version. A preview binds project, act
 ## Human design review
 
 Project binding includes a versioned architecture/data/functional review package per ticket and spec revision as defined in [design artifacts](design-artifacts.md). Read and export permissions use the workspace/project/ticket authorization boundary. Owners/editors may propose changes subject to the existing creator and approval policies; neither presentation nor summaries can grant execution authority. Confirmation binds the immutable manifest and its digest, not whatever happens to be currently displayed.
+
+## Release acceptance revision 03
+[R3](production-readiness.md#r3--identity-onboarding-and-tracker-sync) and [R4](production-readiness.md#r4--governance-and-recovery) require the actual first-login/project/ticket journey, enforced namespace RBAC, durable approval/revision records, scoped transitions and reconciliation. Identity and tracker connectivity are verified separately.
