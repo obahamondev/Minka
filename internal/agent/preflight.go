@@ -11,6 +11,7 @@ import (
 // Preflight contains only capability results. It never includes account
 // details, catalog contents, prompts, session history or provider responses.
 type Preflight struct {
+	SignedOut      bool `json:"signed_out,omitempty"`
 	Initialized    bool `json:"initialized"`
 	ChatGPT        bool `json:"chatgpt_account"`
 	ModelAndEffort bool `json:"model_and_effort"`
@@ -100,6 +101,7 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 	if e := w.rpc(ctx, 10, "account/read", fields{"refreshToken": false}, &identity); e != nil {
 		return e
 	}
+	report.SignedOut = identity.Account == nil && identity.RequiresOpenAIAuth != nil && *identity.RequiresOpenAIAuth
 	if identity.Account == nil || identity.Account.Type != "chatgpt" || identity.RequiresOpenAIAuth == nil || !*identity.RequiresOpenAIAuth {
 		return domain.ErrDenied
 	}

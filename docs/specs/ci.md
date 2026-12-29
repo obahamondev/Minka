@@ -18,6 +18,10 @@ minka ci -full -repo obahamondev/Minka -run 52429312090 -sha 95a3c5670ccdd283283
 
 The full verifier requires all seven named steps and reports start, end and duration. The basic verifier also accepts historical development runs before the extra checks were added. The v2 receipt includes the validated steps. Use the verifier version associated with a receipt when comparing saved proof hashes.
 
+The [offline protocol check](../../ci/check-appserver.sh) uses the Linux x86-64 musl App Server archive from [OpenAI Codex 0.180.0](https://github.com/openai/codex/releases/tag/rust-v0.180.0). The job pins its SHA-256 before decompression. Only the unprivileged, network-disabled test container can execute the binary. Its private home directories are empty. The Minka client must complete initialization and see that authentication is required with no account. The probe blocks every outgoing method except `initialize`, `initialized` and `account/read` with refresh disabled. The image is never pushed.
+
+Use `minka ci -protocol` with the repository, run and exact SHA to require this eighth check as well as the seven full checks. Successful denial in a signed-out container tests interoperability and the absence of a credential. It does not establish model access or usage authorization.
+
 The release workflow remains callable only. No development job invokes it.
 
 The CI job compares the checkout to the invoking SHA, verifies pinned module content and runs Go checks with a read-only token. Use the exact merge SHA for the final job. A different candidate or pull request head invalidates earlier review and check evidence.

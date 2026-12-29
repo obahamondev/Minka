@@ -32,13 +32,19 @@ type runSummary struct {
 }
 
 func (c Client) DevelopmentCheck(ctx context.Context, branch, sha string, id int64) (DevelopmentReceipt, error) {
-	return c.developmentCheck(ctx, branch, sha, id, false)
+	return c.developmentCheck(ctx, branch, sha, id, false, false)
 }
 
 func (c Client) FullDevelopmentCheck(ctx context.Context, branch, sha string, id int64) (DevelopmentReceipt, error) {
-	return c.developmentCheck(ctx, branch, sha, id, true)
+	return c.developmentCheck(ctx, branch, sha, id, true, false)
 }
-func (c Client) developmentCheck(ctx context.Context, branch, sha string, id int64, full bool) (DevelopmentReceipt, error) {
+
+// ProtocolDevelopmentCheck also requires the offline handshake with the
+// official server. A signed-out check supplies no model authorization.
+func (c Client) ProtocolDevelopmentCheck(ctx context.Context, branch, sha string, id int64) (DevelopmentReceipt, error) {
+	return c.developmentCheck(ctx, branch, sha, id, true, true)
+}
+func (c Client) developmentCheck(ctx context.Context, branch, sha string, id int64, full, protocol bool) (DevelopmentReceipt, error) {
 	var empty DevelopmentReceipt
 	if c.Binding.Provider != "github" || c.Binding.AllowComments || id <= 0 || !domain.SHA(sha) || !domain.ID(branch) {
 		return empty, Denied
@@ -98,6 +104,9 @@ func (c Client) developmentCheck(ctx context.Context, branch, sha string, id int
 		} {
 			required[name] = false
 		}
+	}
+	if protocol {
+		required["Check the official offline Codex App Server without a turn"] = false
 	}
 	var verified []string
 	var seconds *int64

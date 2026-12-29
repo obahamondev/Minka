@@ -9,6 +9,7 @@ import (
 
 func developmentCI(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("ci", flag.ContinueOnError)
+	protocol := f.Bool("protocol", false, "require full checks plus the signed-out, offline Codex App Server handshake")
 	full := f.Bool("full", false, "require PostgreSQL, CDK, offline images, sandbox and worker diagnostics")
 	repo := f.String("repo", "", "public GitHub repository (owner/name)")
 	branch := f.String("branch", "codex/core-fixture", "expected source branch")
@@ -24,6 +25,9 @@ func developmentCI(ctx context.Context, args []string) error {
 	verify := c.DevelopmentCheck
 	if *full {
 		verify = c.FullDevelopmentCheck
+	}
+	if *protocol {
+		verify = c.ProtocolDevelopmentCheck
 	}
 	receipt, e := verify(ctx, *branch, *sha, *run)
 	if e != nil {
