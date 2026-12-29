@@ -107,6 +107,9 @@ func (q *request) readSnapshot(measure bool) (any, error) {
 			return nil, domain.ErrCorrupt
 		}
 		row := object{"ticket": id, "creator": uid, "policy_version": pv, "revision": rev, "title": d.Title, "phase": "intake", "admission": state, "updated": updated, "worker_authorized": false}
+		if pv != version {
+			row["read_only"], row["policy_superseded"] = true, true
+		}
 		if run.Valid {
 			row["run_id"] = run.String
 		}
@@ -187,8 +190,16 @@ func inspect(q *request) (any, error) {
 		return nil, e
 	}
 	blockers := []string{"worker_not_authorized"}
+	var current int64
+	if e = q.tx.QueryRow("SELECT version FROM projects WHERE workspace=? AND id=?", q.w, q.p).Scan(&current); e != nil {
+		return nil, e
+	}
+	superseded := p.Version != current
+	if superseded {
+		blockers = append(blockers, "policy_superseded")
+	}
 	repoVerified := false
-	if p.Config.Tracker == "github" && ranks[q.role] >= ranks["editor"] {
+	if !superseded && p.Config.Tracker == "github" && ranks[q.role] >= ranks["editor"] {
 		link, e := q.connection(p)
 		if e != nil {
 			return nil, e
@@ -198,7 +209,7 @@ func inspect(q *request) (any, error) {
 	if !repoVerified {
 		blockers = append(blockers, "repository_unverified")
 	}
-	out := object{"ticket": t, "plan": p, "phases": stages, "timeline": summary, "worker_authorized": false, "role": q.role, "phase": "intake",
+	out := object{"ticket": t, "plan": p, "read_only": superseded, "policy_superseded": superseded, "phases": stages, "timeline": summary, "worker_authorized": false, "role": q.role, "phase": "intake",
 		"repository_verified": repoVerified, "usage": object{"tokens": nil, "estimated_usd": nil, "settled_usd": nil, "source": "unknown"}, "eta": nil, "blockers": blockers, "issue_url": nil, "execution": "intake_only"}
 	if t.Issue != nil {
 		out["issue_url"] = t.Issue.URL

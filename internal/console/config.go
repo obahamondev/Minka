@@ -128,20 +128,38 @@ func (q *request) plan(version int64) (Plan, error) {
 	}
 	return p, nil
 }
+
+type configInput struct {
+	Expected *int64 `json:"expected_version"`
+	Config   Config `json:"config"`
+	Preview  string `json:"preview_digest,omitempty"`
+	Reason   string `json:"justification,omitempty"`
+	Accepted bool   `json:"accepted,omitempty"`
+}
+
 func configure(q *request) (any, error) {
-	var input struct {
-		Expected *int64 `json:"expected_version"`
-		Config   Config `json:"config"`
-	}
+	var input configInput
 	if q.decode(&input) != nil || input.Expected == nil || *input.Expected < 0 {
 		return nil, domain.ErrInvalid
 	}
-	plan, e := q.makePlan(*input.Expected+1, input.Config)
+	if *input.Expected > 0 {
+		return q.confirmPolicy(input)
+	}
+	// The first, manual, zero-spend policy establishes a project. It can
+	// never replace an existing revision, even under a new idempotency key.
+	if input.Preview != "" || input.Reason != "" || input.Accepted {
+		return nil, domain.ErrInvalid
+	}
+	plan, e := q.makePlan(1, input.Config)
 	if e != nil {
 		return nil, e
 	}
+	return q.pinPlan(plan, q.who.User.ID)
+}
+
+func (q *request) pinPlan(plan Plan, author string) (object, error) {
 	var next int64
-	e = q.tx.QueryRow("UPDATE projects SET version=version+1 WHERE workspace=? AND id=? AND version=? RETURNING version", q.w, q.p, *input.Expected).Scan(&next)
+	e := q.tx.QueryRow("UPDATE projects SET version=version+1 WHERE workspace=? AND id=? AND version=? RETURNING version", q.w, q.p, plan.Version-1).Scan(&next)
 	if errors.Is(e, sql.ErrNoRows) {
 		return nil, domain.ErrStale
 	}
@@ -149,7 +167,7 @@ func configure(q *request) (any, error) {
 		return nil, e
 	}
 	raw, _ := json.Marshal(plan.Config)
-	if _, e = q.tx.Exec("INSERT INTO plans VALUES(?,?,?,?,?,?,?)", q.w, q.p, next, q.who.User.ID, raw, plan.Digest, q.now); e != nil {
+	if _, e = q.tx.Exec("INSERT INTO plans VALUES(?,?,?,?,?,?,?)", q.w, q.p, next, author, raw, plan.Digest, q.now); e != nil {
 		return nil, e
 	}
 	action := "preview_ticket"

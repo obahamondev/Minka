@@ -487,7 +487,10 @@ func TestAdmissionRecovery(t *testing.T) {
 	cfg.Tracker = "github"
 	cfg.Binding = "unconfigured"
 	cfg.Scope = cfg.Repository
-	u.call(200, base+"/configure", object{"expected_version": 1, "config": cfg})
+	reviewer := a.person("policy-reviewer", false)
+	u.grant(w, p, "admin", 0, reviewer)
+	reviewPath, decision := u.proposePolicy(base, cfg)
+	reviewer.call(200, reviewPath, decision)
 	u.call(422, base+"/tickets/preview", object{"expected_version": 2, "draft": d})
 }
 func TestSchemaAndExpiry(t *testing.T) {

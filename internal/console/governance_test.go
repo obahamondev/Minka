@@ -160,8 +160,12 @@ func TestGovernancePreviewExpiryAndAuthority(t *testing.T) {
 	late := a.s.now().Add(time.Duration(previewLifetime) * time.Second)
 	a.s.now = func() time.Time { return late }
 	editor.call(409, path+"/guidance", second)
+	reviewer := a.person("policy-reviewer", false)
+	owner.grant(w, p, "admin", 3, reviewer)
 	fresh := editor.acceptChange(path, body)
-	owner.call(200, base+"/configure", object{"expected_version": 1, "config": cfg})
+	cfg.MaxTokens--
+	reviewPath, decision := owner.proposePolicy(base, cfg)
+	reviewer.call(200, reviewPath, decision)
 	editor.call(409, path+"/guidance", fresh)
 	v := editor.call(200, path+"/governance", nil)
 	if v["can_request_change"] != false || len(v["requests"].([]any)) != 1 || v["requests"].([]any)[0].(object)["status"] != "answered" {

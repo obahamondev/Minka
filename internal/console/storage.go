@@ -94,7 +94,7 @@ func (s *Store) migrate(ctx context.Context) error {
 				return e
 			}
 			version = 1
-		case app == applicationID && version >= 1 && version <= 5:
+		case app == applicationID && version >= 1 && version <= 6:
 			var v int
 			if e := tx.QueryRowContext(ctx, "SELECT count(*) FROM users").Scan(&v); e != nil {
 				return e
@@ -126,12 +126,18 @@ func (s *Store) migrate(ctx context.Context) error {
 			if _, e := tx.ExecContext(ctx, catalogSchema); e != nil {
 				return e
 			}
-			if _, e := tx.ExecContext(ctx, "PRAGMA user_version=5"); e != nil {
+			version = 5
+		}
+		if version == 5 {
+			if _, e := tx.ExecContext(ctx, policySchema); e != nil {
+				return e
+			}
+			if _, e := tx.ExecContext(ctx, "PRAGMA user_version=6"); e != nil {
 				return e
 			}
 		}
 		var countTables int
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('connections','issue_deliveries','tracker_polls','tracker_items','tracker_changes','portable_imports','identity_links','catalog_imports')").Scan(&countTables); err != nil || countTables != 8 {
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('connections','issue_deliveries','tracker_polls','tracker_items','tracker_changes','portable_imports','identity_links','catalog_imports','policy_reviews','policy_decisions')").Scan(&countTables); err != nil || countTables != 10 {
 			return domain.ErrCorrupt
 		}
 		return nil

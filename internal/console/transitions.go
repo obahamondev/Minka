@@ -96,7 +96,7 @@ func (q *request) projectStages(rows []object, measure bool) error {
 			return domain.ErrCorrupt
 		}
 		row["phase"], row["run_version"], row["run_state"], row["policy_digest"] = runStage(r), r.Version, r.State, p.Digest
-		row["can_preview_transition"] = t.Creator == q.who.User.ID && ranks[q.role] >= ranks["editor"] && p.Config.Tracker == "local" && r.Route == ""
+		row["can_preview_transition"] = row["read_only"] != true && t.Creator == q.who.User.ID && ranks[q.role] >= ranks["editor"] && p.Config.Tracker == "local" && r.Route == ""
 	}
 	return nil
 }
