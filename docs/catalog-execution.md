@@ -71,3 +71,26 @@ The receipt checks the hosted workflow, immutable acceptance inputs, source tree
 ## Review the release inventory
 
 An accepted receipt also creates `$STATE/review-$RUN-$ATTEMPT.json` and reports its `ReleaseInventory` digest. Review the original bytes and follow [the isolated release contract](specs/catalog-vercel-release.md). The read-only `verify-release` command rechecks public Actions against the trusted parent. A protected deployment decision and an independent migration review remain mandatory.
+
+## Read CAT-18 in the private console
+
+Use this read-only path on the original journal host after both tickets pass their independent checks. It never calls Codex, creates a deployment, applies a migration or imports credentials. The web server cannot import a packet for CAT-18.
+
+1. [Import PILOT-42](specs/pilot-import.md) into the owner's local project with the verified Actions run and attempt. Confirm the inspector shows its commit, build and QA links. A pilot still waiting for CI cannot satisfy this dependency.
+2. In **Settings**, save a **new plan version in the same project**. Keep the local tracker, `obahamondev/Minka`, the approved model and manual approval. Select the catalog controller's exact `BASE` as the base commit, `go` as build and `vercel` as target. Record the new `plan.digest` as `POLICY`. This pins where the observation belongs. The older pilot keeps its own plan.
+3. Use the clean catalog controller checkout and the private directories from the operator handoff. Build outside the repository with CGO and VCS stamping enabled. Supply the catalog request, approved manifest, inventory digest and CI coordinates, keeping the original pilot directory as `PILOT_STATE`. `W`, `P`, `OWNER` and `CONSOLE` are the same as for the pilot.
+
+```sh
+test -z "$(git status --porcelain)" || exit 1
+test "$(git rev-parse HEAD)" = "$BASE" || exit 1
+CGO_ENABLED=1 go build -mod=readonly -buildvcs=true -trimpath \
+  -o "$OUT/minka-import-pilot" ./cmd/minka-import-pilot
+"$OUT/minka-import-pilot" -console "$CONSOLE" -workspace "$W" -project "$P" \
+  -owner "$OWNER" -policy "$POLICY" -state "$PILOT_STATE" -catalog-state "$STATE" \
+  -request "$REQUEST" -manifest "$MANIFEST" -inventory "$RELEASE_INVENTORY" \
+  -sha "$CANDIDATE_SHA" -run "$RUN" -attempt "$ATTEMPT"
+```
+
+The importer reopens both journals, checks the human decision and exact manifest, regenerates the design, checks the eleven candidate files and rereads the public CI results. It checks the owner, scope, plan and prerequisite before the network read and again inside the write transaction. The first accepted observation writes revision one and emits scoped events. An exact replay returns `changed=false` without advancing the sequence. There is no replacement endpoint. Back up the stopped control plane before upgrading. Schema 5 adds a catalog table referencing the existing pilot and preserves previous revisions.
+
+The board and Knowledge show the protected four-part review. The inspector links the two jobs and shows measured turn usage, the prerequisite receipt and the release inventory digest. `independent_checks_passed_release_pending` covers only source checks. Neither job proves staging acceptance, a migration or an HTTP smoke test. No deployment URL is inferred. A missing grant, journal, review, matching plan or hosted check blocks the import.

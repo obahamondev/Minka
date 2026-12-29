@@ -1,4 +1,4 @@
-// minka-import-pilot moves a redacted PILOT-42 observation into a private
+// minka-import-pilot moves a redacted PILOT-42 or CAT-18 observation into a private
 // console. It has no model, provider login, publication or deployment path.
 package main
 
@@ -97,7 +97,7 @@ func save(path string, b []byte) error {
 
 func run(ctx context.Context, args []string, out io.Writer) error {
 	var in console.PilotImport
-	var root, from, to string
+	var root, from, to, catalog, inventory string
 	f := flag.NewFlagSet("minka-import-pilot", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	f.StringVar(&root, "console", "", "existing private control plane directory")
@@ -106,6 +106,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	f.StringVar(&in.Owner, "owner", "", "existing workspace owner ID")
 	f.StringVar(&in.Policy, "policy", "", "current destination plan digest")
 	f.StringVar(&in.State, "state", "", "private portable journal on original host")
+	f.StringVar(&catalog, "catalog-state", "", "original private CAT-18 journal alongside the pilot in -state")
+	f.StringVar(&inventory, "inventory", "", "reviewed CAT-18 release inventory digest (local read-only import)")
 	f.StringVar(&in.Request, "request", "", "approved request digest")
 	f.StringVar(&in.Manifest, "manifest", "", "approved SPEC manifest digest")
 	f.StringVar(&to, "export", "", "create one private, sanitized transfer file only")
@@ -124,6 +126,16 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		from != "" && (!domain.Digest(in.PacketDigest) || !ci) ||
 		ci && (!domain.SHA(in.Actions.SHA) || in.Actions.Run < 1 || in.Actions.Attempt < 1) {
 		return domain.ErrInvalid
+	}
+	controller := ""
+	if catalog != "" || inventory != "" {
+		if !ci || !domain.Digest(inventory) || from != "" || to != "" || !privateDir(catalog) || catalog == in.State || root == catalog || root == in.State {
+			return domain.ErrInvalid
+		}
+		controller = portable.ControllerRevision()
+		if !domain.SHA(controller) {
+			return domain.ErrDenied
+		}
 	}
 	var e error
 	in.Ticket, e = read("testdata/model-pilot.json", false)
@@ -164,7 +176,15 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return e
 	}
 	defer db.Close()
-	receipt, e := db.ImportPilot(ctx, in)
+	var receipt map[string]any
+	if catalog != "" {
+		receipt, e = db.ImportCatalog(ctx, console.CatalogImport{
+			PilotTarget: in.PilotTarget, PilotState: in.State, State: catalog, Request: in.Request,
+			Manifest: in.Manifest, Inventory: inventory, ControllerSHA: controller, PilotTicket: in.Ticket, Actions: in.Actions,
+		})
+	} else {
+		receipt, e = db.ImportPilot(ctx, in)
+	}
 	if e != nil {
 		return e
 	}

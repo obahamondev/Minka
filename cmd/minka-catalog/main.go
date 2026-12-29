@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"runtime/debug"
 	"time"
 
 	"github.com/obahamondev/Minka/internal/catalogcheck"
@@ -43,25 +42,6 @@ func main() {
 		os.Exit(1)
 	}
 }
-func revision() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return ""
-	}
-	sha, clean := "", false
-	for _, s := range info.Settings {
-		switch s.Key {
-		case "vcs.revision":
-			sha = s.Value
-		case "vcs.modified":
-			clean = s.Value == "false"
-		}
-	}
-	if clean && domain.SHA(sha) {
-		return sha
-	}
-	return ""
-}
 func emit(v any) error {
 	data, e := json.Marshal(v)
 	if e != nil || domain.Sensitive(data) {
@@ -85,7 +65,7 @@ func run(ctx context.Context, args []string) error {
 		if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 || !domain.SHA(*sha) || !domain.Digest(*digest) {
 			return domain.ErrInvalid
 		}
-		base := revision()
+		base := portable.ControllerRevision()
 		if !domain.SHA(base) {
 			return domain.ErrDenied
 		}
@@ -102,7 +82,7 @@ func run(ctx context.Context, args []string) error {
 		if len(args) != 1 {
 			return domain.ErrInvalid
 		}
-		return emit(map[string]any{"ticket": json.RawMessage(catalogspec.Ticket()), "ticket_digest": catalogspec.TicketHash, "policy": catalogwork.Policy(), "acceptance": catalogcheck.ContractDigest(), "controller_sha": revision(), "model": catalogwork.Model, "turn_limit": 2, "tokens_limit": portable.MaxTokens, "paths": catalogwork.Paths(), "trusted": catalogwork.Digests(catalogwork.Infrastructure()), "deploy": false})
+		return emit(map[string]any{"ticket": json.RawMessage(catalogspec.Ticket()), "ticket_digest": catalogspec.TicketHash, "policy": catalogwork.Policy(), "acceptance": catalogcheck.ContractDigest(), "controller_sha": portable.ControllerRevision(), "model": catalogwork.Model, "turn_limit": 2, "tokens_limit": portable.MaxTokens, "paths": catalogwork.Paths(), "trusted": catalogwork.Digests(catalogwork.Infrastructure()), "deploy": false})
 	}
 	f := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	f.SetOutput(io.Discard)
@@ -154,7 +134,7 @@ func run(ctx context.Context, args []string) error {
 	if x.Worker != nil {
 		x.Worker = n
 	}
-	x.ControllerSHA = revision()
+	x.ControllerSHA = portable.ControllerRevision()
 	if x.ControllerSHA == "" {
 		return domain.ErrDenied
 	}
