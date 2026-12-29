@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DesignDelta from './DesignDelta.vue'
 import { computed } from 'vue'
 import type { Obj } from '../types'
 const props = defineProps<{ value: Obj; lang: 'en' | 'es' }>()
@@ -174,10 +175,11 @@ const phrase = (code: string) => {
         <strong>{{ edit.id }}</strong> <del v-if="edit.before">− {{ edit.before }}</del
         ><ins v-if="edit.after">+ {{ edit.after }}</ins>
       </div>
-      <details v-if="value.delta || value.package?.diff">
-        <summary>{{ tr('Technical and functional differences', 'Cambios técnicos y funcionales') }}</summary>
-        <pre>{{ JSON.stringify(value.delta || value.package.diff, null, 2) }}</pre>
-      </details>
+      <DesignDelta
+        v-if="value.delta || value.package?.diff"
+        :value="value.delta || value.package?.diff"
+        :lang="lang"
+      />
     </div>
     <p v-if="value.next === 'provide_design'" class="text-warning">
       {{

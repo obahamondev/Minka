@@ -44,6 +44,12 @@ In Threads, expand an event to see its public source. Open a request from the ma
 
 For an initial or replacement design, a separate owner or administrator opens the four protected views in Approvals and uses **Verify review files**. The browser checks the manifest and localized reader bytes with SHA-256, their scope, URLs and the matching design source. Confirm the exact manifest and record a reason. The API independently checks the subject, revocation, expiry, original submission, policy and all ten files. A missing or stale digest fails closed. A rejection remains possible if the files cannot be verified. Approval records a review, without granting any execution rights.
 
+### Compare a replacement
+
+In Knowledge, a ticket creator with edit rights can draft a change for the current package. Preview the intended scope before supplying a replacement. For local tickets, **Copy current design and apply proposed criteria** reads and hashes the authorized manifest and architecture source. The copy keeps the previous checks and task bindings for inspection. The editor can prefill a one-to-one change in acceptance criteria. When adding or removing criteria, supply the full revised design to avoid guessing new mappings.
+
+Review the functional, technical, component, connection and ER differences and the affected checks. A read or edit cannot mutate the approved package. Proposing a replacement and approving its manifest require separate actions. The prior reader stays bound to its revision.
+
 ## Implemented vs remaining
 
 | Area | Actual UI behavior | Remaining backend boundary |

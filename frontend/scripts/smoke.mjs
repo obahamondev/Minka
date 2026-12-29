@@ -559,6 +559,89 @@ try {
   result.checks.push(
     'Independent reviewer checks both SHA-256 hashes and confirms the exact package before approval',
   )
+  // Propose a material change against the recorded package. The controller
+  // computes the diff and issues a new review, keeping the old reader intact.
+  const draftPanel = page.locator('.design-edit')
+  await draftPanel.locator('summary').first().click()
+  await draftPanel.getByLabel('Question or instruction').fill('I want to change the error response')
+  await draftPanel.getByLabel('Justification').fill('A more specific error should be visible')
+  await draftPanel.getByText('Propose a revision', { exact: true }).click()
+  await draftPanel.getByLabel('First affected node').selectOption('implement')
+  const edited = structuredClone(design)
+  edited.Revision = 'r2'
+  edited.Decision = 'Document the missing-item result and preserve compatibility.'
+  edited.Criteria[1].Expected = 'Missing item returns an explicit error'
+  edited.review.functional_overview.journeys[0].output = 'Explicit error on a missing item'
+  edited.review.architecture.nodes[1].purpose = 'Emit a clear missing-item response.'
+  edited.review.architecture.edges[0].purpose = 'Return a uniform missing-item response.'
+  edited.review.data_stores[0].entities[0].fields[0].constraint = 'Retain a stable catalog identifier.'
+  await draftPanel
+    .getByLabel('Proposed acceptance criteria, one per line')
+    .fill(edited.Criteria.map((c) => c.Expected).join('\n'))
+  const compare = draftPanel.getByRole('button', { name: 'Preview impact' })
+  await compare.click()
+  await expect(draftPanel.getByRole('button', { name: 'Send to inbox' })).toHaveCount(0)
+  const documentField = draftPanel.getByLabel('Proposed design JSON')
+  await draftPanel.getByRole('button', { name: 'Copy current design and apply proposed criteria' }).click()
+  await expect(documentField).toHaveValue(/"Revision":\s*"r2"/)
+  const prefilled = JSON.parse(await documentField.inputValue())
+  if (
+    prefilled.Criteria[1].Expected !== edited.Criteria[1].Expected ||
+    prefilled.Criteria[1].Check !== design.Criteria[1].Check ||
+    prefilled.Decision !== design.Decision
+  )
+    throw Error('Incorrect revision seed')
+  await documentField.fill(JSON.stringify(edited))
+  await compare.click()
+  const difference = draftPanel.locator('.design-diff')
+  await expect(difference).toBeVisible()
+  for (const kind of ['node', 'edge', 'journey', 'technical', 'data_store'])
+    await expect(difference.locator('[data-change="' + kind + '"]')).toHaveCount(1)
+  const table = difference.locator('[data-change="data_store"]')
+  await table.locator('summary').first().click()
+  await expect(table.getByText('Retain a stable catalog identifier.', { exact: true })).toBeVisible()
+  const before = await difference.locator('.ids .mono').first().innerText()
+  const after = await difference.locator('.ids .mono').last().innerText()
+  if (before !== manifest || before === after || !/^sha256:[a-f0-9]{64}$/.test(after))
+    throw Error('Invalid immutable comparison')
+  await draftPanel.getByLabel('I reviewed the impact and want an independent decision.').check()
+  await draftPanel.getByRole('button', { name: 'Send to inbox' }).click()
+  await expect(page.getByRole('heading', { name: 'Decision inbox' })).toBeVisible()
+  const pendingChange = p2.locator('.ticket-row').filter({ hasText: 'Pending' })
+  await pendingChange.click()
+  await expect(packageDialog.locator('.design-diff .ids .mono').last()).toHaveText(after)
+  await packageDialog.locator('[data-change="data_store"] summary').first().click()
+  await packageDialog
+    .locator('[data-change="data_store"]')
+    .evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await p2.screenshot({ path: join(out, 'minka-diff.png'), animations: 'disabled' })
+  await packageDialog
+    .getByLabel('Decision reason')
+    .fill('Reviewed changed behavior, dependencies and field constraints')
+  const [nextReader] = await Promise.all([
+    c2.waitForEvent('page'),
+    packageDialog.getByRole('link', { name: 'Open all four views' }).click(),
+  ])
+  await expect(nextReader.locator('article')).toHaveCount(4)
+  await nextReader.close()
+  await packageDialog.getByRole('button', { name: 'Verify review files' }).click()
+  await exact.check()
+  const [r2] = await Promise.all([
+    p2.waitForResponse((r) => r.url().endsWith('/decision') && r.request().method() === 'POST'),
+    approve.click(),
+  ])
+  const outcome = await r2.json()
+  if (r2.status() !== 200 || outcome.review?.manifest !== after || outcome.execution_authorized !== false)
+    throw Error('Wrong revision after approval')
+  const original = await page.evaluate(async (path) => {
+    const r = await fetch(path.split('#')[0], { redirect: 'error', cache: 'no-store' })
+    return r.ok && r.headers.get('X-Minka-Manifest')
+  }, destination)
+  if (original !== manifest) throw Error('Original design lost')
+  result.manual.replacement = after
+  result.checks.push(
+    'Material change compares five semantic groups, approves r2 independently and preserves the original r1 reader',
+  )
   await c2.close()
   await context.close()
   if (messages.length)

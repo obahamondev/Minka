@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DesignDelta from './DesignDelta.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { FileJson, ArrowRight } from 'lucide-vue-next'
 import Button from './ui/button/Button.vue'
@@ -193,6 +194,7 @@ async function send(commit: boolean) {
           <span class="mono break">{{ tr('Manifest', 'Manifiesto') }} · {{ review.manifest_digest }}</span>
           <span class="mono break">Spec · {{ review.spec_digest }}</span>
         </div>
+        <DesignDelta v-if="review.diff" :value="review.diff" :lang="lang" />
         <label class="checkbox"
           ><input type="checkbox" :disabled="pending" v-model="accepted" />{{
             tr(

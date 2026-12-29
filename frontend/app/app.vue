@@ -42,6 +42,7 @@ import IdentityLinks from './components/IdentityLinks.vue'
 import ChangeReview from './components/ChangeReview.vue'
 import ImpactDetails from './components/ImpactDetails.vue'
 import PackageCheck from './components/PackageCheck.vue'
+import DesignDelta from './components/DesignDelta.vue'
 import { hasPackage, reviewTarget } from './artifact'
 import StageBoard from './components/StageBoard.vue'
 import InfinityGraph from './components/InfinityGraph.vue'
@@ -1846,6 +1847,39 @@ onBeforeUnmount(() => {
                   )
                 }}
               </p>
+              <details
+                class="design-edit"
+                v-if="
+                  detail.review &&
+                  canEdit &&
+                  !detail.read_only &&
+                  currentTicket.creator === session.user.id &&
+                  currentTicket.scope.revision === revisions[0]?.revision &&
+                  detail.plan?.digest === onboarding.plan?.digest
+                "
+                :key="base + currentTicket.revision_digest"
+              >
+                <summary>{{ tr('Draft a design change', 'Proponer un cambio al diseño') }}</summary>
+                <p class="muted">
+                  {{
+                    tr(
+                      'The current package stays in the history. A material change requires an impact preview, a revised design and a separate reviewer.',
+                      'El paquete actual queda en el historial. Un cambio material requiere revisar el impacto, proponer un diseño y obtener la decisión de otra persona.',
+                    )
+                  }}
+                </p>
+                <ChangeReview
+                  :client="client"
+                  :base="base"
+                  :lang="lang"
+                  :detail="detail"
+                  :actor="session.user.id"
+                  :fresh="snapshotFresh"
+                  :writable="canEdit"
+                  @fail="fail"
+                  @recorded="recordReview"
+                />
+              </details>
               <a
                 v-if="knowledgeLink"
                 class="button button-sm"
@@ -2209,6 +2243,11 @@ onBeforeUnmount(() => {
           decisionOptions.includes('approve') && snapshotFresh && reviewSelected.status === 'pending'
         "
         @reviewed="reviewedManifest = $event"
+      />
+      <DesignDelta
+        v-if="reviewSelected.kind === 'design' && reviewSelected.proposal.diff"
+        :value="reviewSelected.proposal.diff"
+        :lang="lang"
       />
       <ImpactDetails v-if="reviewSelected.proposal.impact" :value="reviewSelected.proposal" :lang="lang" />
       <details>

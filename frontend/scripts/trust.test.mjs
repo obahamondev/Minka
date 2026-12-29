@@ -1,4 +1,5 @@
-import { reviewTarget, verifyReview } from '../app/artifact.ts'
+import { changedFields } from '../app/delta.ts'
+import { reviewTarget, verifyReview, designDraft } from '../app/artifact.ts'
 import { createHash } from 'node:crypto'
 import { reconcile, rollup } from '../app/meter.ts'
 import { linkInProject, matchesRevision, readRevision, revisionHref } from '../app/revision.ts'
@@ -376,4 +377,89 @@ test('design approval binds the project, revision, request and both actual file 
   assert.deepEqual(calls, [doc.links.manifest_url, doc.links.reader_es])
   for (tamper of [doc.links.manifest_url, doc.links.reader_es])
     await assert.rejects(execute(), /review_digest_mismatch/)
+})
+
+test('design delta pairs ER rows by stable identity and keeps explicit empty values', () => {
+  const before = {
+    entities: [
+      {
+        id: 'products',
+        fields: [
+          { id: 'sku', constraint: 'unique' },
+          { id: 'color', constraint: '' },
+        ],
+      },
+    ],
+  }
+  const after = {
+    entities: [
+      {
+        id: 'products',
+        fields: [
+          { id: 'size', constraint: 'positive' },
+          { id: 'color', constraint: '' },
+          { id: 'sku', constraint: 'stable' },
+        ],
+      },
+    ],
+  }
+  const rows = changedFields({ before, after })
+  assert.equal(rows.length, 3)
+  assert.deepEqual(
+    rows.find((v) => v.name.endsWith('sku · constraint')),
+    { name: 'entities · products · fields · sku · constraint', before: 'unique', after: 'stable' },
+  )
+  assert.equal(
+    rows.some((r) => r.name.includes('color')),
+    false,
+  )
+  assert.equal(changedFields({ before: '', after: undefined })[0].before, '""')
+})
+
+test('a verified source creates an editable draft without carrying an approval or accepting a stale ticket', async (t) => {
+  const base = '/api/v1/workspaces/w/projects/p',
+    signal = new AbortController().signal
+  const hash = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+  const input = {
+    Project: 'p',
+    Revision: 'r1',
+    Criteria: [{ ID: 'AC-01', Expected: 'Old', Check: 'preserved' }],
+  }
+  const doc = JSON.stringify(input)
+  const index = JSON.stringify({
+    schema: 'design-review.v1',
+    renderer: 'minka-design.v1',
+    status: 'planned',
+    spec_digest: hash(doc),
+    scope: { workspace: 'w', project: 'p', ticket: 'T', revision: 'r1' },
+    artifacts: {
+      'architecture.json': { media_type: 'application/json', bytes: doc.length, sha256: hash(doc) },
+    },
+  })
+  const digest = hash(index)
+  let count = 0
+  t.mock.method(globalThis, 'fetch', async (path, opts) => {
+    assert.equal(opts.redirect, 'error')
+    assert.equal(opts.cache, 'no-store')
+    assert.equal(opts.method, undefined)
+    const data = path.endsWith('/architecture.json') ? doc : index
+    count++
+    return new Response(data, {
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Minka-Manifest': digest,
+        'X-Minka-Digest': hash(data),
+      },
+    })
+  })
+  await assert.rejects(designDraft(base, 'T', 2, digest, [], signal), /invalid_review_manifest/)
+  await assert.rejects(designDraft(base, 'Other', 1, digest, [], signal), /invalid_review_manifest/)
+  await assert.rejects(designDraft(base, 'T', 1, digest, ['New', 'Extra'], signal), /invalid_revision/)
+  const result = JSON.parse(await designDraft(base, 'T', 1, digest, ['New'], signal))
+  assert.deepEqual(result, {
+    Project: 'p',
+    Revision: 'r2',
+    Criteria: [{ ID: 'AC-01', Expected: 'New', Check: 'preserved' }],
+  })
+  assert.equal(count, 6)
 })
