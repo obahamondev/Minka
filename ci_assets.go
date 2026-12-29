@@ -5,7 +5,7 @@ import "embed"
 // Integration evidence is compared with the reviewed entry points embedded in
 // this executable. These bytes are never executed by the receipt verifier.
 //
-//go:embed .github/workflows/product-integration.yml .github/workflows/minka-ci.yml ci/check-catalog-policies.sh
+//go:embed .github/workflows/product-integration.yml .github/workflows/minka-ci.yml ci/check-catalog-policies.sh ci/check-postgres.sh
 //go:embed .github/workflows/minka-ui-check.yml frontend/scripts/smoke.mjs frontend/scripts/guide/export.mjs frontend/scripts/scale.mjs internal/console/scale_test.go
 //go:embed frontend/scripts/pilot.mjs frontend/scripts/verify-pilot.mjs internal/portable/history/pilot-42.json
 //go:embed .github/workflows/minka-native-check.yml ci/package-operator.sh ci/check-console.go

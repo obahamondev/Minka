@@ -14,6 +14,8 @@ on:
       - 'internal/portable/revision.go'
       - 'internal/portable/catalog_archive.go'
       - 'internal/console/tls.go'
+      - 'internal/store/**'
+      - 'internal/console/transitions.go'
       - 'ci/check-console.go'
       - 'ci/package-operator.sh'
       - 'cmd/minka-import-pilot/**'
