@@ -113,15 +113,23 @@ func (q *request) compare(t Ticket, p Plan, plan phase.Plan, m design.Manifest) 
 	}
 	return &reviewDelta{delta, &impact}, nil
 }
+
+const manualPreview = "console.design.preview.v1"
+
 func importDesign(q *request) (any, error) {
+	preview := q.r.Pattern == "POST "+ticket+"/designs/preview"
 	var v struct {
-		Origin   string       `json:"origin"`
-		Revision int64        `json:"revision"`
-		Input    string       `json:"revision_digest"`
-		Policy   string       `json:"policy_digest"`
-		Design   phase.Design `json:"design"`
+		Origin   string        `json:"origin"`
+		Revision int64         `json:"revision"`
+		Input    string        `json:"revision_digest"`
+		Policy   string        `json:"policy_digest"`
+		Design   *phase.Design `json:"design"`
+		Source   string        `json:"design_json"`
+		Preview  string        `json:"preview_digest"`
+		Manifest string        `json:"manifest_digest"`
+		Accepted bool          `json:"accepted"`
 	}
-	if q.decode(&v) != nil || v.Origin != "manual" {
+	if q.decode(&v) != nil || v.Origin != "manual" || (v.Design == nil) == (v.Source == "") {
 		return nil, domain.ErrInvalid
 	}
 	t, p, e := q.current(0)
@@ -137,7 +145,28 @@ func importDesign(q *request) (any, error) {
 	if e = q.active(t, p); e != nil || v.Revision != t.Scope.Revision || t.Digest != v.Input || p.Digest != v.Policy {
 		return nil, domain.ErrStale
 	}
-	plan, e := q.compileReview(t, p, v.Design)
+	// The browser submits the original document as text so duplicate keys and
+	// case collisions reach the same strict decoder as a native API request.
+	// The existing typed import is still an unapproved review input.
+	if preview || v.Design != nil {
+		if preview && v.Design != nil || v.Preview != "" || v.Manifest != "" || v.Accepted {
+			return nil, domain.ErrInvalid
+		}
+	}
+	if v.Source != "" {
+		v.Design = &phase.Design{}
+		if domain.Strict([]byte(v.Source), v.Design) != nil || domain.Sensitive([]byte(v.Source)) {
+			return nil, domain.ErrInvalid
+		}
+		normalized, err := json.Marshal(v.Design)
+		if err != nil || domain.Sensitive(normalized) {
+			return nil, domain.ErrInvalid
+		}
+		if !preview && (!v.Accepted || !domain.Digest(v.Manifest) || !domain.Digest(v.Preview)) {
+			return nil, domain.ErrDenied
+		}
+	}
+	plan, e := q.compileReview(t, p, *v.Design)
 	if e != nil {
 		return nil, e
 	}
@@ -154,6 +183,31 @@ func importDesign(q *request) (any, error) {
 	delta, e := q.compare(t, p, plan, m)
 	if e != nil {
 		return nil, e
+	}
+	if v.Source != "" {
+		binding := []string{domain.Hash([]byte(v.Source)), digest}
+		if preview {
+			var exists bool
+			if err := q.tx.QueryRow("SELECT EXISTS(SELECT 1 FROM designs WHERE workspace=? AND project=? AND ticket=? AND revision=?)", q.w, q.p, q.t, v.Revision).Scan(&exists); err != nil {
+				return nil, err
+			}
+			if exists {
+				return nil, domain.ErrConflict
+			}
+			pin, err := q.boundPreview(manualPreview, t, p, binding, q.r.Header.Get("Idempotency-Key"), q.now)
+			if err != nil {
+				return nil, err
+			}
+			return object{"origin": "manual", "revision": v.Revision, "preview_digest": pin, "manifest_digest": digest,
+				"spec_digest": m.Source, "expires": q.now + previewLifetime, "files": len(m.Files), "risk": v.Design.Risk,
+				"criteria": len(v.Design.Criteria), "tasks": len(v.Design.Tasks), "diff": delta, "execution_authorized": false}, nil
+		}
+		if v.Manifest != digest {
+			return nil, domain.ErrStale
+		}
+		if err := q.verifyPreview(manualPreview, t, p, binding, v.Preview); err != nil {
+			return nil, err
+		}
 	}
 	out := designRequest{"manual", digest, m.Subject(), m.Source, q.reviewLinks(v.Revision, digest), v.Design.Criteria, delta}
 	var existing string

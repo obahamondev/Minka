@@ -86,18 +86,17 @@ func (q *request) planGuidance(t Ticket, p Plan, v guidanceInput) (proposal, err
 // The command receipt is committed by once() in the same transaction as the
 // preview. Include the current membership generation so a later re-grant
 // cannot revive a previously issued confirmation.
-func (q *request) previewBinding(t Ticket, p Plan, prop proposal, key string, created int64) (string, error) {
+const guidancePreview = "console.guidance.preview.v1"
+
+func (q *request) boundPreview(purpose string, t Ticket, p Plan, value any, key string, created int64) (string, error) {
 	var membership int64
 	if e := q.tx.QueryRow("SELECT version FROM workspaces WHERE id=?", q.w).Scan(&membership); e != nil {
 		return "", e
 	}
-	return domain.Key("console.guidance.preview.v1", t.Scope, t.Creator, membership, t.Digest, p.Digest, prop, key, created), nil
+	return domain.Key(purpose, t.Scope, t.Creator, membership, t.Digest, p.Digest, value, key, created), nil
 }
 
-func (q *request) requirePreview(t Ticket, p Plan, prop proposal, v guidanceInput) error {
-	if !v.Accepted || !domain.Digest(v.Preview) {
-		return domain.ErrDenied
-	}
+func (q *request) verifyPreview(purpose string, t Ticket, p Plan, value any, pin string) error {
 	var key string
 	var created int64
 	// Scope and user use the same dimensions as request.once. Only the
@@ -105,24 +104,35 @@ func (q *request) requirePreview(t Ticket, p Plan, prop proposal, v guidanceInpu
 	scope := domain.Key(q.r.Pattern+"/preview", q.r.URL.Path+"/preview")
 	e := q.tx.QueryRow(`SELECT request_key,created FROM commands WHERE user_id=? AND scope=?
         AND created>? AND created<=? AND json_extract(CAST(result AS TEXT),'$.preview_digest')=? LIMIT 1`,
-		t.Creator, scope, q.now-previewLifetime, q.now, v.Preview).Scan(&key, &created)
+		t.Creator, scope, q.now-previewLifetime, q.now, pin).Scan(&key, &created)
 	if errors.Is(e, sql.ErrNoRows) {
 		return domain.ErrStale
 	}
 	if e != nil {
 		return e
 	}
-	digest, e := q.previewBinding(t, p, prop, key, created)
+	digest, e := q.boundPreview(purpose, t, p, value, key, created)
 	if e != nil {
 		return e
 	}
-	if digest != v.Preview {
+	if digest != pin {
 		return domain.ErrStale
 	}
+	return nil
+}
+
+func (q *request) requirePreview(t Ticket, p Plan, prop proposal, v guidanceInput) error {
+	if !v.Accepted || !domain.Digest(v.Preview) {
+		return domain.ErrDenied
+	}
+	if e := q.verifyPreview(guidancePreview, t, p, prop, v.Preview); e != nil {
+		return e
+	}
+	digest := v.Preview
 	// A transport retry uses the same Idempotency-Key and replays the result
 	// before entering this function. Reusing the preview under a new key fails.
 	var used int
-	e = q.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM inbox WHERE workspace=? AND project=? AND ticket=? AND revision=?
+	e := q.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM inbox WHERE workspace=? AND project=? AND ticket=? AND revision=?
         AND kind='change' AND json_extract(CAST(proposal AS TEXT),'$.preview_digest')=?)`,
 		q.w, q.p, q.t, t.Scope.Revision, digest).Scan(&used)
 	if e != nil {
@@ -218,7 +228,7 @@ func processGuidance(q *request, preview bool) (any, error) {
 				return out, nil
 			}
 			if preview {
-				digest, e := q.previewBinding(t, p, prop, q.r.Header.Get("Idempotency-Key"), q.now)
+				digest, e := q.boundPreview(guidancePreview, t, p, prop, q.r.Header.Get("Idempotency-Key"), q.now)
 				if e != nil {
 					return nil, e
 				}
