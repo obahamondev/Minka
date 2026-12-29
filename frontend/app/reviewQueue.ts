@@ -1,5 +1,5 @@
 import type { Client } from './api'
-import type { ReviewIndex, ReviewRef, Inbox, TicketRow } from './types'
+import type { ReviewIndex, ReviewRef, Inbox, TicketRow, ReviewMoment } from './types'
 
 const digest = /^sha256:[a-f0-9]{64}$/
 const slug = /^[\w-]+$/
@@ -49,6 +49,29 @@ export async function readIndex(
   return page
 }
 
+// The server projects the same ledger rows as Threads. Equal timestamps
+// are valid because events have second precision. Sequence determines order.
+function validHistory(item: Inbox) {
+  const h = item.history
+  if (!h || typeof h.title !== 'string' || !h.title.trim() || !digest.test(h.revision_digest)) return false
+  const { requested, decided } = h
+  const valid = (event: ReviewMoment) =>
+    !!event &&
+    Number.isSafeInteger(event.sequence) &&
+    event.sequence > 0 &&
+    validDeadline(event.occurred) &&
+    event.occurred < item.expires
+  if (!valid(requested)) return false
+  const done = ['approved', 'rejected', 'answered'].includes(item.status)
+  if (!done) return decided === undefined
+  return (
+    !!decided &&
+    valid(decided) &&
+    decided.sequence > requested.sequence &&
+    decided.occurred >= requested.occurred
+  )
+}
+
 export async function readReview(client: Source, base: string, cursor: string, r: ReviewRef) {
   if (
     !scoped.test(base) ||
@@ -69,6 +92,7 @@ export async function readReview(client: Source, base: string, cursor: string, r
     detail.subject !== r.subject ||
     detail.revision !== r.revision ||
     !validDeadline(detail.expires) ||
+    !validHistory(detail) ||
     ('expires' in r && detail.expires !== r.expires) ||
     ('author' in r && detail.author !== r.author) ||
     ('kind' in r && detail.kind !== r.kind) ||

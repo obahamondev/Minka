@@ -251,6 +251,20 @@ const snapshotFresh = computed(
     streamState.value === 'live' &&
     !busyRead.value,
 )
+const reviewThread = computed(() => {
+  const s = snapshot.value,
+    r = reviewSelected.value
+  if (!s || !r?.history || !snapshotFresh.value) return ''
+  const url = revisionHref(
+    {
+      scope: { workspace: s.workspace, project: s.project, ticket: r.ticket, revision: r.revision },
+      revision_digest: r.history.revision_digest,
+    },
+    'threads',
+  )
+  const pin = readRevision(url)
+  return pin && linkInProject(pin, s) ? url : ''
+})
 const hasPlan = computed(() => !!onboarding.value.plan && onboarding.value.project === project.value)
 const publication = computed(() => onboarding.value.plan?.config?.tracker !== 'local')
 const canPreview = computed(
@@ -2641,7 +2655,13 @@ onBeforeUnmount(() => {
             <Badge :tone="tone(reviewSelected.status)">{{ wording(reviewSelected.status) }}</Badge>
             {{ wording(reviewSelected.kind) }} · r{{ reviewSelected.revision }}
           </div>
-          <h2 id="review-title">{{ reviewTitle(reviewSelected, reviewTitles) || reviewSelected.ticket }}</h2>
+          <h2 id="review-title">
+            {{
+              reviewSelected.history?.title ||
+              reviewTitle(reviewSelected, reviewTitles) ||
+              reviewSelected.ticket
+            }}
+          </h2>
         </div>
         <Button variant="ghost" size="sm" @click="reviewSelected = null" :aria-label="tr('Close', 'Cerrar')"
           ><X :size="18" aria-hidden="true"
@@ -2657,6 +2677,7 @@ onBeforeUnmount(() => {
           :request="reviewSelected"
           :actor="session?.user.id || ''"
           :options="decisionOptions"
+          :thread="reviewThread"
           :fresh="snapshotFresh"
           :lang="lang"
         />

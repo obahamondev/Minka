@@ -37,7 +37,15 @@ export type Snapshot = {
 }
 export type Session = { user: { id: string; name: string }; csrf: string; expires: number; deadline: number }
 export type Draft = { title: string; context: string; requirements: string[]; criteria: string[] }
+export type ReviewMoment = { sequence: number; occurred: number }
+export type ReviewHistory = {
+  title: string
+  revision_digest: string
+  requested: ReviewMoment
+  decided?: ReviewMoment
+}
 export type Inbox = {
+  history?: ReviewHistory
   id: string
   ticket: string
   revision: number
@@ -60,7 +68,7 @@ export type ReviewIndex = {
   pending: number
   as_of: number
   next_expiry: number
-  requests: (Omit<Inbox, 'proposal' | 'responder' | 'answer'> & { recorded_risk: boolean })[]
+  requests: (Omit<Inbox, 'proposal' | 'responder' | 'answer' | 'history'> & { recorded_risk: boolean })[]
 }
 export type Config = {
   tracker: string

@@ -603,7 +603,13 @@ test('copy waits for a reconciled projection and cancels on scope disposal', asy
 test('Inbox pages and decisions stay pinned to the exact cursor and subject', async () => {
   const base = '/api/v1/workspaces/test/projects/project',
     cursor = 'test.project.99'
+  const history = {
+    title: 'Original',
+    revision_digest: 'sha256:' + '3'.repeat(64),
+    requested: { sequence: 40, occurred: 9 },
+  }
   const item = {
+    history,
     id: 'z'.repeat(26),
     subject: 'sha256:' + '1'.repeat(64),
     ticket: 'T-7',
@@ -623,7 +629,7 @@ test('Inbox pages and decisions stay pinned to the exact cursor and subject', as
     pin: 'sha256:' + '2'.repeat(64),
     as_of: 10,
     next_expiry: 20,
-    requests: [item],
+    requests: [{ ...item, history: undefined, allowed_decisions: undefined }],
   }
   const calls = []
   const client = (result) => ({
@@ -646,11 +652,34 @@ test('Inbox pages and decisions stay pinned to the exact cursor and subject', as
   await assert.rejects(readIndex(client(index), base, 'another.tenant.1', 1, index))
   assert.equal(await readReview(client(item), base, cursor, item), item)
   assert.equal(calls.pop(), base + '/inbox/' + item.id + '?at=' + cursor)
+  const recorded = {
+    ...item,
+    status: 'approved',
+    allowed_decisions: [],
+    history: { ...history, decided: { sequence: 41, occurred: 9 } },
+  }
+  assert.equal(await readReview(client(recorded), base, cursor, item), recorded)
+  for (const decided of [
+    undefined,
+    { sequence: 40, occurred: 10 },
+    { sequence: 39, occurred: 10 },
+    { sequence: 41, occurred: 20 },
+    { sequence: 41, occurred: 8 },
+  ]) {
+    await assert.rejects(
+      readReview(client({ ...recorded, history: { ...history, decided } }), base, cursor, item),
+    )
+  }
   for (const delta of [
     { id: 'y'.repeat(26) },
     { revision: 4 },
     { subject: 'sha256:' + '0'.repeat(64) },
     { ticket: 'T-8' },
+    { history: null },
+    { history: { ...history, title: '' } },
+    { history: { ...history, revision_digest: 'bad' } },
+    { history: { ...history, requested: { sequence: 0, occurred: 9 } } },
+    { history: recorded.history },
     { expires: 30 },
     { expires: 8640000000001 },
     { kind: 'needs_input' },

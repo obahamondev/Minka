@@ -354,7 +354,7 @@ try {
   )
   await authorReview.locator('.decision-brief summary').click()
   await expect(authorReview.locator('.decision-brief dd')).toContainText([acknowledged.request.subject])
-  await expect(authorReview.locator('.decision-brief time')).toHaveAttribute(
+  await expect(authorReview.locator('.decision-brief .deadline time')).toHaveAttribute(
     'datetime',
     new Date(item.expires * 1000).toISOString(),
   )
@@ -682,12 +682,45 @@ try {
   const approvedRow = p2.locator('.ticket-row').first()
   await approvedRow.focus()
   await p2.keyboard.press('Enter')
-  await expect(review.getByRole('heading', { name: item.ticket, exact: true })).toBeVisible()
+  await expect(review.getByRole('heading', { name: 'Verify health endpoint', exact: true })).toBeVisible()
   await expect(review.locator('.outcome')).toContainText(
     'Reviewed the affected inputs in this synthetic intake',
   )
   await expect(review.getByLabel('Decision reason')).toHaveCount(0)
   await expect(review.getByRole('button', { name: 'Approve reviewed request' })).toHaveCount(0)
+  const firstMoment = item.history.requested
+  const trail = review.locator('.review-stamps li')
+  await expect(trail).toHaveCount(2)
+  await expect(trail.first()).toHaveAttribute('data-review-seq', String(firstMoment.sequence))
+  const lastSequence = Number(await trail.last().getAttribute('data-review-seq'))
+  if (!Number.isSafeInteger(lastSequence) || lastSequence <= firstMoment.sequence)
+    throw Error('Unordered decision history')
+  const openThread = review.getByRole('link', { name: 'View thread · r1' })
+  await expect(openThread).toHaveAttribute('href', pin.replace('/board', '/threads'))
+  const [oldThread] = await Promise.all([c2.waitForEvent('page', { timeout: 10000 }), openThread.click()])
+  try {
+    const timeline = oldThread.locator('.conversation')
+    await expect(timeline.getByRole('link', { name: 'Thread link · r1' })).toHaveAttribute(
+      'href',
+      pin.replace('/board', '/threads'),
+      { timeout: 12000 },
+    )
+    for (const seq of [firstMoment.sequence, lastSequence]) {
+      const entry = timeline.locator(`[data-seq="${seq}"]`)
+      const stamp = review.locator(`[data-review-seq="${seq}"] time`)
+      const expected = await stamp.getAttribute('datetime')
+      if (!expected) throw Error('Missing event time')
+      await expect(entry.locator('time')).toHaveAttribute('title', expected)
+    }
+    await expect(timeline.locator(`[data-seq="${lastSequence}"]`)).toContainText(
+      'Reviewed the affected inputs in this synthetic intake',
+    )
+  } finally {
+    await oldThread.close()
+  }
+  result.checks.push(
+    'The historical approval opens the r1 thread and both event sequences and times agree after r2',
+  )
   await p2.screenshot({ path: join(out, 'minka-recorded.png'), animations: 'disabled' })
   await p2.setViewportSize({ width: 390, height: 844 })
   await review.locator('.decision-brief summary').click()

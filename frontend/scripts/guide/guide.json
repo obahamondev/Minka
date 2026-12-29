@@ -77,8 +77,8 @@
     "Decisión",
     "What if the reply is lost?",
     "¿Qué pasa si se pierde la respuesta?",
-    "Chrome discarded the acknowledgment after the approval reached Go. The console read the recorded decision and reason without submitting twice. The old request is read only.",
-    "Chrome descartó la respuesta cuando Go ya había registrado la aprobación. La consola recuperó la decisión y su motivo sin repetir el envío. La solicitud anterior queda disponible para consulta."
+    "Chrome discarded the acknowledgment after the approval reached Go. The console read the recorded decision and reason without submitting twice. Its original title, event numbers and times still match the r1 thread after r2.",
+    "Chrome descartó la respuesta cuando Go ya había registrado la aprobación. La consola recuperó la decisión y su motivo sin repetir el envío. Tras el cambio a r2, el título original y los eventos con sus horas siguen vinculados a r1."
   ],
   [
     "policy",

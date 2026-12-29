@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Clock3, Fingerprint } from 'lucide-vue-next'
+import { Clock3, Fingerprint, ArrowUpRight } from 'lucide-vue-next'
+import { labelFor } from '../labels'
 import type { Inbox } from '../types'
 import { recordedOutcome, reviewHint } from '../reviewQueue'
 const props = defineProps<{
@@ -9,13 +10,14 @@ const props = defineProps<{
   actor: string
   fresh: boolean
   options: string[]
+  thread: string
 }>()
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const state = computed(() => reviewHint(props.request, props.actor, props.options, props.fresh))
 const outcome = computed(() => recordedOutcome(props.request))
-const deadline = computed(() => new Date(props.request.expires * 1000))
-const clock = computed(() =>
-  deadline.value.toLocaleString(props.lang === 'es' ? 'es-PE' : 'en-US', {
+const iso = (v: number) => new Date(v * 1000).toISOString()
+const when = (v: number) =>
+  new Date(v * 1000).toLocaleString(props.lang === 'es' ? 'es-PE' : 'en-US', {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -23,8 +25,16 @@ const clock = computed(() =>
     minute: '2-digit',
     second: '2-digit',
     timeZoneName: 'short',
-  }),
-)
+  })
+const deadline = computed(() => iso(props.request.expires))
+const events = computed(() => {
+  const h = props.request.history
+  if (!h) return []
+  const stamps = [{ ...h.requested, label: tr('Requested', 'Solicitada') }]
+  if (h.decided && outcome.value)
+    stamps.push({ ...h.decided, label: labelFor(props.request.status, props.lang) })
+  return stamps
+})
 const guidance = computed(
   () =>
     ({
@@ -90,10 +100,32 @@ const guidance = computed(
         )
       }}
     </p>
+    <ol
+      v-if="events.length"
+      class="review-stamps"
+      :aria-label="tr('Review events', 'Eventos de la revisión')"
+    >
+      <li v-for="event in events" :key="event.sequence" :data-review-seq="event.sequence">
+        <strong
+          >{{ event.label }} <span class="mono">#{{ event.sequence }}</span></strong
+        >
+        <time :datetime="iso(event.occurred)">{{ when(event.occurred) }}</time>
+      </li>
+    </ol>
     <div class="deadline">
       <Clock3 :size="15" aria-hidden="true" /><span>{{ tr('Review deadline', 'Plazo de revisión') }}</span>
-      <time :datetime="deadline.toISOString()">{{ clock }}</time>
+      <time :datetime="deadline">{{ when(request.expires) }}</time>
     </div>
+    <a
+      v-if="thread && fresh"
+      class="revision-source"
+      :href="thread"
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      {{ tr('View thread', 'Abrir hilo') }} · r{{ request.revision }}
+      <ArrowUpRight :size="16" aria-hidden="true" />
+    </a>
     <details>
       <summary>
         <Fingerprint :size="16" aria-hidden="true" />
@@ -113,7 +145,11 @@ const guidance = computed(
         <dt>{{ tr('Exact subject', 'Huella de la solicitud') }}</dt>
         <dd>{{ request.subject }}</dd>
         <dt>{{ tr('Deadline in UTC', 'Plazo en UTC') }}</dt>
-        <dd>{{ deadline.toISOString() }}</dd>
+        <dd>{{ deadline }}</dd>
+        <template v-if="request.history"
+          ><dt>{{ tr('Revision digest', 'Huella de la revisión') }}</dt>
+          <dd>{{ request.history.revision_digest }}</dd></template
+        >
       </dl>
     </details>
   </section>
@@ -158,6 +194,40 @@ const guidance = computed(
 .outcome strong:not(:first-child) {
   display: block;
   margin-top: 12px;
+}
+.review-stamps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 10px;
+}
+.review-stamps li {
+  padding-inline-start: 11px;
+  border-inline-start: 2px solid var(--brand2);
+  font-size: 0.86rem;
+  min-width: 0;
+}
+.review-stamps li:last-child:not(:first-child) {
+  border-color: var(--brand);
+}
+.review-stamps .mono {
+  color: var(--brand);
+  font-size: 0.8rem;
+}
+.review-stamps time {
+  display: block;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.revision-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  color: var(--brand);
+  font-weight: 700;
 }
 .deadline {
   display: flex;
