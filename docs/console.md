@@ -1,0 +1,65 @@
+# Private control API
+
+The service is a Go binary with embedded workflow definitions, SQL migrations and a brand icon. It serves the REST API, scoped event streams and compiler-generated review documents on one HTTPS origin. The integrated Nuxt workspace remains gated on a verified pilot. Root and readiness return JSON. The worker, signer, checker and provider authentication are separate.
+
+## Reproduce the local check
+
+Use Linux with Git, Go 1.26.12, a C compiler, SQLite build prerequisites, readelf and jq. Start from a clean checkout. The Go smoke program is optional after installation.
+
+```sh
+go mod download
+go mod verify
+bash ci/prepare-operator.sh
+go run ci/check-console.go -operator ./bin/minka
+```
+
+Expect one local queued ticket, seven phases, ten verified files, a resumed SSE stream, HTTP 401 on export after logout and zero provider turns. The [smoke program](../ci/check-console.go) uses a random temporary identity and a new working directory. It validates the server certificate. It does not read account settings or use third-party credentials.
+
+## Persistent local account
+
+From the intended private working directory, run the following in Bash. Use a unique password with at least 12 characters and at most 1,024 bytes. The command rejects passwords on the command line and interactive stdin. A password manager can also pipe the value directly.
+
+```sh
+set +x
+umask 077
+read -rs -p 'New owner password: ' MINKA_INPUT
+printf '\n'
+printf '%s\n' "$MINKA_INPUT" | ./bin/minka user init -name owner -password-stdin
+unset MINKA_INPUT
+./bin/minka serve
+```
+
+The first operator action creates one local account. A second `init` is rejected. Each workspace belongs to its creator. Use `user add` with the same private input method to provision additional identities. Provisioning alone grants no workspace or project access. `user revoke -name NAME` revokes all active sessions for that account. It does not remove the account.
+
+The default state directory is `.minka/console`. Specify `-state PRIVATE_DIR` consistently for a different location. Keep it owner-only and off shared filesystems. `console.sqlite` contains identities, hashed session handles, short-lived sign-in challenges, access decisions, drafts, review files and events. Distinct project subdirectories contain the existing versioned workflow ledger. Protect the whole directory. A workflow-only backup excludes the identity and review database. Stop the service and take a consistent private copy of all files before upgrading. A newer or foreign database is rejected.
+
+A local installation creates a private TLS leaf and key for loopback. From a second terminal, pin the certificate explicitly.
+
+```sh
+curl --fail --cacert .minka/console/loopback.crt https://127.0.0.1:8443/readyz
+```
+
+Do not disable certificate verification or install an unreviewed trust root. The loopback certificate lasts 90 days. For rotation, supply a matching operator-issued chain and private key with `-tls-cert` and `-tls-key` and distribute the new public pin. Hosted mode requires `-mode hosted`, an explicit `-origin https://HOST`, an appropriate `-listen IP:PORT` and a matching operator TLS pair. Configure a private authenticated perimeter and session-aware logging before exposure. No forwarded authorization or wildcard origin is trusted. Never log cookies, authorization codes, CSRF values, request bodies or issuer secrets.
+
+Account verifier format v1 uses Argon2id with 64 MiB, three iterations, two lanes and a random 16-byte salt. Google and Microsoft use OIDC. GitHub user login uses an OAuth App. See [provider configuration](specs/login-providers.md) for explicit registration and subject linking. No login can authorize writing to a tracker. Never supply a Codex profile to these commands.
+
+## API journey
+
+Prefix all routes with `/api/v1`. Always use HTTPS. POST requests require the exact `Origin` and `application/json`. The session cookie is Secure, HttpOnly, SameSite Strict and host-only. Return the `csrf` value from login or session in `X-CSRF-Token` for authenticated POSTs. Use `Idempotency-Key` with a unique random value per business command. When retrying, keep the key and body bytes identical. A different body under the same key returns 409. The server rechecks membership before replay.
+
+1. `POST /auth/login` accepts `name` and `password`. `GET /session` identifies the user. `POST /auth/renew` rotates the cookie and CSRF value. `POST /auth/logout` removes the session. Both take an empty object. Sessions expire after 30 minutes and cannot be renewed beyond eight hours.
+2. `GET /onboarding` reports the next step, current selection and any private draft. `GET /workspaces` lists memberships and their versions. `POST /workspaces` with `name` creates a workspace. Under `/workspaces/{workspace}`, list or create `/projects` with GET or POST. Select an existing project with `POST /projects/{project}/select` and an empty object.
+3. The owner replaces a user's grant with `POST /workspaces/{workspace}/members`. Supply `name`, `expected_version`, `role` and an array of `projects`. Editor and viewer require explicit project IDs. Admin applies to every project. Use `remove` and an empty array for revocation. Only the workspace owner can grant rights. An administrator cannot approve their own proposals.
+4. Under `/workspaces/{workspace}/projects/{project}`, send `POST /configure` with the current `expected_version` and a `config` object. The [typed configuration](../internal/console/config.go) pins the repository, branch, source SHA, model alias, tracker, allowed files and checks, manual gates and budget. Changes append a version. The current service permits zero cloud spend and no production execution. A submitted repository reference remains unverified until bound to independent evidence.
+5. `POST /tickets/preview` accepts `expected_version` and `draft` containing `title`, `context`, `requirements` and `criteria`. Send the returned `digest` to `POST /tickets/confirm` within 15 minutes. A repeated confirmation maps to one ticket. With `tracker=local` no external issue is created. An unavailable external binding blocks the operation. Read the project `/snapshot` and `/tickets/{ticket}` for current evidence.
+6. `GET /events?cursor=CURSOR` streams ordered metadata from the same project. Use `Last-Event-ID` on reconnect. `once=1` returns a bounded page. Reload a snapshot on a gap, HTTP 410 or a reset event. For snapshots with `next_after`, continue with `after` and `at` set to the returned ID and cursor. Revoked or expired readers lose access. Events contain public identifiers and evidence hashes. Token counts, cost and ETA remain unavailable without measurements.
+7. `POST /tickets/{ticket}/designs` accepts `origin` set to `manual`, the current `revision`, `revision_digest`, `policy_digest` and the typed `design`. Match the pinned project, `rN` revision, budget, branch base, checks and paths. The requirement is the space-joined ticket requirements. Criteria IDs start at `AC-01` and their expected outcomes must match the confirmed criteria in order. [The smoke example](../ci/check-console.go) supplies all fields. A different package cannot overwrite that revision. The response includes protected reader, manifest and download links. A read rechecks membership, revision, file allowlist and each digest. Treat downloads as confidential copies.
+8. `POST /tickets/{ticket}/guidance` accepts `revision`, `revision_digest` and a `message` with optional `justification`, `restart_node` and revised `after` criteria. A compatible question can return the current criteria with no state change. Input requests and material proposals appear in `GET /inbox`. Submit `revision`, exact `subject`, `decision`, `reason` and any `answer` to `POST /inbox/{id}/decision`. A requester answers their own input request. For a change or design, a different authorized owner or admin may approve or reject. Approval preserves the prior revision and its evidence. A subsequent design includes a semantic diff. `GET /tickets/{ticket}/revisions` and `?revision=N` retain history.
+
+The console admits into an intake-only engine profile. It cannot issue a developer permit, claim the technical gate for an agent, promote a release or deploy. There is no direct stage mutation endpoint. A manual document review records intent only. A real worker must independently observe and authorize the pinned SPEC manifest. See [the operator prerequisites](specs/worker.md#installing-the-linux-supervisor).
+
+## Recovery and limits
+
+A confirmation commits a local admission intent. Delivery to the engine uses an immutable normalized item and a deterministic delivery key. A crash between databases may leave a pending row. Startup reconciles up to 128 local intents and a retried confirmation processes a bounded project batch. If `X-Minka-Reconciliation: pending` is present, inspect the ticket and operator state before retrying the same command. The engine's run identity remains stable. Standalone PostgreSQL workflow support does not migrate this SQLite identity directory.
+
+The current control plane is for a private, single-node installation. Identity-provider tests use synthetic signed responses. Automatic hosted tenancy, automatic model execution, unrestricted exports and a production deployment have not been verified.

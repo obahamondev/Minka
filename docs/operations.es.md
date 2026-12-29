@@ -19,14 +19,15 @@ minka validate
 minka validate -workflow workflows/codex-pilot.yaml
 ```
 
-El binario incluye los dos flujos y un ticket de ejemplo. Sin argumentos de archivo puede usarse desde otro directorio. Los ejemplos con `testdata/` o `workflows/` parten de la raíz del repositorio. El comando `version` permite contrastar el commit compilado y el indicador `modified` con el árbol de trabajo.
+El binario incluye las definiciones de flujo, un ticket de ejemplo y la API de control. La [guía de acceso](console.md) explica el arranque HTTPS, los permisos, la comprobación del binario empaquetado y la separación del supervisor. Sin argumentos de archivo puede usarse desde otro directorio. Los ejemplos con `testdata/` o `workflows/` parten de la raíz del repositorio. El comando `version` permite contrastar el commit compilado y el indicador `modified` con el árbol de trabajo.
 
 ## Revisar una arquitectura
 
 ```sh
 umask 077
 ROOT=$(mktemp -d)
-minka plan -design testdata/catalog-design.json -policy testdata/catalog-policy.json \
+minka plan -workspace example -ticket testdata/catalog-ticket.json \
+  -design testdata/catalog-design.json -policy testdata/catalog-policy.json \
   -out "$ROOT/plan" > "$ROOT/plan.json"
 jq '{authorized, bundle, assessment: .plan.Assessment, order: [.plan.OrderedTasks[].ID]}' "$ROOT/plan.json"
 cat "$ROOT/plan/spec.md"

@@ -9,9 +9,25 @@ Minka records which requirement, source revision and test result belong together
 
 **[Read the engineering case study](docs/case-study.md)** · [Presentation PDF](docs/Minka-case-study.pdf) · [Saved local receipt](docs/sample/receipt.json) · [Hosted CI receipt](docs/sample/ci.json)
 
-**Current scope.** The four-step example runs locally without credentials. The supervised Codex ticket is awaiting an authorized worker. The operator console is specified and cloud delivery is experimental. No production deployment is claimed.
+**Current scope.** The four-step example runs locally without credentials. The supervised Codex ticket is awaiting an authorized worker. The TLS control API accepts scoped local tickets and serves review documents. The integrated console awaits the supervised pilot. Cloud delivery is experimental. No production deployment is claimed.
 
 [Guía en español](docs/demo.es.md) · [Instalación, operación y recuperación](docs/operations.es.md) · [Acceptance and evidence for all 17 inputs](docs/acceptance.md)
+
+## Inspect a proposed design
+
+The [CAT-17 source](testdata/catalog-design.json) is a single synthetic architect answer. Minka derives the technical spec, functional brief, directed architecture and ER summary from it. There is no second model call. The [review guide](docs/specs/design-artifacts.md) describes the binding and remaining UI work.
+
+[Architecture](docs/sample/catalog/architecture.svg) · [Data model](docs/sample/catalog/data-model.svg) · [Functional overview](docs/sample/catalog/functional.md) · [Technical spec](docs/sample/catalog/spec.md) · [Manifest](docs/sample/catalog/review-manifest.json)
+
+## Start the private control API
+
+```sh
+go mod download
+bash ci/prepare-operator.sh
+go run ci/check-console.go -operator ./bin/minka
+```
+
+The smoke program runs the packaged executable outside the source tree, generates an ephemeral account, verifies the loopback certificate, checks one durable local admission, fetches ten hash-checked files and verifies SSE resume and logout. It deletes its private temporary state on exit. For a persistent installation follow the [account and API guide](docs/console.md). No user registration, account linking, issue writing or agent execution is enabled implicitly. The operator supervisor remains a [separate Linux service](docs/specs/worker.md#installing-the-linux-supervisor).
 
 ## Development evidence
 
@@ -61,12 +77,13 @@ The example accepts a bounded requirement of the form `GET /ready returns 200 wi
 ## Review an architecture without executing it
 
 ```sh
-./minka plan -design testdata/catalog-design.json -policy testdata/catalog-policy.json -out catalog-plan
+./minka plan -workspace example -ticket testdata/catalog-ticket.json \
+  -design testdata/catalog-design.json -policy testdata/catalog-policy.json -out catalog-plan
 cat catalog-plan/spec.md
 cat catalog-plan/delivery-plan.json
 ```
 
-The catalog example validates a proposed Go service, a managed PostgreSQL migration and explicit criteria. It writes a specification, architecture, acceptance matrix and ordered delivery plan. Missing cost data and database changes require manual review. The result cannot authorize a release.
+The catalog example validates a proposed Go service, a managed PostgreSQL migration and explicit criteria. Open `catalog-plan/review.html` or `review.es.html` from the extracted folder. The manifest binds the ticket revision, policy, source answer and ten derived or canonical artifacts. The CLI reports `authorized=false`. A local document alone grants no development or release permission.
 
 ## Codex readiness
 

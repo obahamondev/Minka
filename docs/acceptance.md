@@ -68,3 +68,18 @@ The [project contract](specs/project.md), [tracker scopes](specs/trackers.md), [
 ## Design-review package revision · 29 December 2026
 
 The [design-artifacts delta](specs/design-artifacts.md) adds D01–D06 to existing requirements; they are pending acceptance, not evidence. Map to 03 (technical spec plus semantic architecture, ER and functional brief; validated before Development), 04/05 (same revision and independent QA), 08 (official vendor icons with provenance and license), 09 (impact/diff across four artifacts and scoped replan), CROSS-01/02 (gate and immutable manifest), CROSS-03 (bounded structured output; small agents consume typed events without mutation authority), CROSS-04 (tenant/auth and sanitized exports), CROSS-05 (review binds digest and cost), WORKFLOW-MVP and UI-01 (document reader, architecture/ER/overview, icon rendering, approval, links and single-binary packaging). No stage is marked live merely because its documentation or a rendered design exists.
+
+### Evidence added for design and onboarding
+
+These results qualify the pending criteria above. The scope of each check is explicit so that partial coverage cannot be mistaken for a live deployment.
+
+| Criterion | Evidence | Remaining verification |
+|---|---|---|
+| D01 | [One CAT-17 answer](../testdata/catalog-design.json), [compiler and manifest verification](../internal/phase/review.go), [tamper tests](../internal/phase/review_test.go). Every required file is hashed and checked against the revision. | Live architect answer |
+| D02 | Embedded [official HTML5 asset and provenance](../internal/design/icons/NOTICE.md), category fallback, directed API, webhook, enqueue, consumer and read flows, SVG and offline HTML with text controls. | Additional cleared vendor marks, browser interaction and dedicated PNG export in the product |
+| D03 | [ER projection](sample/catalog/data-model.svg), key/type/cardinality and dangling-reference checks. The pilot contract exercises a stateless package. | Observed database reconciliation |
+| D04 | [Scoped review download](../internal/console/designs.go), both document languages and exact manifest links from ticket history and inbox. [Journey test](../internal/console/journey_test.go) denies sibling projects and revoked readers. | Integrated ticket, Knowledge and review tabs. PDF export is optional |
+| D05 | [Changes across all four views](../internal/phase/review_test.go), [affected graph closure](../internal/guidance/plan.go), [stale and missing review rejection](../internal/engine/review_test.go). Immutable historical designs remain readable under current membership. | Live replan and reuse of unaffected agent outputs. A local revision gets a fresh inbox run |
+| D06 | [CLI smoke check](../ci/check-console.go) runs a packaged Go operator with TLS, pinned session, duplicate confirm, local inbox, ten verified files, SSE resume and revoked export. | Independent operator infrastructure, two authorized model sessions, integrated SPA and verified hosted installation |
+
+The identity, onboarding and review paths are covered by `TestCredentialsAndCallback`, `TestScopedJourney`, `TestAdmissionRecovery` and `TestSchemaAndExpiry`. The login providers use signed synthetic identity responses. No external user or tracker connection was made. The [operator backend](../supervisor/operator.go) implements authorization, reservations and process containment. It still requires site-specific authority, isolated transport and Linux containment. Tests cannot supply those capabilities.
