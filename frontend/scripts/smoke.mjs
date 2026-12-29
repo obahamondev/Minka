@@ -302,7 +302,32 @@ try {
   )
     throw Error('Wrong change acknowledgement or unexpected execution authority')
   await expect(page.getByRole('heading', { name: 'Decision inbox' })).toBeVisible()
-  await page.locator('.ticket-row').first().click()
+  const index = await page.evaluate(async (scope) => {
+    const cursor = (await (await fetch(scope + '/snapshot')).json()).cursor
+    const data = await (await fetch(scope + '/inbox/index?at=' + encodeURIComponent(cursor))).json()
+    return (
+      data.cursor === cursor &&
+      data.pending === 1 &&
+      data.total === 1 &&
+      data.requests.length === 1 &&
+      data.requests.every((x) => !('proposal' in x || 'answer' in x || 'allowed_decisions' in x))
+    )
+  }, sent.url().split('/tickets/')[0].slice(origin.length))
+  if (!index) throw Error('Expanded or stale inbox index')
+  const [selected] = await Promise.all([
+    page.waitForResponse(
+      (resp) =>
+        resp.url().includes('/inbox/' + acknowledged.request.id + '?at=') &&
+        resp.request().method() === 'GET',
+    ),
+    page.locator('.ticket-row').first().click(),
+  ])
+  const item = await selected.json()
+  if (!selected.ok() || item.subject !== acknowledged.request.subject || item.allowed_decisions.length !== 0)
+    throw Error('Wrong subject or self decision advice')
+  result.checks.push(
+    'Lightweight scoped inbox index and server-authorized request detail share the same subject',
+  )
   await expect(page.getByRole('dialog').getByText('Impact review')).toBeVisible()
   await expect(page.getByRole('dialog')).toContainText('No decision capability')
   await expect(

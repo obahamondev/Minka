@@ -36,6 +36,8 @@ import PolicyCenter from './components/PolicyCenter.vue'
 import PolicyConfirmation from './components/PolicyConfirmation.vue'
 import DesignSubmission from './components/DesignSubmission.vue'
 import ExecutionEvidence from './components/ExecutionEvidence.vue'
+import DecisionList from './components/DecisionList.vue'
+import { readIndex, readReview } from './reviewQueue'
 import TicketThread from './components/TicketThread.vue'
 import ProjectMetrics from './components/ProjectMetrics.vue'
 import ProjectTimeline from './components/ProjectTimeline.vue'
@@ -67,6 +69,8 @@ import type {
   TicketRow,
   Draft,
   Inbox,
+  ReviewRef,
+  ReviewIndex,
   Config,
   PolicyHistory,
 } from './types'
@@ -85,7 +89,7 @@ const workspaceList = ref<Workspace[]>([]),
   project = ref(''),
   onboarding = ref<Obj>({}),
   snapshot = ref<Snapshot | null>(null),
-  inbox = ref<Inbox[]>([])
+  inbox = ref<ReviewIndex | null>(null)
 const active = ref('overview'),
   detail = ref<Obj | null>(null),
   activity = ref<Obj | null>(null),
@@ -115,8 +119,7 @@ const showTicket = ref(false),
   publishIssue = ref(false),
   confirmPublication = ref(false)
 const reviewedManifest = ref('')
-const decisionOptions = ref<string[]>([]),
-  decidingAccess = ref(false)
+const decisionOptions = ref<string[]>([])
 const reviewSelected = ref<Inbox | null>(null),
   reviewReason = ref(''),
   reviewAnswer = ref('')
@@ -162,7 +165,6 @@ const searched = computed(() =>
   ),
 )
 const filtered = computed(() => searched.value.filter((t) => !stage.value || t.phase === stage.value))
-const pendingReviews = computed(() => inbox.value.filter((r) => r.status === 'pending'))
 const currentTicket = computed(() => detail.value?.ticket || null)
 const inspectorLink = computed(() => revisionHref(currentTicket.value, 'board'))
 const knowledgeLink = computed(() => revisionHref(currentTicket.value, 'knowledge'))
@@ -254,7 +256,7 @@ const {
 } = usePolicyEditor(client, base, onboarding, snapshot, snapshotFresh, canAdmin, split, act, refreshPolicy)
 const pendingCount = computed(
   () =>
-    pendingReviews.value.length +
+    (inbox.value?.pending || 0) +
     (canAdmin.value ? policyData.value?.reviews.filter((r) => r.status === 'pending').length || 0 : 0),
 )
 const clearError = () => {
@@ -288,7 +290,12 @@ function resetScope() {
   clearTimeout(refreshTimer)
   clearTimeout(reconnectTimer)
   snapshot.value = null
-  inbox.value = []
+  inboxRead++
+  readingReview.value = false
+  expiresAt = 0
+  inbox.value = null
+  decisionOptions.value = []
+  reviewedManifest.value = ''
   detail.value = null
   activity.value = null
   revisions.value = []
@@ -632,23 +639,27 @@ async function refreshSnapshot(reconnect = false) {
       list.push(...page.tickets)
       next = page.next_after
     }
-    const box = await client.get<{ requests: Inbox[] }>(scope + '/inbox')
+    const box = await readIndex(client, scope, first.cursor)
     if (token !== gen) return
     const rules = ['owner', 'admin'].includes(first.role)
       ? await client.get<PolicyHistory>(scope + '/guardrails')
       : null
     if (token !== gen || (snapshot.value && first.sequence < snapshot.value.sequence)) return
+    const selected = reviewSelected.value
+    const current = selected ? await readReview(client, scope, first.cursor, selected) : null
+    if (token !== gen || (snapshot.value && first.sequence < snapshot.value.sequence)) return
     first = { ...first, tickets: list, next_after: next }
     snapshot.value = first
-    inbox.value = box.requests
+    showPage(box)
     policyData.value = rules
-    if (reviewSelected.value) {
-      const selected = reviewSelected.value
-      const current = box.requests.find((x) => x.id === selected.id && x.subject === selected.subject)
-      if (!current || current.status !== selected.status || current.revision !== selected.revision) {
-        decisionOptions.value = []
-        reviewSelected.value = current || null
+    if (selected && current && selected === reviewSelected.value) {
+      if (current.status !== selected.status) {
+        reviewedManifest.value = ''
+        reviewAnswer.value = ''
+        reviewReason.value = ''
       }
+      decisionOptions.value = current.allowed_decisions
+      reviewSelected.value = current
     }
     lastSync.value = Date.now()
     if (selection.value) {
@@ -685,6 +696,7 @@ async function refreshSnapshot(reconnect = false) {
       return
     }
     if (e instanceof ApiError && e.status === 410) {
+      streamState.value = 'stale'
       scheduleReconnect(200)
       return
     }
@@ -944,30 +956,50 @@ function allowedDecision(r: Inbox, decision: string) {
     r.expires * 1000 > Date.now()
   )
 }
-async function chooseReview(r: Inbox) {
-  reviewedManifest.value = ''
-  reviewSelected.value = r
-  reviewReason.value = ''
-  reviewAnswer.value = ''
-  decisionOptions.value = []
-  decidingAccess.value = r.status === 'pending'
-  if (!decidingAccess.value) return
-  const scope = base.value
-  const current = () =>
-    scope === base.value && reviewSelected.value?.id === r.id && reviewSelected.value.subject === r.subject
+let inboxRead = 0
+const readingReview = ref(false)
+let expiresAt = 0
+function showPage(page: ReviewIndex) {
+  inbox.value = page
+  expiresAt = page.next_expiry ? performance.now() + Math.max(1, page.next_expiry - page.as_of) * 1000 : 0
+}
+async function reviewRead(fn: (scope: string, page: ReviewIndex, live: () => boolean) => Promise<void>) {
+  if (!snapshotFresh.value || !inbox.value || readingReview.value) return
+  const token = ++inboxRead,
+    scope = base.value,
+    page = inbox.value
+  const live = () => token === inboxRead && scope === base.value && page === inbox.value
+  readingReview.value = true
   try {
-    const info = await client.get<Obj>(`${scope}/tickets/${enc(r.ticket)}/governance?revision=${r.revision}`)
-    if (!current()) return
-    const live = info.requests.find(
-      (x: Obj) =>
-        x.id === r.id && x.revision === r.revision && x.subject === r.subject && x.status === 'pending',
-    )
-    if (live && reviewSelected.value?.status === 'pending') decisionOptions.value = live.allowed_decisions
+    await fn(scope, page, live)
   } catch (e) {
-    if (current()) fail(e)
+    if (!live()) return
+    if (e instanceof ApiError && [403, 404, 409, 410, 412].includes(e.status)) {
+      streamState.value = 'stale'
+      await refreshSnapshot(true)
+    }
+    if (token === inboxRead) fail(e)
   } finally {
-    if (current()) decidingAccess.value = false
+    if (token === inboxRead) readingReview.value = false
   }
+}
+async function changePage(offset: number) {
+  await reviewRead(async (scope, page, live) => {
+    const next = await readIndex(client, scope, page.cursor, offset, page)
+    if (live()) showPage(next)
+  })
+}
+async function chooseReview(r: ReviewRef) {
+  if (reviewSelected.value) return
+  await reviewRead(async (scope, page, live) => {
+    const item = await readReview(client, scope, page.cursor, r)
+    if (!live() || !snapshotFresh.value) return
+    reviewedManifest.value = ''
+    reviewReason.value = ''
+    reviewAnswer.value = ''
+    decisionOptions.value = item.allowed_decisions
+    reviewSelected.value = item
+  })
 }
 async function decide(decision: string) {
   const r = reviewSelected.value
@@ -981,7 +1013,24 @@ async function decide(decision: string) {
       answer: decision === 'answer' ? reviewAnswer.value.trim() : '',
     }
     if (decision === 'approve' && hasPackage(r)) body.manifest_digest = reviewedManifest.value
-    await client.post(`${base.value}/inbox/${enc(r.id)}/decision`, body)
+    const scope = base.value
+    try {
+      await client.post(`${scope}/inbox/${enc(r.id)}/decision`, body)
+    } catch (e) {
+      if (
+        scope === base.value &&
+        e instanceof ApiError &&
+        (e.status === 0 || [403, 404, 408, 409, 410, 412, 425, 429].includes(e.status) || e.status >= 500)
+      ) {
+        decisionOptions.value = []
+        reviewSelected.value = null
+        reviewedManifest.value = ''
+        streamState.value = 'stale'
+        await refreshSnapshot(true)
+      }
+      throw e
+    }
+    if (scope !== base.value) return
     reviewSelected.value = null
     await refreshSnapshot(false)
     notice.value = tr(
@@ -1031,6 +1080,17 @@ onMounted(() => {
   window.addEventListener('hashchange', openRevision)
   void bootstrap()
   sessionTimer = setInterval(() => {
+    if (
+      expiresAt &&
+      performance.now() >= expiresAt &&
+      snapshotFresh.value &&
+      !pending.value &&
+      session.value &&
+      Date.now() / 1000 < session.value.expires
+    ) {
+      expiresAt = 0
+      void refreshSnapshot(false)
+    }
     if (reviewSelected.value?.status === 'pending' && reviewSelected.value.expires * 1000 <= Date.now()) {
       decisionOptions.value = []
       reviewSelected.value.status = 'expired'
@@ -1801,21 +1861,18 @@ onBeforeUnmount(() => {
                   <h2>{{ tr('Decision inbox', 'Bandeja de decisiones') }}</h2>
                   <Badge>{{ pendingCount }} {{ tr('pending', 'pendientes') }}</Badge>
                 </div>
-                <div v-if="!inbox.length && !policyData?.reviews.length" class="empty">
+                <div v-if="!inbox?.total && !policyData?.reviews.length" class="empty">
                   {{ tr('No recorded requests.', 'No hay solicitudes registradas.') }}
                 </div>
-                <ul class="flat-list">
-                  <li v-for="r in inbox" :key="r.id">
-                    <button class="ticket-row" @click="chooseReview(r)">
-                      <div>
-                        <strong>{{ wording(r.kind) }}</strong
-                        ><small class="mono">{{ r.ticket.slice(0, 12) }} · r{{ r.revision }}</small>
-                      </div>
-                      <Badge :tone="tone(r.status)">{{ wording(r.status) }}</Badge
-                      ><small>{{ date(r.expires) }}</small
-                      ><ChevronRight :size="16" />
-                    </button>
-                  </li></ul></Card
+                <DecisionList
+                  v-if="inbox"
+                  :page="inbox"
+                  :busy="readingReview"
+                  :lang="lang"
+                  :fresh="snapshotFresh"
+                  @open="chooseReview"
+                  @page="changePage"
+                /> </Card
             ></template>
           </template>
           <template v-if="detail && ['threads', 'monitoring', 'knowledge'].includes(active)">
@@ -1830,7 +1887,6 @@ onBeforeUnmount(() => {
               :revisions="revisions"
               :activity="activity"
               :actor="session.user.id"
-              :inbox="inbox"
               :fresh="snapshotFresh"
               :writable="canEdit && detail.plan.digest === onboarding.plan?.digest"
               @revision="loadDetail"
@@ -2376,6 +2432,20 @@ onBeforeUnmount(() => {
           ><strong>{{ date(reviewSelected.expires) }}</strong>
         </div>
       </div>
+      <div class="property-grid">
+        <div>
+          <small>{{ tr('Requested by', 'Solicitante') }}</small
+          ><strong class="mono break">{{ reviewSelected.author }}</strong>
+        </div>
+        <div>
+          <small>{{ tr('Ticket', 'Ticket') }}</small
+          ><strong class="mono break">{{ reviewSelected.ticket }}</strong>
+        </div>
+        <div v-if="reviewSelected.responder">
+          <small>{{ tr('Reviewed by', 'Revisado por') }}</small
+          ><strong class="mono break">{{ reviewSelected.responder }}</strong>
+        </div>
+      </div>
       <p class="mono break">{{ reviewSelected.subject }}</p>
       <p class="muted">
         {{
@@ -2406,10 +2476,7 @@ onBeforeUnmount(() => {
         <summary>{{ tr('Exact request', 'Solicitud exacta') }}</summary>
         <pre>{{ JSON.stringify(reviewSelected.proposal, null, 2) }}</pre>
       </details>
-      <p v-if="decidingAccess" role="status">
-        {{ tr('Checking decision permissions…', 'Comprobando permisos de decisión…') }}
-      </p>
-      <form class="stack" v-else-if="decisionOptions.length > 0" @submit.prevent>
+      <form class="stack" v-if="decisionOptions.length > 0" @submit.prevent>
         <p v-if="error" role="alert" class="alert danger">{{ error }}</p>
         <label
           >{{ tr('Decision reason', 'Motivo de decisión')

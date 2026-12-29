@@ -1,3 +1,4 @@
+import { readIndex, readReview } from '../app/reviewQueue.ts'
 import { ref, nextTick } from 'vue'
 import { waitForProjection } from '../app/draftGate.ts'
 import { changedFields } from '../app/delta.ts'
@@ -564,4 +565,60 @@ test('copy waits for a reconciled projection and cancels on scope disposal', asy
     waitForProjection(() => fresh.value, signal.signal),
     /stale_snapshot/,
   )
+})
+
+test('Inbox pages and decisions stay pinned to the exact cursor and subject', async () => {
+  const base = '/api/v1/workspaces/test/projects/project',
+    cursor = 'test.project.99'
+  const item = {
+    id: 'z'.repeat(26),
+    subject: 'sha256:' + '1'.repeat(64),
+    ticket: 'T-7',
+    revision: 3,
+    status: 'pending',
+    allowed_decisions: ['reject'],
+  }
+  const index = {
+    cursor,
+    offset: 0,
+    total: 2,
+    pending: 1,
+    limit: 1,
+    pin: 'sha256:' + '2'.repeat(64),
+    as_of: 10,
+    next_expiry: 20,
+    requests: [item],
+  }
+  const calls = []
+  const client = (result) => ({
+    get: async (url) => {
+      calls.push(url)
+      return result
+    },
+  })
+  const first = await readIndex(client(index), base, cursor)
+  const second = await readIndex(client({ ...index, offset: 1 }), base, cursor, 1, first)
+  assert.equal(second.offset, 1)
+  assert.equal(
+    calls.pop(),
+    base + '/inbox/index?at=' + cursor + '&offset=1&pin=' + encodeURIComponent(index.pin),
+  )
+  await assert.rejects(readIndex(client({ ...index, offset: 1, total: 3 }), base, cursor, 1, index))
+  await assert.rejects(readIndex(client(index), base, 'another.tenant.1', 1, index))
+  assert.equal(await readReview(client(item), base, cursor, item), item)
+  assert.equal(calls.pop(), base + '/inbox/' + item.id + '?at=' + cursor)
+  for (const delta of [
+    { id: 'y'.repeat(26) },
+    { revision: 4 },
+    { subject: 'sha256:' + '0'.repeat(64) },
+    { ticket: 'T-8' },
+    { status: 'approved' },
+    { allowed_decisions: ['execute'] },
+  ]) {
+    await assert.rejects(readReview(client({ ...item, ...delta }), base, cursor, item))
+  }
+  const before = calls.length
+  await assert.rejects(readReview(client(item), base, cursor, { ...item, id: '../other' }))
+  await assert.rejects(readReview(client(item), 'https://other.example', cursor, item))
+  assert.equal(calls.length, before)
 })

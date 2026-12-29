@@ -49,6 +49,18 @@ export type Inbox = {
   expires: number
   responder?: string
 }
+export type ReviewRef = Pick<Inbox, 'id' | 'ticket' | 'revision' | 'subject'>
+export type ReviewIndex = {
+  cursor: string
+  pin: string
+  limit: number
+  offset: number
+  total: number
+  pending: number
+  as_of: number
+  next_expiry: number
+  requests: (Omit<Inbox, 'proposal' | 'responder'> & { recorded_risk: boolean })[]
+}
 export type Config = {
   tracker: string
   binding: string

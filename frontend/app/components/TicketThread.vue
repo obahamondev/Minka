@@ -4,7 +4,7 @@ import { MessagesSquare, GitBranch, History, Link2, ChevronRight } from 'lucide-
 import { ApiError, enc, scoped, type Client } from '../api'
 import { revisionHref } from '../revision'
 import { labelFor } from '../labels'
-import type { Obj, Snapshot, Inbox } from '../types'
+import type { Obj, Snapshot, ReviewRef } from '../types'
 import ChangeReview from './ChangeReview.vue'
 import ExecutionEvidence from './ExecutionEvidence.vue'
 import Button from './ui/button/Button.vue'
@@ -22,13 +22,12 @@ const props = defineProps<{
   fresh: boolean
   writable: boolean
   actor: string
-  inbox: Inbox[]
 }>()
 const emit = defineEmits<{
   fail: [error: unknown]
   recorded: []
   revision: [id: string, version: number]
-  review: [request: Inbox]
+  review: [request: ReviewRef]
 }>()
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const wording = (value: unknown) => labelFor(value, props.lang)
@@ -84,14 +83,14 @@ function compose(draft?: Obj) {
     editor.value?.querySelector('textarea')?.focus({ preventScroll: true })
   })
 }
-function review(entry: Obj) {
-  return props.inbox.find(
-    (r) =>
-      r.ticket === scope.value.ticket &&
-      r.revision === scope.value.revision &&
-      r.id === entry.review_id &&
-      r.subject === entry.subject,
-  )
+function review(entry: Obj): ReviewRef | null {
+  if (entry.action !== 'review_requested' || !entry.review_id || !entry.subject) return null
+  return {
+    id: entry.review_id,
+    subject: entry.subject,
+    ticket: scope.value.ticket,
+    revision: scope.value.revision,
+  }
 }
 function viewRequest(entry: Obj) {
   const item = review(entry)
@@ -264,7 +263,7 @@ onBeforeUnmount(reset)
               </div>
             </div>
             <div class="actions">
-              <Button v-if="e.action === 'review_requested' && review(e)" size="sm" @click="viewRequest(e)">{{
+              <Button v-if="review(e)" :disabled="!fresh" size="sm" @click="viewRequest(e)">{{
                 tr('View request', 'Ver solicitud')
               }}</Button>
               <Button
