@@ -4,12 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/obahamondev/Minka/internal/artifacts"
+
 	"github.com/obahamondev/Minka/internal/domain"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 )
 
 // ReserveCost is called before a billable operation. Unknown estimates
@@ -156,78 +154,8 @@ func (s *DB) BackupLocal(ctx context.Context, dir, dest string) error {
 	if e = os.Chmod(target, 0600); e != nil {
 		return e
 	}
-	src, e := artifacts.Open(filepath.Join(dir, "objects"))
-	if e != nil {
+	if e = copyObjects(ctx, dir, abs); e != nil {
 		return e
 	}
-	defer src.Close()
-	dst, e := artifacts.Open(filepath.Join(abs, "objects"))
-	if e != nil {
-		return e
-	}
-	defer dst.Close()
-	entries, e := os.ReadDir(filepath.Join(dir, "objects"))
-	if e != nil {
-		return e
-	}
-	keys := []string{}
-	for _, f := range entries {
-		if strings.HasPrefix(f.Name(), ".tmp-") {
-			continue
-		}
-		key := "sha256:" + f.Name()
-		data, e := src.Get(ctx, key)
-		if e != nil {
-			return e
-		}
-		out, e := dst.Put(ctx, data)
-		if e != nil || out != key {
-			return domain.ErrCorrupt
-		}
-		keys = append(keys, key)
-	}
-	check, e := SQLite(ctx, target)
-	if e != nil {
-		return e
-	}
-	var health string
-	e = check.db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&health)
-	if e != nil || health != "ok" {
-		check.Close()
-		return domain.ErrCorrupt
-	}
-	rows, e := check.db.QueryContext(ctx, "SELECT manifest FROM attempts WHERE manifest<>''")
-	if e != nil {
-		check.Close()
-		return e
-	}
-	for rows.Next() {
-		var key string
-		if e = rows.Scan(&key); e != nil {
-			break
-		}
-		if !slices.Contains(keys, key) {
-			e = domain.ErrCorrupt
-			break
-		}
-		raw, err := dst.Get(ctx, key)
-		var m artifacts.Manifest
-		if err != nil || domain.Strict(raw, &m) != nil || !m.Valid() {
-			e = domain.ErrCorrupt
-			break
-		}
-		if _, err = artifacts.Read(ctx, dst, key, m); err != nil {
-			e = err
-			break
-		}
-	}
-	rows.Close()
-	check.Close()
-	if e != nil {
-		return e
-	}
-	if e = rows.Err(); e != nil {
-		return e
-	}
-	return os.WriteFile(filepath.Join(abs, "COMPLETE"), []byte(domain.Key(keys)+"\n"), 0600)
+	return sealBackup(ctx, abs)
 }

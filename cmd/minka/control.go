@@ -17,7 +17,10 @@ import (
 )
 
 const help = `minka list|tick [-state DIR]
+minka audit -id RUN [-state DIR]
 minka backup -out NEW_DIR [-state DIR]
+minka verify-backup -from DIR [-digest SHA256]
+minka restore -from DIR -out NEW_DIR -digest SHA256
 minka doctor [-worker PRIVATE_PROFILE] [-json]
 minka codex run -worker PROFILE -ticket FILE [-state DIR]
 minka codex approve|reject -worker PROFILE -ticket FILE -id RUN -subject DIGEST -actor ALIAS -decision ID [-state DIR]
@@ -39,6 +42,8 @@ func printJSON(v any) error {
 }
 func control(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	from := f.String("from", "", "source backup directory")
+	digest := f.String("digest", "", "trusted backup receipt ID")
 	dest := f.String("out", "", "new backup directory")
 	dir := f.String("state", ".minka", "private state directory")
 	manifest := f.String("workflow", "workflows/mvp.yaml", "trusted workflow")
@@ -56,6 +61,22 @@ func control(ctx context.Context, args []string) error {
 	}
 	if f.NArg() != 0 {
 		return domain.ErrInvalid
+	}
+	if args[0] == "verify-backup" || args[0] == "restore" {
+		if *from == "" {
+			return domain.ErrInvalid
+		}
+		var b store.BackupReceipt
+		var err error
+		if args[0] == "restore" {
+			b, err = store.Restore(ctx, *from, *dest, *digest)
+		} else {
+			b, err = store.VerifyBackup(ctx, *from, *digest)
+		}
+		if err != nil {
+			return err
+		}
+		return printJSON(b)
 	}
 	if args[0] != "run" && args[0] != "tick" && args[0] != "list" && args[0] != "backup" && !domain.Digest(*id) {
 		return fmt.Errorf("supply -id with the full run digest")
@@ -96,7 +117,20 @@ func control(ctx context.Context, args []string) error {
 		if *dest == "" {
 			return domain.ErrInvalid
 		}
-		return db.BackupLocal(ctx, *dir, *dest)
+		if e = db.BackupLocal(ctx, *dir, *dest); e != nil {
+			return e
+		}
+		b, e := store.VerifyBackup(ctx, *dest, "")
+		if e != nil {
+			return e
+		}
+		return printJSON(b)
+	case "audit":
+		report, e := db.Audit(ctx, *id, objects)
+		if e != nil {
+			return e
+		}
+		return printJSON(report)
 	case "run":
 		b, e := os.ReadFile(*manifest)
 		if e != nil {
