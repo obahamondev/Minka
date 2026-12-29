@@ -1,3 +1,5 @@
+import { reviewTarget, verifyReview } from '../app/artifact.ts'
+import { createHash } from 'node:crypto'
 import { reconcile, rollup } from '../app/meter.ts'
 import { linkInProject, matchesRevision, readRevision, revisionHref } from '../app/revision.ts'
 import test from 'node:test'
@@ -307,4 +309,71 @@ test('An uncertain command survives a reload only for its own actor, scope and b
   lost = false
   await memory.post(url, body)
   assert.equal(keys.at(-1), keys.at(-2))
+})
+
+test('design approval binds the project, revision, request and both actual file hashes', async (t) => {
+  const base = '/api/v1/workspaces/w/projects/p'
+  const hash = (bytes) => 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+  const page = '<article>Only the reviewed four-view reader</article>'
+  const source = hash('design')
+  const index = JSON.stringify({
+    schema: 'design-review.v1',
+    renderer: 'minka-design.v1',
+    status: 'planned',
+    spec_digest: source,
+    scope: { workspace: 'w', project: 'p', ticket: 'T', revision: 'r2' },
+    artifacts: {
+      'architecture.json': { sha256: source },
+      'review.es.html': { media_type: 'text/html', bytes: page.length, sha256: hash(page) },
+    },
+  })
+  const digest = hash(index)
+  const path = base + '/tickets/T/proposals/req/2/' + digest + '/'
+  const doc = {
+    spec_digest: source,
+    manifest_digest: digest,
+    diff: { after: digest },
+    links: {
+      manifest: digest,
+      reader: path + 'review.html',
+      reader_es: path + 'review.es.html',
+      manifest_url: path + 'review-manifest.json',
+    },
+  }
+  const item = { ticket: 'T', revision: 1, id: 'req', kind: 'change', proposal: { package: doc } }
+  for (const mutation of [{ id: 'elsewhere' }, { ticket: 'X' }, { revision: 2 }, { kind: 'design' }])
+    assert.equal(reviewTarget({ ...item, ...mutation }, base, 'es'), null)
+  assert.equal(reviewTarget(item, base + '2', 'es'), null)
+  assert.equal(
+    reviewTarget(
+      {
+        ...item,
+        proposal: { package: { ...doc, links: { ...doc.links, reader_es: 'https://elsewhere.invalid' } } },
+      },
+      base,
+      'es',
+    ),
+    null,
+  )
+  let tamper = ''
+  const calls = []
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(opts.credentials, 'same-origin')
+    assert.equal(opts.redirect, 'error')
+    assert([doc.links.manifest_url, doc.links.reader_es].includes(url))
+    calls.push(url)
+    const raw = url === doc.links.manifest_url ? index : page
+    return new Response(raw + (url === tamper ? ' ' : ''), {
+      headers: {
+        'Content-Type': raw === page ? 'text/html' : 'application/json',
+        'X-Minka-Digest': hash(raw),
+        'X-Minka-Manifest': digest,
+      },
+    })
+  })
+  const execute = () => verifyReview(item, base, 'es', new AbortController().signal)
+  assert.equal(await execute(), digest)
+  assert.deepEqual(calls, [doc.links.manifest_url, doc.links.reader_es])
+  for (tamper of [doc.links.manifest_url, doc.links.reader_es])
+    await assert.rejects(execute(), /review_digest_mismatch/)
 })

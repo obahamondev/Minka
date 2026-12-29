@@ -38,6 +38,12 @@ The inspector and Knowledge show a same-origin link pinned to the workspace, pro
 
 For a current writable ticket with no saved design, its creator can use **Knowledge → Submit a manual design**. Load a UTF-8 JSON file or paste a document. Use the exact generated project ID, revision, base SHA, policy and criteria. The [example](../testdata/catalog-design.json) is synthetic and needs its project ID set to the selected project, with the [matching checks and paths](../testdata/catalog-policy.json). Inspect the preview's manifest and spec digests before confirming. A separate authorized reviewer receives the proposal. The operator document is planned evidence and creates no model session. File contents are sent to the current server only when preview is requested. Keep credentials and personal data out of the input.
 
+### Review without dispatch
+
+In Threads, expand an event to see its public source. Open a request from the matching ticket and revision. A creator can turn an answer into an editable draft. Preview it again before sending. Reading, clarifying and discarding a draft start no provider turn.
+
+For an initial or replacement design, a separate owner or administrator opens the four protected views in Approvals and uses **Verify review files**. The browser checks the manifest and localized reader bytes with SHA-256, their scope, URLs and the matching design source. Confirm the exact manifest and record a reason. The API independently checks the subject, revocation, expiry, original submission, policy and all ten files. A missing or stale digest fails closed. A rejection remains possible if the files cannot be verified. Approval records a review, without granting any execution rights.
+
 ## Implemented vs remaining
 
 | Area | Actual UI behavior | Remaining backend boundary |

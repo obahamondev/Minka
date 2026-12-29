@@ -254,7 +254,7 @@ try {
     'href',
     pin.replace('/board', '/threads'),
   )
-  await conversation.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await page.evaluate(() => window.scrollTo(0, 0))
   await page.screenshot({ path: join(out, 'minka-threads.png'), animations: 'disabled' })
   await conversation.getByRole('button', { name: 'Ask or propose a change' }).click()
   await conversation.getByLabel('Question or instruction').fill('What should I check?')
@@ -332,6 +332,10 @@ try {
   result.checks.push('Spanish, light mode and mobile ticket navigation')
   const c2 = await browser.newContext()
   const p2 = await c2.newPage()
+  p2.on('pageerror', (e) => messages.push('reviewer: ' + e.message))
+  p2.on('console', (e) => {
+    if (/refused to|Content Security Policy/i.test(e.text())) messages.push('reviewer csp: ' + e.text())
+  })
   await p2.goto(origin, { waitUntil: 'domcontentloaded' })
   await p2.getByLabel('Username').fill('observer')
   await p2.getByLabel('Password').fill(other)
@@ -433,7 +437,9 @@ try {
   result.checks.push('Revocation closes SSE, clears scoped UI and blocks subsequent API calls')
   result.independentReview = versions
   result.revoked = revoked
-  await c2.close()
+  await membership.getByLabel('Member username').fill('observer')
+  await access('admin')
+  await expect(membership.getByRole('button', { name: 'Edit access for observer' })).toBeVisible()
   // A second, independent project uses an operator-supplied architecture.
   // No design, actor, network response, session or DOM is injected into Go.
   const design = JSON.parse(await readFile('../testdata/catalog-design.json', 'utf8'))
@@ -502,6 +508,58 @@ try {
     'Manual JSON review across a second local project, exact manifest and four protected views',
   )
   result.manual = { projectCount: 2, manifest, verifiedReader: true, executionAuthorized: false }
+
+  // A new explicit grant lets a different actor review the manual package.
+  await p2.goto(origin + '/?review', { waitUntil: 'domcontentloaded' })
+  await expect(p2.locator('#workspace')).toBeEnabled()
+  await p2.locator('#workspace').selectOption({ label: 'Minka UI test' })
+  await p2.locator('#project').selectOption({ label: 'Catalog review' })
+  await expect(p2.locator('.top-controls')).toContainText('Live', { timeout: 15000 })
+  await p2.getByRole('button', { name: /^Approvals/ }).click()
+  await p2.locator('.ticket-row').first().click()
+  const packageDialog = p2.getByRole('dialog')
+  const exact = packageDialog.getByLabel('I reviewed the four views for this exact manifest.')
+  await packageDialog
+    .getByLabel('Decision reason')
+    .fill('Checked the planned catalog design and its acceptance criteria')
+  await expect(exact).toBeDisabled()
+  await expect(approve).toBeDisabled()
+  await expect(packageDialog.getByRole('link', { name: 'Open all four views' })).toHaveAttribute(
+    'href',
+    destination.split('#')[0],
+  )
+  const [documentPage] = await Promise.all([
+    c2.waitForEvent('page'),
+    packageDialog.getByRole('link', { name: 'Open all four views' }).click(),
+  ])
+  await expect(documentPage.locator('article')).toHaveCount(4)
+  await documentPage.close()
+  await packageDialog.getByRole('button', { name: 'Verify review files' }).click()
+  await expect(packageDialog.getByRole('status')).toContainText('Manifest and reader hashes match')
+  await expect(exact).toBeEnabled()
+  await expect(approve).toBeDisabled()
+  await exact.check()
+  await expect(approve).toBeEnabled()
+  await p2.screenshot({ path: join(out, 'minka-manifest.png'), animations: 'disabled' })
+  const [approved] = await Promise.all([
+    p2.waitForResponse((r) => r.url().endsWith('/decision') && r.request().method() === 'POST'),
+    approve.click(),
+  ])
+  const resolved = await approved.json()
+  if (
+    approved.status() !== 200 ||
+    resolved.status !== 'approved' ||
+    resolved.review_digest !== manifest ||
+    resolved.execution_authorized !== false ||
+    approved.request().postDataJSON().manifest_digest !== manifest
+  )
+    throw Error('Decision was not bound to the exact design')
+  await expect(packageDialog).toHaveCount(0)
+  result.manual.reviewedBySecondActor = true
+  result.checks.push(
+    'Independent reviewer checks both SHA-256 hashes and confirms the exact package before approval',
+  )
+  await c2.close()
   await context.close()
   if (messages.length)
     throw Error(

@@ -41,6 +41,8 @@ import WorkspaceMembers from './components/WorkspaceMembers.vue'
 import IdentityLinks from './components/IdentityLinks.vue'
 import ChangeReview from './components/ChangeReview.vue'
 import ImpactDetails from './components/ImpactDetails.vue'
+import PackageCheck from './components/PackageCheck.vue'
+import { hasPackage, reviewTarget } from './artifact'
 import StageBoard from './components/StageBoard.vue'
 import InfinityGraph from './components/InfinityGraph.vue'
 import Button from './components/ui/button/Button.vue'
@@ -115,6 +117,7 @@ const showTicket = ref(false),
   preview = ref<Obj | null>(null),
   publishIssue = ref(false),
   confirmPublication = ref(false)
+const reviewedManifest = ref('')
 const decisionOptions = ref<string[]>([]),
   decidingAccess = ref(false)
 const reviewSelected = ref<Inbox | null>(null),
@@ -865,12 +868,17 @@ async function recordReview() {
 function allowedDecision(r: Inbox, decision: string) {
   return (
     r.status === 'pending' &&
+    (decision !== 'approve' ||
+      !hasPackage(r) ||
+      (reviewedManifest.value !== '' &&
+        reviewedManifest.value === reviewTarget(r, base.value, lang.value)?.digest)) &&
     decisionOptions.value.includes(decision) &&
     snapshotFresh.value &&
     r.expires * 1000 > Date.now()
   )
 }
 async function chooseReview(r: Inbox) {
+  reviewedManifest.value = ''
   reviewSelected.value = r
   reviewReason.value = ''
   reviewAnswer.value = ''
@@ -905,12 +913,7 @@ async function decide(decision: string) {
       reason: reviewReason.value.trim(),
       answer: decision === 'answer' ? reviewAnswer.value.trim() : '',
     }
-    const manifest =
-      r.proposal?.package?.manifest_digest ||
-      r.proposal?.package?.links?.manifest ||
-      r.proposal?.manifest_digest ||
-      r.proposal?.links?.manifest
-    if (decision === 'approve' && manifest) body.manifest_digest = manifest
+    if (decision === 'approve' && hasPackage(r)) body.manifest_digest = reviewedManifest.value
     await client.post(`${base.value}/inbox/${enc(r.id)}/decision`, body)
     reviewSelected.value = null
     await refreshSnapshot(false)
@@ -2196,18 +2199,17 @@ onBeforeUnmount(() => {
           )
         }}
       </p>
-      <Button
-        v-if="reviewSelected.proposal?.package?.links?.reader || reviewSelected.proposal?.links?.reader"
-        @click="
-          openReview(
-            lang === 'es'
-              ? reviewSelected.proposal?.package?.links?.reader_es ||
-                  reviewSelected.proposal?.links?.reader_es
-              : reviewSelected.proposal?.package?.links?.reader || reviewSelected.proposal?.links?.reader,
-          )
+      <PackageCheck
+        v-if="hasPackage(reviewSelected)"
+        :key="reviewSelected.subject"
+        :request="reviewSelected"
+        :base="base"
+        :lang="lang"
+        :can-approve="
+          decisionOptions.includes('approve') && snapshotFresh && reviewSelected.status === 'pending'
         "
-        >{{ tr('Open design evidence', 'Abrir evidencia de diseño') }}<ExternalLink :size="16"
-      /></Button>
+        @reviewed="reviewedManifest = $event"
+      />
       <ImpactDetails v-if="reviewSelected.proposal.impact" :value="reviewSelected.proposal" :lang="lang" />
       <details>
         <summary>{{ tr('Exact request', 'Solicitud exacta') }}</summary>
