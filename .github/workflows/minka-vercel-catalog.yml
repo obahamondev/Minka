@@ -1,0 +1,310 @@
+name: Minka R5 isolated catalog release
+on:
+  push:
+    branches: [codex/product-integration]
+    paths:
+      - '.github/workflows/minka-vercel-catalog.yml'
+      - 'internal/release/catalog*.go'
+      - 'ci/catalog-release.py'
+      - 'ci/test_catalog_release.py'
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Reviewed exact candidate commit SHA in this repository
+        type: string
+        required: true
+      reviewed_manifest:
+        description: Independent approved source inventory JSON, never credentials
+        type: string
+        required: true
+      manifest_digest:
+        description: sha256 digest from external review, exact manifest bytes
+        type: string
+        required: true
+      migration_receipt:
+        description: Separately authenticated migration and audit receipt JSON (deploy only)
+        type: string
+        required: false
+      migration_receipt_digest:
+        description: Exact separately approved migration receipt sha256 (deploy only)
+        type: string
+        required: false
+      vercel_cli_version:
+        description: Reviewed exact CLI version, never latest
+        type: string
+        required: true
+      perform_deploy:
+        description: Staged production target requires a separate protected approval and a verified zero-cost allowance
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: true
+      reviewed_manifest:
+        type: string
+        required: true
+      manifest_digest:
+        type: string
+        required: true
+      migration_receipt:
+        type: string
+        required: false
+      migration_receipt_digest:
+        type: string
+        required: false
+      vercel_cli_version:
+        type: string
+        required: true
+      perform_deploy:
+        type: boolean
+        default: false
+permissions: {}
+concurrency:
+  group: minka-catalog-r5-${{ github.repository }}
+  cancel-in-progress: false
+env:
+  CATALOG_TEAM: team_Uh5rQpSSvJP0ncjAS5Vn2zrM
+  CATALOG_PROJECT: prj_6nBk4IYymYbCLqYbSEplzsPGtORZ
+  CATALOG_SUPABASE_REF: yzrifpghghdkvsszairu
+jobs:
+  adapter-checks:
+    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Independent gate unit checks (no provider calls)
+        env:
+          GOTOOLCHAIN: local
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          python3 ci/test_catalog_release.py
+          go test -mod=readonly -count=1 ./internal/release
+
+  candidate-ci:
+    needs: adapter-checks
+    if: inputs.source_sha != '' && github.event_name == 'workflow_dispatch' && github.repository == 'obahamondev/Minka'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      artifact_digest: ${{ steps.seal.outputs.artifact_digest }}
+      receipt_digest: ${{ steps.seal.outputs.receipt_digest }}
+    env:
+      EXACT_SOURCE: ${{ inputs.source_sha }}
+      APPROVED_MANIFEST: ${{ inputs.reviewed_manifest }}
+      MANIFEST_DIGEST: ${{ inputs.manifest_digest }}
+      VERCEL_CLI_VERSION: ${{ inputs.vercel_cli_version }}
+      GOTOOLCHAIN: local
+    steps:
+      - name: Validate exact reviewed identifiers before checkout
+        run: |
+          set -euo pipefail
+          [[ "$EXACT_SOURCE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$MANIFEST_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$VERCEL_CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test -n "$APPROVED_MANIFEST"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          path: controller
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_sha }}
+          path: candidate
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: catalog-source (immutable reviewed source)
+        run: |
+          set -euo pipefail
+          printf '%s' "$APPROVED_MANIFEST" > "$RUNNER_TEMP/review.json"
+          test "$(git -C candidate rev-parse HEAD)" = "$EXACT_SOURCE"
+          test "$(git -C controller rev-parse HEAD)" = "$GITHUB_SHA"
+          (cd controller && go build -trimpath -mod=readonly -buildvcs=true -o "$RUNNER_TEMP/source-check" ./cmd/minka-catalog)
+          "$RUNNER_TEMP/source-check" verify-release -digest "$MANIFEST_DIGEST" -sha "$EXACT_SOURCE" < "$RUNNER_TEMP/review.json"
+          python3 controller/ci/catalog-release.py source --repo candidate \
+            --manifest "$RUNNER_TEMP/review.json" --manifest-digest "$MANIFEST_DIGEST" \
+            --source "$EXACT_SOURCE" --out "$RUNNER_TEMP/catalog-app"
+      - name: catalog-go-ci (locked dependencies and independent compile)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/catalog-app"
+          go_package="$(jq -er .go_package "$RUNNER_TEMP/review.json")"
+          if [[ "$go_package" != . ]]; then go_package="./$go_package"; fi
+          # The prior independent QA ran inside the pinned container. Never run
+          # candidate executables here or count a package with no tests as QA.
+          export GOWORK=off GOPROXY=off CGO_ENABLED=0
+          go mod verify
+          go vet -mod=readonly ./...
+          go build -mod=readonly -trimpath -o "$RUNNER_TEMP/catalog-server" "$go_package"
+          test -x "$RUNNER_TEMP/catalog-server"
+      - name: Install reviewed Vercel CLI in trusted runner tools path
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/vercel-cli" --ignore-scripts --no-audit --no-fund --save-exact "vercel@$VERCEL_CLI_VERSION"
+          "$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel" --version
+      - name: catalog-vercel-build (no release or runtime credentials)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/catalog-app"
+          test -z "${VERCEL_TOKEN:-}" && test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          mkdir .vercel
+          # Non-secret link data only. Never pull production secrets into candidate code.
+          jq -n --arg project "$CATALOG_PROJECT" --arg team "$CATALOG_TEAM" \
+            '{projectId:$project,orgId:$team,projectName:"minka-catalog-demo",settings:{framework:"go",rootDirectory:null,buildCommand:null,installCommand:null,outputDirectory:null,devCommand:null,nodeVersion:"24.x"}}' > .vercel/project.json
+          : > .vercel/.env.production.local
+          "$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel" build --prod --yes
+          test -s .vercel/output/config.json
+      - id: seal
+        name: Seal exact prebuilt bytes
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/package"
+          python3 controller/ci/catalog-release.py seal \
+            --root "$RUNNER_TEMP/catalog-app/.vercel/output" \
+            --archive "$RUNNER_TEMP/package/prebuilt.tar" --manifest "$RUNNER_TEMP/review.json" \
+            --source "$EXACT_SOURCE" --manifest-digest "$MANIFEST_DIGEST" --run "$GITHUB_RUN_ID" \
+            --receipt "$RUNNER_TEMP/package/build.json"
+          cp "$RUNNER_TEMP/review.json" "$RUNNER_TEMP/package/review.json"
+          echo "artifact_digest=$(jq -er .artifact_digest "$RUNNER_TEMP/package/build.json")" >> "$GITHUB_OUTPUT"
+          echo "receipt_digest=sha256:$(sha256sum "$RUNNER_TEMP/package/build.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: catalog-prebuilt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+          retention-days: 2
+
+  stage:
+    needs: candidate-ci
+    # No PR triggers, no automatic promotion, no write from an unprotected ref.
+    if: inputs.perform_deploy == true && github.ref_protected && github.ref == 'refs/heads/codex/product-integration' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.repository == 'obahamondev/Minka'
+    runs-on: ubuntu-24.04
+    environment: minka-catalog-release
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      receipt_digest: ${{ steps.stage.outputs.receipt_digest }}
+    env:
+      EXACT_SOURCE: ${{ inputs.source_sha }}
+      MANIFEST_DIGEST: ${{ inputs.manifest_digest }}
+      MIGRATION_RECEIPT: ${{ inputs.migration_receipt }}
+      MIGRATION_RECEIPT_DIGEST: ${{ inputs.migration_receipt_digest }}
+      EXPECTED_ARTIFACT: ${{ needs.candidate-ci.outputs.artifact_digest }}
+      EXPECTED_RECEIPT: ${{ needs.candidate-ci.outputs.receipt_digest }}
+      VERCEL_CLI_VERSION: ${{ inputs.vercel_cli_version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: catalog-prebuilt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/package
+      - name: Verify exact protected artifact and migration receipt before secrets
+        env:
+          APPROVED_STAGE: ${{ vars.CATALOG_APPROVED_ZERO_COST_STAGE }}
+        run: |
+          set -euo pipefail
+          # Protected environment binds one reviewed attempt, distinct from SPEC.
+          pin="$(printf '%s\n' staged-production-no-domain-zero-cost-v1 "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" \
+            "$GITHUB_SHA" "$EXACT_SOURCE" "$MANIFEST_DIGEST" "$EXPECTED_ARTIFACT" \
+            "$MIGRATION_RECEIPT_DIGEST" "$VERCEL_CLI_VERSION" | sha256sum | cut -d' ' -f1)"
+          test "$APPROVED_STAGE" = "sha256:$pin"
+          test "$EXPECTED_RECEIPT" = "sha256:$(sha256sum "$RUNNER_TEMP/package/build.json" | cut -d' ' -f1)"
+          test "$EXPECTED_ARTIFACT" = "$(jq -er .artifact_digest "$RUNNER_TEMP/package/build.json")"
+          test "$MANIFEST_DIGEST" = "sha256:$(sha256sum "$RUNNER_TEMP/package/review.json" | cut -d' ' -f1)"
+          printf '%s' "$MIGRATION_RECEIPT" > "$RUNNER_TEMP/migration.json"
+          python3 ci/catalog-release.py migration --manifest "$RUNNER_TEMP/package/review.json" \
+            --manifest-digest "$MANIFEST_DIGEST" --source "$EXACT_SOURCE" \
+            --receipt "$RUNNER_TEMP/migration.json" --receipt-digest "$MIGRATION_RECEIPT_DIGEST"
+          mkdir -p "$RUNNER_TEMP/deploy/.vercel"
+          python3 ci/catalog-release.py restore --archive "$RUNNER_TEMP/package/prebuilt.tar" \
+            --out "$RUNNER_TEMP/deploy/.vercel/output" --receipt "$RUNNER_TEMP/package/build.json" \
+            --source "$EXACT_SOURCE" --manifest-digest "$MANIFEST_DIGEST" --run "$GITHUB_RUN_ID"
+          jq -n --arg project "$CATALOG_PROJECT" --arg team "$CATALOG_TEAM" \
+            '{projectId:$project,orgId:$team,projectName:"minka-catalog-demo"}' > "$RUNNER_TEMP/deploy/.vercel/project.json"
+      - name: Install reviewed CLI before requesting deployment secret
+        run: |
+          set -euo pipefail
+          [[ "$VERCEL_CLI_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm install --prefix "$RUNNER_TEMP/vercel-cli" --ignore-scripts --no-audit --no-fund --save-exact "vercel@$VERCEL_CLI_VERSION"
+      - id: stage
+        name: Stage the sealed build, never promote
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "$VERCEL_TOKEN"
+          "$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel" deploy --help | grep -q -- '--no-retry'
+          python3 ci/catalog-release.py preflight
+          export VERCEL_ORG_ID="$CATALOG_TEAM" VERCEL_PROJECT_ID="$CATALOG_PROJECT"
+          # --skip-domain is essential for the first deployment, which Vercel targets production.
+          # Any ambiguous upload result stops: inspect/resume manually, never repeat blindly.
+          url="$("$RUNNER_TEMP/vercel-cli/node_modules/.bin/vercel" deploy --cwd "$RUNNER_TEMP/deploy" \
+            --project "$CATALOG_PROJECT" \
+            --prebuilt --prod --skip-domain --yes --no-retry \
+            --meta "minkaSource=$EXACT_SOURCE" --meta "minkaDigest=$EXPECTED_ARTIFACT" \
+            --meta "minkaManifest=$MANIFEST_DIGEST" --meta "minkaSupabase=$CATALOG_SUPABASE_REF")"
+          mkdir "$RUNNER_TEMP/staged"
+          python3 ci/catalog-release.py inspect --url "$url" --receipt "$RUNNER_TEMP/package/build.json" --out "$RUNNER_TEMP/staged/deployment.json"
+          echo "receipt_digest=sha256:$(sha256sum "$RUNNER_TEMP/staged/deployment.json" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: catalog-stage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/staged/
+          if-no-files-found: error
+          retention-days: 2
+
+  authenticated-smoke:
+    if: github.run_attempt == 1 && github.event_name == 'workflow_dispatch' && github.ref_protected
+    needs: stage
+    runs-on: ubuntu-24.04
+    environment: minka-catalog-smoke
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: catalog-stage-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/staged
+      - name: Exercise exact hosted URL as two dedicated users
+        env:
+          EXPECTED_RECEIPT: ${{ needs.stage.outputs.receipt_digest }}
+          CATALOG_VERCEL_BYPASS: ${{ secrets.CATALOG_VERCEL_BYPASS }}
+          CATALOG_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.CATALOG_SUPABASE_PUBLISHABLE_KEY }}
+          CATALOG_TEST_A_EMAIL: ${{ secrets.CATALOG_TEST_A_EMAIL }}
+          CATALOG_TEST_A_PASSWORD: ${{ secrets.CATALOG_TEST_A_PASSWORD }}
+          CATALOG_TEST_B_EMAIL: ${{ secrets.CATALOG_TEST_B_EMAIL }}
+          CATALOG_TEST_B_PASSWORD: ${{ secrets.CATALOG_TEST_B_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$EXPECTED_RECEIPT" = "sha256:$(sha256sum "$RUNNER_TEMP/staged/deployment.json" | cut -d' ' -f1)"
+          mkdir "$RUNNER_TEMP/smoke"
+          python3 ci/catalog-release.py smoke --receipt "$RUNNER_TEMP/staged/deployment.json" --out "$RUNNER_TEMP/smoke/receipt.json"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: catalog-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/smoke/
+          if-no-files-found: error
+          retention-days: 2

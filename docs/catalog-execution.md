@@ -67,3 +67,7 @@ catalog_ticket receipt -sha "$CANDIDATE_SHA" -run "$RUN" -attempt "$ATTEMPT"
 ```
 
 The receipt checks the hosted workflow, immutable acceptance inputs, source tree, attempts, exact content and job steps. `independent_checks_passed_release_pending` means only build and QA. A separately authenticated release review must verify allowance, project binding, additive schema, owner policies, two disposable user accounts, protected hosting, publication approval and live smoke evidence. No command here performs those steps.
+
+## Review the release inventory
+
+An accepted receipt also creates `$STATE/review-$RUN-$ATTEMPT.json` and reports its `ReleaseInventory` digest. Review the original bytes and follow [the isolated release contract](specs/catalog-vercel-release.md). The read-only `verify-release` command rechecks public Actions against the trusted parent. A protected deployment decision and an independent migration review remain mandatory.
