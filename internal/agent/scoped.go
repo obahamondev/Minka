@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/obahamondev/Minka/internal/domain"
@@ -21,6 +23,10 @@ type ScopedReport struct {
 	Blocked              string   `json:"blocked_reason,omitempty"`
 	Step                 string   `json:"step"`
 	ProfileAllowed       bool     `json:"profile_allowed"`
+	CWDIdentity          string   `json:"cwd_identity,omitempty"`
+	ThreadCWDIdentity    string   `json:"thread_cwd_identity,omitempty"`
+	RuntimeRoots         string   `json:"runtime_roots,omitempty"`
+	Ephemeral            bool     `json:"ephemeral_thread"`
 	IsolatedTools        bool     `json:"isolated_dynamic_tools"`
 	MCPInventory         string   `json:"mcp_inventory,omitempty"`
 	NoMCP                bool     `json:"no_mcp"`
@@ -55,6 +61,7 @@ func allowedScopedEvent(m frame) bool {
 
 type ScopedCall struct {
 	Directory, Salt, Binding string
+	Checkout                 *os.File
 	Request                  Request
 	Catalog                  bool // inventory only, never a selectable worker profile
 	Probe                    bool // create an empty, ephemeral thread, never start a turn
@@ -108,7 +115,7 @@ func ScopedTurn(ctx context.Context, conn io.ReadWriteCloser, c ScopedCall) (Res
 	if !c.Probe && rep.AccountBinding != c.Binding {
 		return Result{}, rep, domain.ErrStale
 	}
-	if e := w.restrictedThread(ctx, c.Directory); e != nil {
+	if e := w.restrictedThread(ctx, c.Directory, c.Checkout); e != nil {
 		w.explain(e)
 		return Result{}, rep, e
 	}
@@ -155,8 +162,12 @@ func ScopedTurn(ctx context.Context, conn io.ReadWriteCloser, c ScopedCall) (Res
 	return w.result, rep, nil
 }
 
-func (w *wire) restrictedThread(ctx context.Context, dir string) error {
+func (w *wire) restrictedThread(ctx context.Context, dir string, pinned *os.File) error {
 	report := w.portable
+	report.Step = "checkout"
+	if checkoutIdentity(dir, pinned, dir) != "exact" {
+		return w.blocked("checkout_unbound", domain.ErrDenied)
+	}
 	if !report.RequirementsChecked {
 		if err := w.checkRequirements(ctx); err != nil {
 			return err
@@ -182,8 +193,11 @@ func (w *wire) restrictedThread(ctx context.Context, dir string) error {
 	}
 	report.Step = "thread/start"
 	var t struct {
-		IsolatedDynamicTools                                         bool
-		Thread                                                       struct{ ID string }
+		IsolatedDynamicTools bool
+		Thread               struct {
+			ID, Cwd   string
+			Ephemeral bool
+		}
 		Model, ModelProvider, Cwd, ApprovalPolicy, ApprovalsReviewer string
 		RuntimeWorkspaceRoots, InstructionSources                    []string
 		ActivePermissionProfile                                      *struct {
@@ -199,7 +213,7 @@ func (w *wire) restrictedThread(ctx context.Context, dir string) error {
 	req := fields{
 		"cwd": dir, "model": w.request.Scope.Model, "modelProvider": "openai", "allowProviderModelFallback": false,
 		"approvalPolicy": "on-request", "approvalsReviewer": "user", "permissions": PilotProfile,
-		"runtimeWorkspaceRoots": []string{dir}, "environments": []any{}, "dynamicTools": []any{},
+		"runtimeWorkspaceRoots": []string{}, "environments": []any{}, "dynamicTools": []any{},
 		"isolatedDynamicTools": true, "ephemeral": true,
 		"developerInstructions": "Use only the supplied ticket data and JSON schema. No external tools or actions.",
 		"baseInstructions":      "Return the requested JSON only. No tools, commands, external data, subagents, file operations or approvals.",
@@ -208,17 +222,31 @@ func (w *wire) restrictedThread(ctx context.Context, dir string) error {
 		return e
 	}
 	report.Step = "effective-profile"
-	// A pre-profile reply from an older server may silently omit the beta
-	// option. No inventory result can substitute for this acknowledgement.
+	// The host acknowledges isolation separately from filesystem identity.
+	report.IsolatedTools = t.IsolatedDynamicTools
+	report.Ephemeral = t.Thread.Ephemeral
+	report.CWDIdentity = checkoutIdentity(dir, pinned, t.Cwd)
+	report.ThreadCWDIdentity = checkoutIdentity(dir, pinned, t.Thread.Cwd)
+	report.RuntimeRoots = runtimeRootState(t.RuntimeWorkspaceRoots)
 	switch {
 	case !t.IsolatedDynamicTools:
 		return w.blocked("isolation_unconfirmed", domain.ErrDenied)
+	case !t.Thread.Ephemeral:
+		return w.blocked("thread_persistent", domain.ErrDenied)
 	case !domain.ID(t.Thread.ID):
 		return w.blocked("invalid_thread", ErrProtocol)
 	case t.Model != w.request.Scope.Model || t.ModelProvider != "openai":
 		return w.blocked("model_changed", domain.ErrDenied)
-	case t.Cwd != dir || len(t.RuntimeWorkspaceRoots) != 1 || t.RuntimeWorkspaceRoots[0] != dir:
-		return w.blocked("workspace_changed", domain.ErrDenied)
+	case !boundDirectory(report.CWDIdentity):
+		return w.blocked("cwd_unbound", domain.ErrDenied)
+	case !boundDirectory(report.ThreadCWDIdentity):
+		return w.blocked("thread_cwd_unbound", domain.ErrDenied)
+	// A fresh explicitly isolated thread has no selected environments.
+	// The effective roots are exactly [], never missing, null or writable.
+	case t.RuntimeWorkspaceRoots == nil:
+		return w.blocked("runtime_roots_unreported", domain.ErrDenied)
+	case len(t.RuntimeWorkspaceRoots) != 0:
+		return w.blocked("unexpected_runtime_roots", domain.ErrDenied)
 	case t.ApprovalPolicy != "on-request" || t.ApprovalsReviewer != "user":
 		return w.blocked("reviewer_changed", domain.ErrDenied)
 	case t.ActivePermissionProfile == nil || t.ActivePermissionProfile.ID != PilotProfile || t.ActivePermissionProfile.Extends != nil:
@@ -228,9 +256,12 @@ func (w *wire) restrictedThread(ctx context.Context, dir string) error {
 	case t.Sandbox.Type != "readOnly" || t.Sandbox.NetworkAccess == nil || *t.Sandbox.NetworkAccess || len(t.Sandbox.WritableRoots) != 0:
 		return w.blocked("sandbox_changed", domain.ErrDenied)
 	}
-	report.IsolatedTools = true
 	if err := w.verifyThreadInventory(ctx, t.Thread.ID); err != nil {
 		return err
+	}
+	if checkoutIdentity(dir, pinned, t.Cwd) != report.CWDIdentity || checkoutIdentity(dir, pinned, t.Thread.Cwd) != report.ThreadCWDIdentity {
+		report.Step = "checkout"
+		return w.blocked("checkout_changed", domain.ErrDenied)
 	}
 	w.result.Session.Thread = t.Thread.ID
 	report.RestrictedThread = true
@@ -280,4 +311,54 @@ func (w *wire) verifyThreadInventory(ctx context.Context, id string) error {
 	p.MCPInventory = "empty"
 	p.NoMCP = true
 	return nil
+}
+
+// Compare only the requested path and the two standard macOS private aliases.
+// Never resolve an arbitrary server-supplied path. Even a byte-identical name
+// must still point to the private directory opened before the canaries.
+func checkoutIdentity(dir string, pinned *os.File, reported string) string {
+	if pinned == nil || pinned.Name() != dir || dir == "/" || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir {
+		return "unbound"
+	}
+	if reported == "" {
+		return "missing"
+	}
+	if !filepath.IsAbs(reported) || filepath.Clean(reported) != reported {
+		return "invalid"
+	}
+	result := "exact"
+	if reported != dir {
+		if dir != "/private"+reported || (!strings.HasPrefix(reported, "/var/") && !strings.HasPrefix(reported, "/tmp/")) {
+			return "different"
+		}
+		result = "system_alias"
+	}
+	resolved, e := filepath.EvalSymlinks(reported)
+	if e != nil || resolved != dir {
+		return "unverified"
+	}
+	before, e := pinned.Stat()
+	if e != nil || !before.IsDir() || before.Mode().Perm() != 0700 {
+		return "unverified"
+	}
+	actual, e := os.Stat(reported)
+	if e != nil || !os.SameFile(before, actual) {
+		return "replaced"
+	}
+	return result
+}
+
+func boundDirectory(identity string) bool { return identity == "exact" || identity == "system_alias" }
+
+func runtimeRootState(roots []string) string {
+	switch {
+	case roots == nil:
+		return "unreported"
+	case len(roots) == 0:
+		return "empty"
+	case len(roots) == 1:
+		return "one"
+	default:
+		return "multiple"
+	}
 }

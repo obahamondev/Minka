@@ -87,6 +87,16 @@ func (n Native) Open(ctx context.Context, expected string, r *Report) (*Channel,
 		os.WriteFile(filepath.Join(dir, "control"), []byte("canary"), 0600) != nil {
 		return nil, domain.ErrDenied
 	}
+	// Retain the original checkout identity until the entire channel closes.
+	pinned, e := os.Open(work)
+	if e != nil {
+		return nil, domain.ErrDenied
+	}
+	defer func() {
+		if cleanup {
+			_ = pinned.Close()
+		}
+	}()
 	env = append(env, "TMPDIR="+dir)
 	command := func(c context.Context, args ...string) *exec.Cmd {
 		cmd := exec.CommandContext(c, exe, args...)
@@ -163,7 +173,7 @@ printf bounded`, "minka-probe", filepath.Join(dir, "control"))
 		return nil, domain.ErrDenied
 	}
 	cleanup = false
-	ch := &Channel{Reader: stdout, Writer: in, Directory: work}
+	ch := &Channel{Reader: stdout, Writer: in, Directory: work, Checkout: pinned}
 	ch.CloseFunc = sync.OnceValue(func() error {
 		in.Close()
 		stdout.Close()
@@ -171,7 +181,8 @@ printf bounded`, "minka-probe", filepath.Join(dir, "control"))
 		// releasing the temporary checkout. No model-created commands are allowed.
 		e := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
-		if err := os.RemoveAll(d); err != nil || e != nil && e != syscall.ESRCH {
+		closeErr := pinned.Close()
+		if err := os.RemoveAll(d); err != nil || closeErr != nil || e != nil && e != syscall.ESRCH {
 			return domain.ErrUnknown
 		}
 		return nil

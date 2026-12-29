@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"github.com/obahamondev/Minka/internal/domain"
 	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,8 +13,20 @@ import (
 
 // Synthetic wire assertions only. No account, sandbox or real inference.
 func TestScopedNegotiation(t *testing.T) {
-	for _, scenario := range []string{"catalog", "catalog-quota", "probe", "turn", "misbound", "profile", "policy", "unconfirmed", "no-ack", "mcp", "no-data", "mcp-cursor", "mcp-rpc", "mcp-bad", "mcp-event", "quota", "tool", "root", "network"} {
+	for _, scenario := range []string{"catalog", "catalog-quota", "probe", "turn", "misbound", "profile", "policy", "unconfirmed", "no-ack", "mcp", "no-data", "mcp-cursor", "mcp-rpc", "mcp-bad", "mcp-event", "quota", "tool", "root", "one-root", "null-roots", "no-roots", "cwd", "thread-cwd", "persistent", "network"} {
 		t.Run(scenario, func(t *testing.T) {
+			dir, e := filepath.EvalSymlinks(t.TempDir())
+			if e != nil {
+				t.Fatal(e)
+			}
+			if e = os.Chmod(dir, 0700); e != nil {
+				t.Fatal(e)
+			}
+			pinned, e := os.Open(dir)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer pinned.Close()
 			a, b := net.Pipe()
 			defer b.Close()
 			b.SetDeadline(time.Now().Add(3 * time.Second))
@@ -94,15 +108,33 @@ func TestScopedNegotiation(t *testing.T) {
 							return
 						}
 						started = true
+						rootsRequested, hasRoots := m.Params["runtimeWorkspaceRoots"].([]any)
+						if !hasRoots || len(rootsRequested) != 0 || m.Params["cwd"] != dir {
+							t.Error("must request zero runtime roots with explicit checkout")
+							return
+						}
 						if m.Params["permissions"] != PilotProfile || m.Params["sandbox"] != nil || m.Params["ephemeral"] != true || !emptyEnvs(m.Params) {
 							return
 						}
-						v = fields{"isolatedDynamicTools": scenario != "unconfirmed", "thread": fields{"id": "independent"}, "model": "example", "modelProvider": "openai", "cwd": "/work", "runtimeWorkspaceRoots": []string{"/work"}, "approvalPolicy": "on-request", "approvalsReviewer": "user", "activePermissionProfile": fields{"id": PilotProfile}, "sandbox": fields{"type": "readOnly", "networkAccess": scenario == "network"}}
+						v = fields{"isolatedDynamicTools": scenario != "unconfirmed", "thread": fields{"id": "independent", "cwd": dir, "ephemeral": true}, "model": "example", "modelProvider": "openai", "cwd": dir, "runtimeWorkspaceRoots": []string{}, "approvalPolicy": "on-request", "approvalsReviewer": "user", "activePermissionProfile": fields{"id": PilotProfile}, "sandbox": fields{"type": "readOnly", "networkAccess": scenario == "network"}}
 						if scenario == "no-ack" {
 							delete(v, "isolatedDynamicTools")
 						}
-						if scenario == "root" {
-							v["runtimeWorkspaceRoots"] = []string{"/work", "/other"}
+						switch scenario {
+						case "root":
+							v["runtimeWorkspaceRoots"] = []string{dir, "/other"}
+						case "one-root":
+							v["runtimeWorkspaceRoots"] = []string{dir}
+						case "no-roots":
+							delete(v, "runtimeWorkspaceRoots")
+						case "null-roots":
+							v["runtimeWorkspaceRoots"] = nil
+						case "cwd":
+							v["cwd"] = "/other"
+						case "thread-cwd":
+							v["thread"].(fields)["cwd"] = "/other"
+						case "persistent":
+							v["thread"].(fields)["ephemeral"] = false
 						}
 					case "turn/start":
 						sent = true
@@ -148,19 +180,25 @@ func TestScopedNegotiation(t *testing.T) {
 				r = Request{Scope: Scope{Effort: "low"}}
 				binding = ""
 			}
-			result, report, err := ScopedTurn(t.Context(), a, ScopedCall{Directory: "/work", Salt: salt, Binding: binding, Request: r, Probe: scenario == "probe" || inventory, Catalog: inventory})
+			result, report, err := ScopedTurn(t.Context(), a, ScopedCall{Directory: dir, Checkout: pinned, Salt: salt, Binding: binding, Request: r, Probe: scenario == "probe" || inventory, Catalog: inventory})
 			if scenario == "catalog" && (report.Step != "catalog-only" || len(report.Models) != 1 || report.Models[0] != "example" || report.RestrictedThread || report.ModelAndEffort || !report.IncludedUsage || report.AccountBinding != "") {
 				t.Fatal("inventory acquired authority")
 			}
 			sent := <-done
-			wantReason := map[string]string{"policy": "managed_policy", "unconfirmed": "isolation_unconfirmed", "no-ack": "isolation_unconfirmed", "mcp": "mcp_registered", "no-data": "mcp_data_missing", "mcp-cursor": "mcp_pagination", "mcp-rpc": "mcp_rpc_error", "mcp-bad": "mcp_response_invalid", "mcp-event": "mcp_inventory_interrupted"}
+			wantReason := map[string]string{
+				"root": "unexpected_runtime_roots", "one-root": "unexpected_runtime_roots", "no-roots": "runtime_roots_unreported", "null-roots": "runtime_roots_unreported",
+				"cwd": "cwd_unbound", "thread-cwd": "thread_cwd_unbound", "persistent": "thread_persistent",
+				"policy": "managed_policy", "unconfirmed": "isolation_unconfirmed", "no-ack": "isolation_unconfirmed", "mcp": "mcp_registered", "no-data": "mcp_data_missing", "mcp-cursor": "mcp_pagination", "mcp-rpc": "mcp_rpc_error", "mcp-bad": "mcp_response_invalid", "mcp-event": "mcp_inventory_interrupted"}
 			if want, ok := wantReason[scenario]; ok && (report.Blocked != want || report.NoMCP || report.RestrictedThread || sent) {
 				t.Fatalf("expected block %s, got %s at %s", want, report.Blocked, report.Step)
 			}
-			if data, e := json.Marshal(report); e != nil || strings.Contains(string(data), "private") {
+			if data, e := json.Marshal(report); e != nil || strings.Contains(string(data), "private") || strings.Contains(string(data), dir) {
 				t.Fatal("MCP details leaked")
 			}
-			if (sent || scenario == "probe") && (!report.RequirementsChecked || !report.IsolatedTools || !report.NoMCP || report.MCPInventory != "empty" || !report.RestrictedThread) {
+			if report.RuntimeRoots != "" && scenario != "unconfirmed" && scenario != "no-ack" && !report.IsolatedTools {
+				t.Fatal("lost positive isolation confirmation")
+			}
+			if (sent || scenario == "probe") && (report.CWDIdentity != "exact" || report.ThreadCWDIdentity != "exact" || report.RuntimeRoots != "empty" || !report.Ephemeral || !report.RequirementsChecked || !report.IsolatedTools || !report.NoMCP || report.MCPInventory != "empty" || !report.RestrictedThread) {
 				t.Fatal("admitted without scoped checks")
 			}
 			if sent != (scenario == "turn" || scenario == "tool") || (err == nil) != (scenario == "turn" || scenario == "probe" || scenario == "catalog") {
@@ -173,3 +211,41 @@ func TestScopedNegotiation(t *testing.T) {
 	}
 }
 func emptyEnvs(p fields) bool { v, ok := p["environments"].([]any); return ok && len(v) == 0 }
+
+func TestCheckoutDirectoryIdentity(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(base, "checkout")
+	if err = os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fd.Close()
+	if checkoutIdentity(dir, fd, dir) != "exact" {
+		t.Fatal("original refused")
+	}
+	if checkoutIdentity(dir, nil, dir) != "unbound" {
+		t.Fatal("missing descriptor")
+	}
+	alias := filepath.Join(base, "other")
+	if err = os.Symlink(dir, alias); err != nil {
+		t.Fatal(err)
+	}
+	if boundDirectory(checkoutIdentity(dir, fd, alias)) {
+		t.Fatal("untrusted alias")
+	}
+	if err = os.Rename(dir, dir+"-before"); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if checkoutIdentity(dir, fd, dir) != "replaced" {
+		t.Fatal("same spelling allowed replacement")
+	}
+}

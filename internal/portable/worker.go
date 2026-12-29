@@ -8,6 +8,7 @@ import (
 	"github.com/obahamondev/Minka/internal/agent"
 	"github.com/obahamondev/Minka/internal/domain"
 	"io"
+	"os"
 	"time"
 )
 
@@ -25,6 +26,7 @@ type Channel struct {
 	io.Reader
 	io.Writer
 	Directory string
+	Checkout  *os.File
 	CloseFunc func() error
 }
 
@@ -53,6 +55,7 @@ func call(ctx context.Context, w Worker, cli string, c agent.ScopedCall) (agent.
 		return agent.Result{}, report, domain.ErrDenied
 	}
 	c.Directory = ch.Directory
+	c.Checkout = ch.Checkout
 	res, app, e := agent.ScopedTurn(ctx, ch, c)
 	report.App = app
 	report.Stage = app.Step
