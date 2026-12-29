@@ -24,7 +24,7 @@ try{
  // Pin exactly this generated test leaf, never disable certificate checking.
  const cert=await readFile(join(privateState,'loopback.crt'));const x509=new X509Certificate(cert);const spki=createHash('sha256').update(x509.publicKey.export({type:'spki',format:'der'})).digest('base64');
  await new Promise((ok,no)=>{const r=request(origin+'/readyz',{ca:cert,rejectUnauthorized:true},resp=>{if(resp.statusCode!==200)no(Error('Readiness HTTP '+resp.statusCode));else{resp.resume();resp.on('end',ok)}});r.on('error',no);r.end()});result.checks.push('TLS verified with exact loopback leaf');
- browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{}),args:['--ignore-certificate-errors-spki-list='+spki]});
+ browser=await chromium.launch({headless:true,chromiumSandbox:true,...(process.env.CHROMIUM_BIN?{executablePath:process.env.CHROMIUM_BIN}:{}),args:['--ignore-certificate-errors-spki-list='+spki]});
  const context=await browser.newContext({viewport:{width:1440,height:950}});const page=await context.newPage();
  page.on('pageerror',e=>messages.push('page: '+e.message));page.on('console',e=>{if(/refused to|Content Security Policy/i.test(e.text()))messages.push('csp: '+e.text())});
  await page.goto(origin,{waitUntil:'domcontentloaded'});await expect(page.getByRole('heading',{name:'Welcome back'})).toBeVisible();
