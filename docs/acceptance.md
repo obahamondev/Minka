@@ -78,7 +78,7 @@ These results qualify the pending criteria above. The scope of each check is exp
 | D01 | [One CAT-17 answer](../testdata/catalog-design.json), [compiler and manifest verification](../internal/phase/review.go), [tamper tests](../internal/phase/review_test.go). Every required file is hashed and checked against the revision. | Live architect answer |
 | D02 | Embedded [official HTML5 asset and provenance](../internal/design/icons/NOTICE.md), category fallback, directed API, webhook, enqueue, consumer and read flows, SVG and offline HTML with text controls. | Additional cleared vendor marks, browser interaction and dedicated PNG export in the product |
 | D03 | [ER projection](sample/catalog/data-model.svg), key/type/cardinality and dangling-reference checks. The pilot contract exercises a stateless package. | Observed database reconciliation |
-| D04 | [Scoped review download](../internal/console/designs.go), both document languages and exact manifest links from ticket history and inbox. [Journey test](../internal/console/journey_test.go) denies sibling projects and revoked readers. | Integrated ticket, Knowledge and review tabs. PDF export is optional |
+| D04 | [Scoped review download](../internal/console/designs.go), both document languages and exact manifest links from ticket history and inbox. [Journey test](../internal/console/journey_test.go) denies sibling projects and revoked readers. | Keep the GitHub evidence and user-facing links scoped to the same project. PDF export is optional |
 | D05 | [Changes across all four views](../internal/phase/review_test.go), [workflow closure](../internal/guidance/plan.go), [affected tasks and checks](../internal/phase/impact_test.go), [review before revision](../internal/console/candidates.go) and [stale and missing review rejection](../internal/engine/review_test.go). The staged and accepted digests must match. Historical designs remain readable under current membership. `TestRevocationCancelsPendingReview` covers revoked authors. | Live replan and reuse of unaffected agent outputs. A local revision gets a fresh inbox run |
 | D06 | [CLI smoke check](../ci/check-console.go) runs a packaged Go operator with TLS, pinned session, duplicate confirm, local inbox, ten verified files, SSE resume and revoked export. | Independent operator infrastructure, two authorized model sessions, integrated SPA and verified hosted installation |
 
@@ -100,6 +100,10 @@ The identity, onboarding and review paths are covered by `TestCredentialsAndCall
 
 ### Revision 04: real multi-component catalog
 R5 accepts a new catalog application delivery only when the approved candidate is actually deployed with Vercel frontend and Go API, separate Supabase PostgreSQL and private storage, authenticated synthetic CRUD and storage smoke, authorization denial and persistence verified. The bounded stateless PILOT-42 is R1 preflight evidence, not this release.
+
+### UI-01 · scoped review and load
+
+[31 hosted Chrome checks](https://github.com/obahamondev/Minka/actions/runs/52513329492/job/162464262199) at `9322b6f` include two actors, an exact approved design, a new revision and confirmation that the author received the decision. [Go and PostgreSQL](https://github.com/obahamondev/Minka/actions/runs/52513329501) include the [105-request inbox test](../internal/console/review_index_test.go) with role, expiry and cross-tenant checks. The [2D browser measurement](console-ui.md#performance-at-1000-tickets) covers 20 samples with 1,000 initial tickets and 20,000 events. All three p95 values met the UI-01 thresholds. This workload uses synthetic inputs and a private local service.
 
 ## Release evidence register
 

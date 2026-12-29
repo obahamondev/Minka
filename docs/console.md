@@ -76,6 +76,24 @@ Follow the ticket's `activity` URL or request `GET /tickets/{ticket}/activity?re
 
 The response reports per-revision events, attempts, manifest digests and whole seconds in measured states. A clock reversal yields an unknown duration. Provider checkpoints are cumulative by thread. Cached input and reasoning output are subcounts. Never add them to the total or sum repeated checkpoints. The `usage` object is ticket-wide across revisions, distinct from the attempt breakdown. Unsettled holds are separate from settled amounts. A missing measurement is null. No price, ETA, transcript, tool argument, private thread identifier or authentication state is inferred from time in the queue.
 
+## Read the decision queue
+
+Use the project snapshot's `cursor` as `at` on `GET …/inbox/index?at=CURSOR`. The result includes active and total counts, server time, next expiry and 25 request summaries per page. Pending requests with an explicit nonempty risk list come first. Within each pending group the earliest deadline comes first. A risk flag is a recorded observation. It carries no inferred severity. Policy reviews remain on the administrator-only policy endpoint.
+
+For another page send the same cursor, the returned `pin` and an `offset` in multiples of 25. A changed project, actor, role or expiry can invalidate the pin. On HTTP 410 reconcile from the current project snapshot. The index includes neither proposal text nor decision rights. Open `GET …/inbox/{id}?at=CURSOR` and match ticket, revision and subject before offering the returned `allowed_decisions`. The server checks the grant and policy again when the actor submits a decision. The legacy `GET …/inbox` route remains available to older clients.
+
+### Private review downloads
+
+Choose **Download design ZIP** from Knowledge, the inspector or a request with a reviewed file binding. The sibling `review.zip` uses the same authenticated, project-scoped reader endpoint and membership checks as the manifest. Proposed files are available only while the matching request remains reviewable. The server records an export audit with the actor, a hash of the scope and manifest, and the archive hash. The browser checks the content type, selected manifest and transport SHA-256 before saving.
+
+Keep the download private. Revoking account access stops subsequent requests and cannot recall a copy that has already left the service. Use an independently trusted manifest digest from the exact revision. Keep the ZIP intact. With `MANIFEST` set to the expected `sha256:…` value and `ARCHIVE` set to the local file, run
+
+```sh
+minka verify-design -manifest "$MANIFEST" < "$ARCHIVE"
+```
+
+The command reads at most 8 MiB plus a length check. It never unpacks or executes files. It validates the manifest, all ten artifacts, file names, sizes and the canonical ZIP layout. A successful output has `check=archive_integrity_only`, `status=planned` and `execution_authorized=false`. It establishes file integrity only. The decision, CI, runtime and deployment require separate evidence.
+
 ## Review a material change
 
 Start with the current ticket revision and its digest. A compatible question returns a read-only explanation. For a change to an existing design, `POST /tickets/{ticket}/guidance` first returns `next=provide_design`, the current manifest hash, the proposed draft, the review gates and affected phases. No approval is open at that point. Supply `proposed_design` with the revised structured answer at `rN+1`, using a new command key. Do not edit individual SVGs or the current approved document.

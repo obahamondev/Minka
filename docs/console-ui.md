@@ -38,11 +38,31 @@ MINKA_BINARY=../bin/minka node scripts/smoke.mjs
 
 The script generates a disposable local owner and other actor, validates the generated loopback TLS pin, logs in through the real UI, creates a scoped workspace/project, pins local policy, previews and confirms a local synthetic test ticket, inspects the actual queued result and reloads. It tests SSE reattachment, language/theme, saved preview recovery, scoped timeline export, a second actor denied before grant, separate review and revocation of live access. It takes screenshots under `frontend/test-results` (not versioned); no provider calls, credentials or deployment. A real pilot must separately evidence the actual agent phases and independent QA.
 
+## Performance at 1,000 tickets
+
+The [hosted Chrome job](https://github.com/obahamondev/Minka/actions/runs/52513329492/job/162464262199) at [`9322b6f`](https://github.com/obahamondev/Minka/commit/9322b6fbdbe49e98fdf4ce56c64d45f26e790688) passed 31 browser checks and a separate local load test. The [recorded samples](evidence/scale-9322b6f.json) cover a single user, one synthetic project, 1,000 queued tickets and 20,000 ledger events before 20 additional confirmations. The hosted Linux x64 runner exposed four CPUs on an Intel Xeon 6975P-C. Chrome 158.0.8127.88 used a 1440 × 950 viewport, reduced motion and the 2D interface.
+
+| Measured interval | Median | p95 | Required p95 |
+| --- | ---: | ---: | ---: |
+| Navigation to a live Overview with visible ticket rows and the current count | 430.7 ms | 447.4 ms | < 2,000 ms |
+| Ticket click to the matching inspector title | 98.6 ms | 99 ms | < 1,500 ms |
+| Start of the confirmation request to the updated ticket count over the existing stream | 571 ms | 586 ms | < 2,000 ms |
+
+The test waits two animation frames after each condition and uses nearest-rank percentiles across 20 samples. Each iteration reloads the Overview, opens a ticket and confirms a new ticket through a separate API request. A reconnect during the live interval fails the sample. A distinct check exercises keyboard paging, a search, filter reset and the last eight tickets on Board page 32. This run recorded zero external requests, page errors or provider turns. These numbers describe that local workload. They do not establish multiuser, cloud, WebGL or provider latency.
+
+To reproduce on a Linux runner with Node 24 and sandboxed Google Chrome on PATH, complete the build above and use a fresh, disposable test directory supplied by Go.
+
+```sh
+go test -mod=readonly -count=1 -timeout=4m -run '^TestConsoleScale$' -v ./internal/console -args -minka-scale=browser
+```
+
 ## Reviewing a specific revision
 
 The inspector and Knowledge show a same-origin link pinned to the workspace, project, ticket, revision and revision digest. A link requires an authenticated session and the same selected project. It cannot switch projects, grant access, request execution or submit a decision. Opening an older link preserves that revision across a reload even when the ticket has a newer head.
 
 For a current writable ticket with no saved design, its creator can use **Knowledge → Submit a manual design**. Load a UTF-8 JSON file or paste a document. Use the exact generated project ID, revision, base SHA, policy and criteria. The [example](../testdata/catalog-design.json) is synthetic and needs its project ID set to the selected project, with the [matching checks and paths](../testdata/catalog-policy.json). Inspect the preview's manifest and spec digests before confirming. A separate authorized reviewer receives the proposal. The operator document is planned evidence and creates no model session. File contents are sent to the current server only when preview is requested. Keep credentials and personal data out of the input.
+
+Download the [private ZIP and check its exact files offline](console.md#private-review-downloads) from Knowledge, the inspector or a design review request.
 
 ### Review without dispatch
 

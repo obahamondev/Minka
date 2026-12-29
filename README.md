@@ -7,7 +7,7 @@
 
 Minka connects a ticket to the design a reviewer approved, the revision that implements it and the checks that ran on that revision. Start the private Go service to create a workspace, submit a ticket, inspect its seven stages and review changes in English or Spanish.
 
-**[Follow a ticket in Chrome](docs/evidence/README.md)** · [25 browser checks](https://github.com/obahamondev/Minka/actions/runs/52489732543/job/162384571982) · [Check provider access](docs/provider-setup.md)
+**[Follow a ticket in Chrome](docs/evidence/README.md)** · [31 browser checks](https://github.com/obahamondev/Minka/actions/runs/52513329492/job/162464262199) · [1,000-ticket measurements](docs/console-ui.md#performance-at-1000-tickets) · [Check provider access](docs/provider-setup.md)
 
 <a href="docs/evidence/README.md"><img src="docs/evidence/minka-overview.png" width="920" alt="A local health-check ticket at intake in the seven-stage Minka console"></a>
 

@@ -48,6 +48,16 @@ En la primera sesión crea un espacio y un proyecto, elige el tracker local, con
 
 Abre `CAT-17/review.es.html` o `CAT-17/review.html` en un navegador local. Conserva los archivos juntos. El lector incluye el resumen funcional, la arquitectura, el modelo de datos y el documento técnico. El contenido del ejemplo está en inglés y los controles del lector están disponibles en español e inglés. Vuelve a generar el diseño solo en una carpeta nueva. El comando protege el directorio anterior.
 
+## Conservar una revisión privada
+
+En **Conocimiento**, el inspector o una solicitud de diseño, selecciona **Descargar diseño ZIP**. Guarda la copia en una carpeta privada. Antes de extraerla, compara el manifiesto con el valor de la revisión que verificaste en la consola. Sustituye `MANIFEST` y `ARCHIVE` por el digest independiente con prefijo `sha256:` y la ruta al ZIP.
+
+```sh
+./bin/minka verify-design -manifest "$MANIFEST" < "$ARCHIVE"
+```
+
+El comando comprueba el manifiesto y sus diez archivos sin extraerlos ni conectarse a la red. Debe devolver `verified_files=10` y `execution_authorized=false`. Los cuatro documentos se abren desde `review.es.html` o `review.html` una vez extraído el ZIP verificado. Revocar el acceso al proyecto impide descargas futuras. Protege también las copias que ya descargaste.
+
 ## Importar un piloto completado
 
 El paquete incluye `./bin/minka import-pilot -h`. Se puede usar desde una carpeta ajena al repositorio. El binario comprueba el hash del contrato integrado de PILOT-42 antes de leer la evidencia.
