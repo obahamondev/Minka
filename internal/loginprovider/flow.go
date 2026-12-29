@@ -39,13 +39,38 @@ func ValidIdentity(id Identity) bool {
 	}
 }
 
-func (d *Directory) Begin(name string) (Flow, error) {
+// ValidForProvider protects the callback boundary when alternative provider
+// directories implement the same interface.
+func ValidForProvider(name string, id Identity) bool {
+	if !ValidIdentity(id) {
+		return false
+	}
+	switch name {
+	case "google":
+		return id.Issuer == googleIssuer
+	case "github":
+		return id.Issuer == githubIssuer
+	case "microsoft":
+		return strings.HasPrefix(id.Issuer, microsoftBase)
+	}
+	return false
+}
+
+func (d *Directory) Begin(name string) (Flow, error) { return d.begin(name, false) }
+
+// BeginLink requests explicit account selection in addition to fresh PKCE.
+func (d *Directory) BeginLink(name string) (Flow, error) { return d.begin(name, true) }
+
+func (d *Directory) begin(name string, link bool) (Flow, error) {
 	if d == nil || d.providers[name] == nil {
 		return Flow{}, domain.ErrDenied
 	}
 	p := d.providers[name]
 	f := Flow{State: oauth2.GenerateVerifier(), Verifier: oauth2.GenerateVerifier()}
 	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(f.Verifier)}
+	if link {
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "select_account"))
+	}
 	if p.verifier != nil {
 		f.Nonce = oauth2.GenerateVerifier()
 		opts = append(opts, oidc.Nonce(f.Nonce))
@@ -77,7 +102,7 @@ func (d *Directory) Finish(ctx context.Context, name, code, nonce, verifier stri
 	} else {
 		id = p.oidcIdentity(ctx, tok, nonce)
 	}
-	if !ValidIdentity(id) {
+	if !ValidForProvider(name, id) {
 		return Identity{}, domain.ErrDenied
 	}
 	return id, nil

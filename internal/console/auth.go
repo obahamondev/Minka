@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -150,10 +151,16 @@ func (c *Server) callback(w http.ResponseWriter, r *http.Request) {
 		fail(w, errLimit)
 		return
 	}
-	v := r.URL.Query()
+	v, parseErr := url.ParseQuery(r.URL.RawQuery)
 	cookies := r.CookiesNamed(challenge)
-	if len(cookies) != 1 || len(v["state"]) != 1 || len(v["code"]) != 1 || v.Get("error") != "" || len(v.Get("state")) > 128 || len(v.Get("code")) > 4096 || v.Get("code") == "" {
+	if parseErr != nil || len(cookies) != 1 || len(v["state"]) != 1 || v.Get("state") == "" || len(v.Get("state")) > 128 ||
+		len(v["code"]) != 1 || v.Get("code") == "" || len(v.Get("code")) > 4096 || v.Has("error") ||
+		len(v["iss"]) > 1 || v.Has("iss") && v.Get("iss") == "" {
 		fail(w, errUnauthenticated)
+		return
+	}
+	if strings.HasPrefix(cookies[0].Value, linkCookiePrefix) {
+		c.linkCallback(w, r, v, cookies[0].Value)
 		return
 	}
 	// Consume exactly once before any exchange, including on provider failure.
@@ -167,7 +174,7 @@ func (c *Server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie(w, challenge, "", 1, http.SameSiteLaxMode)
 	identity, e := c.providers.Finish(r.Context(), provider, v.Get("code"), nonce, verifier)
-	if e != nil || !loginprovider.ValidIdentity(identity) {
+	if e != nil || !loginprovider.ValidForProvider(provider, identity) || v.Has("iss") && v.Get("iss") != identity.Issuer {
 		fail(w, errUnauthenticated)
 		return
 	}

@@ -64,7 +64,11 @@ func checkBegin(t *testing.T, d *Directory, name string) Flow {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := d.Begin(name)
+	second, err := d.BeginLink(name)
+	linkURL, parseErr := url.Parse(second.URL)
+	if parseErr != nil || linkURL.Query().Get("prompt") != "select_account" || linkURL.Query().Get("code_challenge") != oauth2.S256ChallengeFromVerifier(second.Verifier) {
+		t.Fatal("fresh account selection and PKCE required")
+	}
 	if err != nil || f.State == second.State || f.Verifier == second.Verifier || f.State == f.Verifier || name != "github" && (f.Nonce == second.Nonce || f.State == f.Nonce) {
 		t.Fatal("missing flow entropy")
 	}
@@ -236,6 +240,16 @@ func TestGitHubIdentityOnly(t *testing.T) {
 	}
 }
 
+func TestProviderMixUp(t *testing.T) {
+	identities := map[string]Identity{"github": {githubIssuer, "77"}, "google": {googleIssuer, "77"}, "microsoft": {microsoftBase + tid + "/v2.0", "77"}}
+	for name := range identities {
+		for provider, id := range identities {
+			if ValidForProvider(name, id) != (name == provider) {
+				t.Fatal("provider mismatch", name, provider)
+			}
+		}
+	}
+}
 func TestRegistrationBoundary(t *testing.T) {
 	d, err := Open(context.Background(), "", "")
 	if err != nil || len(d.Names()) != 0 {

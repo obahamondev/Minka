@@ -145,6 +145,7 @@ func open(ctx context.Context, path, origin string, tr http.RoundTripper) (*Dire
 			return nil, err
 		}
 		s := strings.TrimSuffix(strings.TrimSuffix(string(secret), "\n"), "\r")
+		clear(secret)
 		if len(s) == 0 || len(s) > 4096 || strings.IndexFunc(s, func(r rune) bool { return r < 33 || r > 126 }) >= 0 {
 			return nil, domain.ErrInvalid
 		}
