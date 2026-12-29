@@ -92,7 +92,7 @@ func timeline(q *request) (any, error) {
 		return nil, errCursor
 	}
 	events := append([]Event{}, batch[:end-start]...)
-	out := object{"workspace": q.w, "project": q.p, "sequence": high, "cursor": q.cursor(high), "events": events}
+	out := object{"workspace": q.w, "project": q.p, "sequence": high, "cursor": q.cursor(high), "through": q.cursor(end), "events": events}
 	if start != 0 {
 		out["before"] = q.cursor(start + 1)
 	}

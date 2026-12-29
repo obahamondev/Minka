@@ -53,6 +53,37 @@ func TestProjectHistoryAndDirectory(t *testing.T) {
 	}
 	reader.call(410, base+"/timeline?before="+w+".elsewhere.1", nil)
 	reader.call(400, base+"/timeline?before="+cursor+"&before="+cursor, nil)
+	download := base + "/timeline/export"
+	ids := object{"through": older["through"], "sequences": []int{1, 3}}
+	reader.call(403, download, ids)
+	outsider.call(404, download, ids)
+	owner.call(410, download, object{"through": w + ".elsewhere.3", "sequences": []int{1}})
+	owner.call(410, download, object{"through": w + "." + p + ".132", "sequences": []int{132}})
+	for _, bad := range [][]int{{}, {-1}, {4}, {3, 2}, {1, 1}} {
+		owner.call(400, download, object{"through": older["through"], "sequences": bad})
+	}
+	owner.call(400, download, object{"through": recent["through"], "sequences": []int{3}})
+	result := owner.call(200, download, ids, "reviewed-page-1")
+	copy := owner.call(200, download, ids, "reviewed-page-1")
+	if copy["digest"] != result["digest"] || !domain.Digest(result["digest"].(string)) {
+		t.Fatal("changed export")
+	}
+	payload := result["payload"].(object)
+	exported := payload["events"].([]any)
+	if len(exported) != 2 || exported[0].(object)["actor"] != nil || exported[1].(object)["sequence"] != float64(3) || exported[1].(object)["level"] != "info" {
+		t.Fatal("unexpected exported fields")
+	}
 	owner.grant(w, p, "remove", 1, reader)
 	reader.call(404, base+"/timeline?before="+cursor, nil)
+}
+
+func TestControlEventLevel(t *testing.T) {
+	for state, want := range map[string]string{"blocked": "warn", "review_rejected": "warn", "unknown": "warn", "unverified": "warn", "rate_limited": "warn", "access_denied": "error", "failed": "error", "approved": "info", "unblocked": "info"} {
+		if eventLevel("observed", state) != want {
+			t.Fatal(state)
+		}
+	}
+	if eventLevel("provider_failure", "blocked") != "error" {
+		t.Fatal("precedence")
+	}
 }

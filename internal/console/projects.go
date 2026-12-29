@@ -30,6 +30,7 @@ func (c *Server) routes() {
 	c.route("POST "+project+"/tickets/preview", "editor", preview)
 	c.route("POST "+project+"/tickets/confirm", "editor", confirm)
 	c.route("GET "+project+"/timeline", "viewer", timeline)
+	c.route("POST "+project+"/timeline/export", "admin", exportTimeline)
 	c.route("GET "+project+"/snapshot", "viewer", snapshot)
 	c.mux.HandleFunc("GET "+project+"/events", c.events)
 	c.route("GET "+ticket, "viewer", inspect)

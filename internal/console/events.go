@@ -21,6 +21,7 @@ type Event struct {
 	Kind      string `json:"kind"`
 	Phase     string `json:"phase"`
 	State     string `json:"state"`
+	Level     string `json:"level"`
 	Actor     string `json:"actor"`
 	Occurred  int64  `json:"occurred"`
 	Subject   string `json:"subject"`
@@ -74,6 +75,7 @@ func (q *request) eventBatch(n int64) ([]Event, error) {
 			return nil, errCursor
 		}
 		n++
+		v.Level = eventLevel(v.Kind, v.State)
 		out = append(out, v)
 	}
 	if n < high && len(out) < 128 {
