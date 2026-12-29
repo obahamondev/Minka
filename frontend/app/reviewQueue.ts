@@ -1,10 +1,11 @@
 import type { Client } from './api'
-import type { ReviewIndex, ReviewRef, Inbox } from './types'
+import type { ReviewIndex, ReviewRef, Inbox, TicketRow } from './types'
 
 const digest = /^sha256:[a-f0-9]{64}$/
 const slug = /^[\w-]+$/
 const scoped = /^\/api\/v1\/workspaces\/[\w-]+\/projects\/[\w-]+$/
 type Source = Pick<Client, 'get'>
+const validDeadline = (n: number) => Number.isSafeInteger(n) && n > 0 && n <= 8640000000000
 
 export async function readIndex(
   client: Source,
@@ -41,6 +42,7 @@ export async function readIndex(
     page.pending > page.total ||
     !Array.isArray(page.requests) ||
     page.requests.length !== Math.min(page.total - offset, page.limit) ||
+    page.requests.some((row) => !validDeadline(row.expires)) ||
     new Set(page.requests.map((row) => row.id)).size !== page.requests.length
   )
     throw Error('invalid_index')
@@ -66,6 +68,10 @@ export async function readReview(client: Source, base: string, cursor: string, r
     detail.ticket !== r.ticket ||
     detail.subject !== r.subject ||
     detail.revision !== r.revision ||
+    !validDeadline(detail.expires) ||
+    ('expires' in r && detail.expires !== r.expires) ||
+    ('author' in r && detail.author !== r.author) ||
+    ('kind' in r && detail.kind !== r.kind) ||
     !Array.isArray(detail.allowed_decisions) ||
     detail.allowed_decisions.some((d) => !['approve', 'reject', 'answer'].includes(d)) ||
     (detail.status !== 'pending' && detail.allowed_decisions.length)
@@ -111,4 +117,70 @@ export function recordedDecision(
       (key) => body[key] === value[key],
     )
   )
+}
+
+// The list has no ticket title. Join only the exact revision from the same
+// project snapshot. Never label a past decision with a later revision's title.
+export function reviewTitle(ref: ReviewRef, titles: ReadonlyMap<string, TicketRow>) {
+  const row = titles.get(ref.ticket)
+  return row?.ticket === ref.ticket && row.revision === ref.revision ? row.title : ''
+}
+
+// Describe the server's existing permissions. No state in this projection
+// supplies a permission, extends a deadline or submits a decision.
+export function reviewHint(r: Inbox, actor: string, options: string[], fresh: boolean) {
+  if (!fresh) return 'sync'
+  if (r.status === 'expired' || r.status === 'superseded') return r.status
+  if (r.status !== 'pending') return 'history'
+  if (r.kind === 'needs_input') {
+    if (r.author !== actor) return 'waiting'
+    return options.includes('answer') ? 'input' : 'readOnly'
+  }
+  if (r.author === actor) return 'independent'
+  if (options.includes('approve')) return 'review'
+  return options.includes('reject') ? 'rejectOnly' : 'readOnly'
+}
+
+// Project only bound public fields from the existing decision record. A
+// mismatched answer is not evidence for this subject, even in read-only UI.
+export function recordedOutcome(r: Inbox) {
+  const a = r.answer
+  const action =
+    r.status === 'approved'
+      ? 'approve'
+      : r.status === 'rejected'
+        ? 'reject'
+        : r.status === 'answered'
+          ? 'answer'
+          : ''
+  if (
+    !action ||
+    !a ||
+    !r.responder ||
+    !r.author ||
+    a.decision !== action ||
+    a.subject !== r.subject ||
+    !digest.test(r.subject) ||
+    a.revision !== r.revision ||
+    typeof a.reason !== 'string' ||
+    !a.reason.trim()
+  )
+    return null
+  if (action === 'answer') {
+    if (
+      r.kind !== 'needs_input' ||
+      r.responder !== r.author ||
+      typeof a.answer !== 'string' ||
+      !a.answer.trim() ||
+      a.manifest_digest !== undefined
+    )
+      return null
+    return { reason: a.reason, reply: a.answer }
+  }
+  if (!['change', 'design'].includes(r.kind) || r.responder === r.author || a.answer !== '') return null
+  const packageReview = r.kind === 'design' ? r.proposal : r.proposal?.package
+  if (action === 'approve' && (r.kind === 'design' || packageReview != null)) {
+    if (!digest.test(a.manifest_digest) || a.manifest_digest !== packageReview?.manifest_digest) return null
+  } else if (a.manifest_digest !== undefined) return null
+  return { reason: a.reason, reply: '' }
 }

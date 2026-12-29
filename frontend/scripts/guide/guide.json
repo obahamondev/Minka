@@ -54,6 +54,15 @@
     "El creador del ticket solicita un cambio. El servidor comprueba las dependencias antes de aceptar la propuesta. Un control obligatorio puede bloquearla."
   ],
   [
+    "independent",
+    "Creator",
+    "Solicitante",
+    "Why can't I approve this change?",
+    "¿Por qué no puedo aprobar el cambio?",
+    "The creator sees the request, its exact subject and deadline. The server offers this account no decision. An eligible second person must review the proposal.",
+    "Quien solicitó el cambio ve su huella exacta y su plazo. El servidor no le permite decidir. Otra persona con autorización debe revisar la solicitud."
+  ],
+  [
     "inbox",
     "Inbox",
     "Bandeja",
@@ -61,6 +70,15 @@
     "Decisión independiente",
     "A second test account reviews the request. After approval, both revisions remain available. The decision never grants permission to run a worker.",
     "Otra cuenta de prueba revisa la solicitud. Tras la aprobación se conservan ambas revisiones. La decisión no concede permiso para ejecutar el worker."
+  ],
+  [
+    "recorded",
+    "Decision",
+    "Decisión",
+    "What if the reply is lost?",
+    "¿Qué pasa si se pierde la respuesta?",
+    "Chrome discarded the acknowledgment after the approval reached Go. The console read the recorded decision and reason without submitting twice. The old request is read only.",
+    "Chrome descartó la respuesta cuando Go ya había registrado la aprobación. La consola recuperó la decisión y su motivo sin repetir el envío. La solicitud anterior queda disponible para consulta."
   ],
   [
     "policy",

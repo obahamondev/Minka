@@ -2,6 +2,8 @@
 
 Open **PILOT-42.html** from the verified handoff. Start in English. Switch to Spanish or change the theme at any point. The viewer runs offline. Its footer links to the exact source commit when built from a clean Git checkout. GitHub links are optional and need a connection.
 
+**On a Mac, rehearse without installing anything.** Save the HTML locally, then use Finder → Open With → your browser. If the file opens as a document preview, open the downloaded file directly in a browser instead. Turn off the network for rehearsal. Select **Evidence → Test integrity** and confirm the original matches and the changed copy is rejected. Use the six steps in order when presenting. A browser that cannot run the integrity check can still display the recorded result. Do not describe the fallback as a fresh check. Share just that browser window during the call.
+
 With the packaged binary, one command creates the same standalone file. Use a new filename each time.
 
 ```sh
@@ -35,14 +37,14 @@ The [embedded console](console-ui.md) is a separate system demonstration. Open *
 
 1. Follow the synthetic request from the seven-stage map to the keyboard-accessible board.
 2. Open the inspector, inspect dependencies and switch between revision-specific documents.
-3. Open the impact review. The ticket creator can propose a change. A different authorized reviewer decides. Inspect the inbox and audit history.
+3. Open **Creator** to see why the author needs an independent reviewer. In **Inbox** a second person decides. **Decision** shows how the console retrieved the saved reason when Chrome lost the acknowledgment. A single approval reached the server.
 4. Show the monitoring view. Missing costs stay unknown. An event updates state without asking a model for a new status.
 
 For the historical integration reference, revision [129ffa1](https://github.com/obahamondev/Minka/commit/129ffa13dc6d2d6b92c60a63afeadb198b599894) passed [34 Chrome checks](https://github.com/obahamondev/Minka/actions/runs/52516460840), [Go and database checks](https://github.com/obahamondev/Minka/actions/runs/52516460906) and [native ARM64](https://github.com/obahamondev/Minka/actions/runs/52516460885) on 29 December 2026. Each later review build identifies its own commit and runs.
 
 ## Recorrido en español
 
-Abre **PILOT-42.html** y elige **ES**. En 90 segundos presenta la necesidad, el diseño, la aprobación exacta, el código de la segunda sesión, los dos trabajos de GitHub y la barrera de entrega. En **Evidencia** pulsa **Probar integridad**. La interfaz altera una copia local y demuestra el rechazo sin cambiar el original.
+En Mac, descarga el HTML y usa Finder → Abrir con → tu navegador. Puedes ensayar sin red y compartir solo esa ventana en la llamada. Abre **PILOT-42.html** y elige **ES**. En 90 segundos presenta la necesidad, el diseño, la aprobación exacta, el código de la segunda sesión, los dos trabajos de GitHub y la barrera de entrega. En **Evidencia** pulsa **Probar integridad**. La interfaz altera una copia local y demuestra el rechazo sin cambiar el original.
 
 En **Build y QA** puedes consultar el código original de las pruebas sin conexión. En **Evidencia**, abre **Horarios registrados**. Los dos intervalos medidos excluyen la pausa. Si el navegador bloquea JavaScript, el archivo conserva una lectura estática con las huellas y el resultado.
 

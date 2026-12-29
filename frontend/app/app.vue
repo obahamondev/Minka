@@ -39,7 +39,8 @@ import DownloadDesign from './components/DownloadDesign.vue'
 import DesignSubmission from './components/DesignSubmission.vue'
 import ExecutionEvidence from './components/ExecutionEvidence.vue'
 import DecisionList from './components/DecisionList.vue'
-import { readIndex, readReview, recordedDecision } from './reviewQueue'
+import DecisionBrief from './components/DecisionBrief.vue'
+import { readIndex, readReview, recordedDecision, reviewTitle } from './reviewQueue'
 import TicketThread from './components/TicketThread.vue'
 import ProjectMetrics from './components/ProjectMetrics.vue'
 import ProjectTimeline from './components/ProjectTimeline.vue'
@@ -142,6 +143,7 @@ const showTicket = ref(false),
   preview = ref<Obj | null>(null),
   publishIssue = ref(false),
   confirmPublication = ref(false)
+const reviewTitles = computed(() => new Map((snapshot.value?.tickets || []).map((t) => [t.ticket, t])))
 const reviewedManifest = ref('')
 const decisionOptions = ref<string[]>([])
 const reviewSelected = ref<Inbox | null>(null),
@@ -1089,14 +1091,17 @@ async function changePage(offset: number) {
     if (live()) showPage(next)
   })
 }
+let reviewOpener: HTMLElement | null = null
 async function chooseReview(r: ReviewRef) {
   if (reviewSelected.value) return
+  const opener = document.activeElement
   await reviewRead(async (scope, page, live) => {
     const item = await readReview(client, scope, page.cursor, r)
     if (!live() || !snapshotFresh.value) return
     reviewedManifest.value = ''
     reviewReason.value = ''
     reviewAnswer.value = ''
+    reviewOpener = opener instanceof HTMLElement ? opener : null
     decisionOptions.value = item.allowed_decisions
     reviewSelected.value = item
   })
@@ -1192,6 +1197,12 @@ watch(reviewSelected, async (open) => {
   if (open) {
     await nextTick()
     if (reviewModal.value && !reviewModal.value.open) reviewModal.value.showModal()
+  } else {
+    reviewModal.value?.close()
+    const opener = reviewOpener
+    reviewOpener = null
+    await nextTick()
+    if (opener?.isConnected && !reviewSelected.value) opener.focus()
   }
 })
 watch([theme, lang], () => {
@@ -2072,6 +2083,7 @@ onBeforeUnmount(() => {
                 <DecisionList
                   v-if="inbox"
                   :page="inbox"
+                  :titles="reviewTitles"
                   :busy="readingReview"
                   :lang="lang"
                   :fresh="snapshotFresh"
@@ -2620,133 +2632,104 @@ onBeforeUnmount(() => {
       v-if="reviewSelected"
       ref="reviewModal"
       @cancel.prevent="reviewSelected = null"
-      class="modal"
+      class="modal review-dialog"
       aria-labelledby="review-title"
     >
-      <div class="section-title">
-        <h2 id="review-title">{{ tr('Review exact request', 'Revisar solicitud exacta') }}</h2>
+      <header class="review-heading">
+        <div>
+          <div class="review-tag">
+            <Badge :tone="tone(reviewSelected.status)">{{ wording(reviewSelected.status) }}</Badge>
+            {{ wording(reviewSelected.kind) }} · r{{ reviewSelected.revision }}
+          </div>
+          <h2 id="review-title">{{ reviewTitle(reviewSelected, reviewTitles) || reviewSelected.ticket }}</h2>
+        </div>
         <Button variant="ghost" size="sm" @click="reviewSelected = null" :aria-label="tr('Close', 'Cerrar')"
-          ><X :size="18"
+          ><X :size="18" aria-hidden="true"
         /></Button>
-      </div>
-      <div class="property-grid">
-        <div>
-          <small>{{ tr('Kind', 'Tipo') }}</small
-          ><strong>{{ wording(reviewSelected.kind) }}</strong>
-        </div>
-        <div>
-          <small>{{ tr('Revision', 'Revisión') }}</small
-          ><strong>r{{ reviewSelected.revision }}</strong>
-        </div>
-        <div>
-          <small>{{ tr('Status', 'Estado') }}</small
-          ><Badge :tone="tone(reviewSelected.status)">{{ wording(reviewSelected.status) }}</Badge>
-        </div>
-        <div>
-          <small>{{ tr('Expires', 'Caduca') }}</small
-          ><strong>{{ date(reviewSelected.expires) }}</strong>
-        </div>
-      </div>
-      <div class="property-grid">
-        <div>
-          <small>{{ tr('Requested by', 'Solicitante') }}</small
-          ><strong class="mono break">{{ reviewSelected.author }}</strong>
-        </div>
-        <div>
-          <small>{{ tr('Ticket', 'Ticket') }}</small
-          ><strong class="mono break">{{ reviewSelected.ticket }}</strong>
-        </div>
-        <div v-if="reviewSelected.responder">
-          <small>{{ tr('Reviewed by', 'Revisado por') }}</small
-          ><strong class="mono break">{{ reviewSelected.responder }}</strong>
-        </div>
-      </div>
-      <p class="mono break">{{ reviewSelected.subject }}</p>
-      <p class="muted">
-        {{
-          tr(
-            'A stale or unauthorized decision is rejected by the server. No automatic execution is implied.',
-            'Una decisión obsoleta o no autorizada será rechazada por el servidor. No implica ejecución automática.',
-          )
-        }}
-      </p>
-      <PackageCheck
-        v-if="hasPackage(reviewSelected)"
-        :key="reviewSelected.subject"
-        :request="reviewSelected"
-        :fresh="snapshotFresh"
-        :base="base"
-        :lang="lang"
-        :can-approve="
-          decisionOptions.includes('approve') && snapshotFresh && reviewSelected.status === 'pending'
-        "
-        @reviewed="reviewedManifest = $event"
-      />
-      <DesignDelta
-        v-if="reviewSelected.kind === 'design' && reviewSelected.proposal.diff"
-        :value="reviewSelected.proposal.diff"
-        :lang="lang"
-      />
-      <ImpactDetails v-if="reviewSelected.proposal.impact" :value="reviewSelected.proposal" :lang="lang" />
-      <details>
-        <summary>{{ tr('Exact request', 'Solicitud exacta') }}</summary>
-        <pre>{{ JSON.stringify(reviewSelected.proposal, null, 2) }}</pre>
-      </details>
-      <form class="stack" v-if="decisionOptions.length > 0" @submit.prevent>
-        <p v-if="error" role="alert" class="alert danger">{{ error }}</p>
-        <label
-          >{{ tr('Decision reason', 'Motivo de decisión')
-          }}<textarea v-model="reviewReason" required maxlength="1024" rows="3" /></label
-        ><template v-if="reviewSelected.kind === 'needs_input'"
-          ><label
-            >{{ tr('Answer', 'Respuesta') }}
-            <select
-              v-if="reviewSelected.proposal.impact.questions?.[0]?.allow_text === false"
-              v-model="reviewAnswer"
-              required
-            >
-              <option value="" disabled>{{ tr('Choose an answer', 'Elige una respuesta') }}</option>
-              <option v-for="choice in reviewSelected.proposal.impact.questions[0].options" :key="choice">
-                {{ choice }}
-              </option>
-            </select>
-            <textarea v-else v-model="reviewAnswer" required maxlength="1024" rows="3" /></label
-          ><Button
-            variant="primary"
-            :disabled="
-              pending ||
-              !allowedDecision(reviewSelected, 'answer') ||
-              !reviewReason.trim() ||
-              !reviewAnswer.trim()
-            "
-            @click="decide('answer')"
-            >{{ tr('Submit answer', 'Enviar respuesta') }}</Button
-          ></template
-        >
-        <div v-else class="actions">
-          <Button
-            v-if="decisionOptions.includes('approve')"
-            variant="primary"
-            :disabled="pending || !allowedDecision(reviewSelected, 'approve') || !reviewReason.trim()"
-            @click="decide('approve')"
-            >{{ tr('Approve reviewed request', 'Aprobar solicitud revisada') }}</Button
-          ><Button
-            v-if="decisionOptions.includes('reject')"
-            variant="danger"
-            :disabled="pending || !allowedDecision(reviewSelected, 'reject') || !reviewReason.trim()"
-            @click="decide('reject')"
-            >{{ tr('Reject', 'Rechazar') }}</Button
+      </header>
+      <div
+        class="review-content"
+        tabindex="0"
+        role="region"
+        :aria-label="tr('Request details', 'Detalles de la solicitud')"
+      >
+        <DecisionBrief
+          :request="reviewSelected"
+          :actor="session?.user.id || ''"
+          :options="decisionOptions"
+          :fresh="snapshotFresh"
+          :lang="lang"
+        />
+        <PackageCheck
+          v-if="hasPackage(reviewSelected)"
+          :key="reviewSelected.subject"
+          :request="reviewSelected"
+          :fresh="snapshotFresh"
+          :base="base"
+          :lang="lang"
+          :can-approve="
+            decisionOptions.includes('approve') && snapshotFresh && reviewSelected.status === 'pending'
+          "
+          @reviewed="reviewedManifest = $event"
+        />
+        <DesignDelta
+          v-if="reviewSelected.kind === 'design' && reviewSelected.proposal.diff"
+          :value="reviewSelected.proposal.diff"
+          :lang="lang"
+        />
+        <ImpactDetails v-if="reviewSelected.proposal.impact" :value="reviewSelected.proposal" :lang="lang" />
+        <details>
+          <summary>{{ tr('Exact request', 'Solicitud exacta') }}</summary>
+          <pre>{{ JSON.stringify(reviewSelected.proposal, null, 2) }}</pre>
+        </details>
+        <form class="stack" v-if="decisionOptions.length > 0" @submit.prevent>
+          <p v-if="error" role="alert" class="alert danger">{{ error }}</p>
+          <label
+            >{{ tr('Decision reason', 'Motivo de decisión')
+            }}<textarea v-model="reviewReason" required maxlength="1024" rows="3" /></label
+          ><template v-if="reviewSelected.kind === 'needs_input'"
+            ><label
+              >{{ tr('Answer', 'Respuesta') }}
+              <select
+                v-if="reviewSelected.proposal.impact.questions?.[0]?.allow_text === false"
+                v-model="reviewAnswer"
+                required
+              >
+                <option value="" disabled>{{ tr('Choose an answer', 'Elige una respuesta') }}</option>
+                <option v-for="choice in reviewSelected.proposal.impact.questions[0].options" :key="choice">
+                  {{ choice }}
+                </option>
+              </select>
+              <textarea v-else v-model="reviewAnswer" required maxlength="1024" rows="3" /></label
+            ><Button
+              variant="primary"
+              :disabled="
+                pending ||
+                !allowedDecision(reviewSelected, 'answer') ||
+                !reviewReason.trim() ||
+                !reviewAnswer.trim()
+              "
+              @click="decide('answer')"
+              >{{ tr('Submit answer', 'Enviar respuesta') }}</Button
+            ></template
           >
-        </div>
-      </form>
-      <p v-else class="alert warning">
-        {{
-          tr(
-            'No decision capability for this actor, state or connection.',
-            'El actor, estado o conexión no permite decidir.',
-          )
-        }}
-      </p>
+          <div v-else class="actions">
+            <Button
+              v-if="decisionOptions.includes('approve')"
+              variant="primary"
+              :disabled="pending || !allowedDecision(reviewSelected, 'approve') || !reviewReason.trim()"
+              @click="decide('approve')"
+              >{{ tr('Approve reviewed request', 'Aprobar solicitud revisada') }}</Button
+            ><Button
+              v-if="decisionOptions.includes('reject')"
+              variant="danger"
+              :disabled="pending || !allowedDecision(reviewSelected, 'reject') || !reviewReason.trim()"
+              @click="decide('reject')"
+              >{{ tr('Reject', 'Rechazar') }}</Button
+            >
+          </div>
+        </form>
+      </div>
     </dialog>
   </div>
 </template>

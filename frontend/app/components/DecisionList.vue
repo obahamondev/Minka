@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight, Flag } from 'lucide-vue-next'
-import type { ReviewIndex, ReviewRef } from '../types'
+import type { ReviewIndex, ReviewRef, TicketRow } from '../types'
+import { reviewTitle } from '../reviewQueue'
 import { labelFor } from '../labels'
 import Button from './ui/button/Button.vue'
 import Badge from './ui/badge/Badge.vue'
 
 const props = defineProps<{
   page: ReviewIndex
+  titles: ReadonlyMap<string, TicketRow>
   lang: 'en' | 'es'
   busy: boolean
   fresh: boolean
@@ -63,8 +65,9 @@ const tone = (state: string) =>
       <li v-for="r in page.requests" :key="r.id">
         <button type="button" class="ticket-row" :disabled="busy || !fresh" @click="emit('open', r)">
           <div>
-            <strong>{{ labelFor(r.kind, lang) }}</strong
-            ><small class="mono">{{ r.ticket.slice(0, 12) }} · r{{ r.revision }}</small>
+            <strong>{{ reviewTitle(r, titles) || labelFor(r.kind, lang) }}</strong>
+            <small v-if="reviewTitle(r, titles)">{{ labelFor(r.kind, lang) }}</small>
+            <small class="mono">{{ r.ticket.slice(0, 12) }} · r{{ r.revision }}</small>
             <small v-if="r.recorded_risk" class="risk"
               ><Flag :size="13" aria-hidden="true" /> {{ tr('Risk recorded', 'Riesgo registrado') }}</small
             >

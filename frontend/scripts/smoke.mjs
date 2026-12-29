@@ -345,12 +345,27 @@ try {
     'Lightweight scoped inbox index and server-authorized request detail share the same subject',
   )
   await expect(page.getByRole('dialog').getByText('Impact review')).toBeVisible()
-  await expect(page.getByRole('dialog')).toContainText('No decision capability')
+  const authorReview = page.getByRole('dialog')
+  await expect(
+    authorReview.getByRole('heading', { name: 'Verify health endpoint', exact: true }),
+  ).toBeVisible()
+  await expect(authorReview.getByRole('region', { name: 'Review context' })).toContainText(
+    'Another reviewer must decide.',
+  )
+  await authorReview.locator('.decision-brief summary').click()
+  await expect(authorReview.locator('.decision-brief dd')).toContainText([acknowledged.request.subject])
+  await expect(authorReview.locator('.decision-brief time')).toHaveAttribute(
+    'datetime',
+    new Date(item.expires * 1000).toISOString(),
+  )
+  await auditPage(page, 'creator-request')
+  await page.screenshot({ path: join(out, 'minka-independent.png'), animations: 'disabled' })
   await expect(
     page.getByRole('dialog').getByRole('button', { name: 'Approve reviewed request', exact: true }),
   ).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.ticket-row').first()).toBeFocused()
   result.checks.push('Missing dependencies block advancement, explicit revision request cannot self-approve')
   await page.getByRole('button', { name: 'Monitoring', exact: true }).click()
   const report = page.getByRole('region', { name: 'Project metrics' })
@@ -631,6 +646,7 @@ try {
   await review.getByLabel('Decision reason').fill('Reviewed the affected inputs in this synthetic intake')
   const approve = review.getByRole('button', { name: 'Approve reviewed request' })
   await expect(approve).toBeEnabled()
+  await expect(review.getByRole('heading', { name: 'Verify health endpoint', exact: true })).toBeInViewport()
   await p2.screenshot({ path: join(out, 'minka-inbox.png') })
   // Drop only the response after the second actor's real POST has landed.
   // Reconciliation must use the authorized read path, with no repeat POST.
@@ -660,6 +676,34 @@ try {
     throw Error('Unresolved or repeated decision')
   result.checks.push(
     'A dropped reply after a real decision recovers the exact answer and responder with one POST',
+  )
+  // Reopen the actual recorded subject. The ticket has advanced to r2, so
+  // the UI must not present the new revision's title as an r1 fact.
+  const approvedRow = p2.locator('.ticket-row').first()
+  await approvedRow.focus()
+  await p2.keyboard.press('Enter')
+  await expect(review.getByRole('heading', { name: item.ticket, exact: true })).toBeVisible()
+  await expect(review.locator('.outcome')).toContainText(
+    'Reviewed the affected inputs in this synthetic intake',
+  )
+  await expect(review.getByLabel('Decision reason')).toHaveCount(0)
+  await expect(review.getByRole('button', { name: 'Approve reviewed request' })).toHaveCount(0)
+  await p2.screenshot({ path: join(out, 'minka-recorded.png'), animations: 'disabled' })
+  await p2.setViewportSize({ width: 390, height: 844 })
+  await review.locator('.decision-brief summary').click()
+  await expect(review.locator('.decision-brief dd')).toContainText([item.subject])
+  if (
+    await review.evaluate((el) =>
+      [el, el.querySelector('.review-content')].some((n) => n.scrollWidth > n.clientWidth + 1),
+    )
+  )
+    throw Error('Historical decision overflows at mobile width')
+  await auditPage(p2, 'recorded-mobile')
+  await p2.keyboard.press('Escape')
+  await expect(approvedRow).toBeFocused()
+  await p2.setViewportSize({ width: 1280, height: 720 })
+  result.checks.push(
+    'Read-only history restores the original subject and reason after a lost reply and returns keyboard focus at 390 px',
   )
 
   const versions = await p2.evaluate(async (p) => {
@@ -1136,9 +1180,11 @@ try {
       'impact',
       'overview',
       'mobile-es',
+      'creator-request',
+      'recorded-mobile',
     ])
     result.checks.push(
-      'Automated WCAG checks across 13 rendered states, with incomplete rules kept for manual review',
+      'Automated WCAG checks across 15 rendered states, with incomplete rules kept for manual review',
     )
     await verifyTour(browser, out, result)
   }

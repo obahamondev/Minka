@@ -1,5 +1,12 @@
 import { readFile } from 'node:fs/promises'
-import { readIndex, readReview, recordedDecision } from '../app/reviewQueue.ts'
+import {
+  readIndex,
+  readReview,
+  recordedDecision,
+  recordedOutcome,
+  reviewHint,
+  reviewTitle,
+} from '../app/reviewQueue.ts'
 import { ref, nextTick } from 'vue'
 import { waitForProjection } from '../app/draftGate.ts'
 import { changedFields } from '../app/delta.ts'
@@ -601,6 +608,9 @@ test('Inbox pages and decisions stay pinned to the exact cursor and subject', as
     subject: 'sha256:' + '1'.repeat(64),
     ticket: 'T-7',
     revision: 3,
+    expires: 20,
+    author: 'requester',
+    kind: 'change',
     status: 'pending',
     allowed_decisions: ['reject'],
   }
@@ -622,6 +632,9 @@ test('Inbox pages and decisions stay pinned to the exact cursor and subject', as
       return result
     },
   })
+  for (const expires of [0, -1, 1.5, 8640000000001]) {
+    await assert.rejects(readIndex(client({ ...index, requests: [{ ...item, expires }] }), base, cursor))
+  }
   const first = await readIndex(client(index), base, cursor)
   const second = await readIndex(client({ ...index, offset: 1 }), base, cursor, 1, first)
   assert.equal(second.offset, 1)
@@ -638,6 +651,10 @@ test('Inbox pages and decisions stay pinned to the exact cursor and subject', as
     { revision: 4 },
     { subject: 'sha256:' + '0'.repeat(64) },
     { ticket: 'T-8' },
+    { expires: 30 },
+    { expires: 8640000000001 },
+    { kind: 'needs_input' },
+    { author: 'other' },
     { status: 'approved' },
     { allowed_decisions: ['execute'] },
   ]) {
@@ -647,6 +664,81 @@ test('Inbox pages and decisions stay pinned to the exact cursor and subject', as
   await assert.rejects(readReview(client(item), base, cursor, { ...item, id: '../other' }))
   await assert.rejects(readReview(client(item), 'https://other.example', cursor, item))
   assert.equal(calls.length, before)
+})
+
+test('Review guidance distinguishes expired, independent, restricted and stale views without granting decisions', () => {
+  const ref = { ticket: 'T', revision: 4, status: 'pending', kind: 'change', author: 'owner' }
+  const titles = new Map([['T', { ticket: 'T', revision: 4, title: 'Current' }]])
+  assert.equal(reviewTitle(ref, titles), 'Current')
+  assert.equal(reviewTitle({ ...ref, revision: 3 }, titles), '')
+  assert.equal(reviewTitle({ ...ref, ticket: 'Other' }, titles), '')
+  assert.equal(reviewHint(ref, 'owner', [], true), 'independent')
+  assert.equal(reviewHint(ref, 'admin', ['reject'], true), 'rejectOnly')
+  assert.equal(reviewHint(ref, 'admin', ['approve', 'reject'], true), 'review')
+  assert.equal(reviewHint(ref, 'viewer', [], true), 'readOnly')
+  assert.equal(reviewHint(ref, 'admin', ['approve'], false), 'sync')
+  for (const status of ['expired', 'superseded'])
+    assert.equal(reviewHint({ ...ref, status }, 'admin', [], true), status)
+  const ask = { ...ref, kind: 'needs_input' }
+  assert.equal(reviewHint(ask, 'owner', ['answer'], true), 'input')
+  assert.equal(reviewHint(ask, 'admin', [], true), 'waiting')
+  assert.equal(reviewHint(ask, 'owner', [], true), 'readOnly')
+})
+
+test('A historical reason belongs to one exact subject, actor relationship, revision and manifest', () => {
+  const subject = 'sha256:' + '1'.repeat(64),
+    digest = 'sha256:' + '2'.repeat(64)
+  const answer = {
+    subject,
+    revision: 4,
+    reason: 'Scope reviewed',
+    decision: 'approve',
+    answer: '',
+    manifest_digest: digest,
+  }
+  const r = {
+    subject,
+    revision: 4,
+    status: 'approved',
+    kind: 'design',
+    author: 'creator',
+    responder: 'reviewer',
+    proposal: { manifest_digest: digest },
+    answer,
+  }
+  assert.deepEqual(recordedOutcome(r), { reason: answer.reason, reply: '' })
+  assert.equal(reviewHint(r, 'creator', [], true), 'history')
+  for (const delta of [
+    { subject: digest },
+    { revision: 3 },
+    { status: 'expired' },
+    { status: 'rejected' },
+    { responder: 'creator' },
+    { author: '' },
+    { answer: null },
+    { answer: { ...answer, manifest_digest: subject } },
+    { answer: { ...answer, answer: 'changed' } },
+  ]) {
+    assert.equal(recordedOutcome({ ...r, ...delta }), null)
+  }
+  const change = { ...r, kind: 'change', proposal: { package: r.proposal } }
+  assert.equal(recordedOutcome(change)?.reason, answer.reason)
+  assert.equal(recordedOutcome({ ...change, proposal: {} }), null)
+  const reject = {
+    ...change,
+    status: 'rejected',
+    answer: { ...answer, decision: 'reject', manifest_digest: undefined },
+  }
+  assert.equal(recordedOutcome(reject)?.reason, answer.reason)
+  const ask = {
+    ...r,
+    kind: 'needs_input',
+    status: 'answered',
+    responder: 'creator',
+    answer: { ...answer, decision: 'answer', answer: 'Add a check', manifest_digest: undefined },
+  }
+  assert.equal(recordedOutcome(ask)?.reply, 'Add a check')
+  assert.equal(recordedOutcome({ ...ask, responder: 'other' }), null)
 })
 
 test('Design archive checks the selected route, digest and transport before download', async (t) => {

@@ -870,6 +870,78 @@ th {
   border-radius: 18px;
   padding: 23px;
 }
+.review-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 94vw);
+  overflow: hidden;
+  padding: 0;
+}
+.review-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+.review-heading > div {
+  min-width: 0;
+}
+.review-heading h2 {
+  font-size: 1.16rem;
+  line-height: 1.35;
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.review-tag {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 0.83rem;
+  color: var(--muted);
+}
+.review-content {
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 20px;
+  scroll-padding-block: 14px;
+  overscroll-behavior: contain;
+}
+.review-content:focus-visible {
+  outline: 2px solid var(--brand2);
+  outline-offset: -4px;
+}
+.review-content > details {
+  margin: 16px 0;
+}
+.review-content > details summary {
+  cursor: pointer;
+}
+@media (max-width: 530px) {
+  .review-heading,
+  .review-content {
+    padding: 13px;
+  }
+  .review-heading h2 {
+    font-size: 1rem;
+  }
+}
+@media (max-height: 440px) {
+  .review-dialog[open] {
+    display: block;
+    overflow: auto;
+  }
+  .review-content {
+    overflow: visible;
+  }
+}
 .modal-backdrop {
   position: fixed;
   inset: 0;
