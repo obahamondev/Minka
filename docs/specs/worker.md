@@ -28,7 +28,7 @@ An operator-owned JSON profile must be a regular file, mode 0600, outside the ch
 
 ```json
 {
-  "Project": "sample",
+  "Project": "pilot",
   "Socket": "/run/minka-private/authority.sock",
   "WorkDir": "/var/lib/minka-pilot/checkouts",
   "Model": "approved-model",
@@ -47,8 +47,11 @@ Start only after the project and model allowance are approved. Use the same priv
 
 ```sh
 STATE=.minka/codex
-TICKET=testdata/health.json
-./minka codex run -worker "$PROFILE" -ticket "$TICKET" -state "$STATE"
+TICKET=testdata/model-pilot.json
+./minka codex prepare -ticket "$TICKET"
+REQUEST=sha256:17ea8c0b4a9430527987b9f45de4a691f63fad9edf6fdf8c02f8eac867a53aba
+./minka doctor -json -worker "$PROFILE" -app
+./minka codex run -worker "$PROFILE" -ticket "$TICKET" -request "$REQUEST" -state "$STATE"
 ./minka show -state "$STATE" -id "$RUN" -node spec -file spec.md
 ./minka show -state "$STATE" -id "$RUN" -node spec -file architecture.json
 ```
@@ -56,12 +59,21 @@ TICKET=testdata/health.json
 Read `RUN` and `SUBJECT` from `run_id` and `wait.Subject`. Obtain the matching decision ID from the operator's approval process. Use `reject` for a denial. For a revision request use `codex request-changes` with the same arguments and `-feedback sha256:...` bound to the external review. The supervisor must check this exact disposition and digest. A later `run` reads the pinned state and resumes the approved step.
 
 ```sh
-./minka codex approve -worker "$PROFILE" -ticket "$TICKET" -state "$STATE" \
+./minka codex approve -worker "$PROFILE" -ticket "$TICKET" -request "$REQUEST" -state "$STATE" \
   -id "$RUN" -subject "$SUBJECT" -actor "$ACTOR" -decision "$DECISION"
-./minka codex run -worker "$PROFILE" -ticket "$TICKET" -state "$STATE"
+./minka codex run -worker "$PROFILE" -ticket "$TICKET" -request "$REQUEST" -state "$STATE"
 ./minka status -state "$STATE" -id "$RUN"
 ./minka show -state "$STATE" -id "$RUN" -node qa_execute -file qa_results.json
+./minka codex receipt -state "$STATE" -id "$RUN" -request "$REQUEST"
 ```
+
+Use the example request digest only with the checked-in PILOT-42 input and pilot workflow. For a different ticket, review the new `prepare` output and pin its digest. A revision, criteria, graph, base or expected test change invalidates the pin. Preparation never starts a session. The included pilot permits at most two model turns, 30,000 observed tokens, 30 minutes of total time and zero cloud spend. A provider-side allowance is also required. The spec approval expires after at most 15 minutes.
+
+## Inspect a completed ticket
+
+Use the controller version that ran the ticket. The receipt command rechecks the ledger, attempt manifests, externally confirmed spec grant, two distinct session checkpoints and independently observed supervisor digests, the approved design, candidate file and patch hashes, exact checker commands, binary digest and every HTTP assertion. Both checks must refer to the same Git SHA. An incomplete, unmetered, scripted-only or template run fails. This is an offline consistency check of a trusted installation. It does not carry an OpenAI signature.
+
+Keep raw session identifiers and state private. The receipt contains hashed thread and turn references, model, effort, observed counts, checks and immutable artifact identities. No prompts, raw tool events, account alias, ticket text or source code are included. Review organizational policy before sharing even these digests.
 
 ## Supervisor protocol v1
 
@@ -74,7 +86,7 @@ Read `RUN` and `SUBJECT` from `run_id` and `wait.Subject`. Obtain the matching d
 | `admit` | Validate the exact project, ticket digest, policy, account, model, effort, image pins and usage authorization. |
 | `decide` | Validate the existing external human decision against all supplied fields. Reject expiry, mismatched delivery and revoked authority. |
 | `open` | Validate current run, role, policy, input, lease epoch and scope. Derive the local checkout from the configured private work directory and the workspace digest without its prefix. Start one official `codex app-server` in an isolated worker. After acknowledging, bridge its JSON-lines stream on that socket. Wait for the controller's initialize message first. Disconnect must stop the entire worker before its checkout can be inspected. |
-| `seal` | Stop all processes for the exact scope and revoke writes. Acknowledge only after the checkout is quiescent. The controller refuses to inspect a live checkout. |
+| `seal` | Stop all processes for the exact scope and revoke writes. Acknowledge only after the checkout is quiescent. Include the observed `Proof` for the exact open scope. The [reference observer](../../supervisor/observation.go) records scoped digests for the App Server, thread, turn and structured answer plus the cumulative token count. A missing observation after a restart is an uncertain outcome. Do not start a replacement turn. The controller refuses to inspect a live checkout. |
 | `check` | Authorize only the exact current build or test identity, file hashes, epoch and separate toolchain digest. The controller starts the isolated checker. |
 
 ## Embed the Linux supervisor

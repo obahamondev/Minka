@@ -6,15 +6,24 @@ Minka is a Go controller for ticket-driven software delivery. Start with one loc
 
 ## Development evidence
 
-The [development run for 95a3c56](https://github.com/obahamondev/Minka/actions/runs/52429312090) passed the root Go suite, SQLite and TLS PostgreSQL checks, an offline CDK synthesis, the operator image and a separate Go containment probe. The [caller](.github/workflows/development.yml) has read-only repository access. A successful CI check provides no deployment approval or model authorization.
+The [development run for 2636a5c](https://github.com/obahamondev/Minka/actions/runs/52434494011) passed the root Go suite, SQLite and TLS PostgreSQL checks, an offline CDK synthesis, the operator image and a separate Go containment probe. The official App Server also completed an offline signed-out handshake. The [caller](.github/workflows/development.yml) has read-only repository access. A successful CI check provides no deployment approval or model authorization.
 
 ```sh
 go build -trimpath -o minka ./cmd/minka
 ./minka version
-./minka ci -full -repo obahamondev/Minka -run 52429312090 -sha 95a3c5670ccdd283283b90f556d233a1a4f1a10a
+./minka ci -protocol -repo obahamondev/Minka -run 52434494011 -sha 2636a5c5705978852b1b12e3458adc530b8c96be
 ```
 
-## Run the four-step pilot
+## Prepare a supervised Codex ticket
+
+```sh
+./minka codex prepare -ticket testdata/model-pilot.json
+./minka doctor -json
+```
+
+PILOT-42 asks for `GET /ready` and a JSON status of `ready`. Preparation runs the local contract and triage checks, pins three HTTP cases and returns a request digest. It starts zero turns. A failed readiness check is expected without an isolated operator installation. Follow the [worker guide](docs/specs/worker.md) for authorization, manual spec review and the independent `codex receipt` check. A valid receipt requires a sealed architect session and a separate developer session plus a real build and QA report on the same candidate.
+
+## Run the four-step template example
 
 Use Linux, Go 1.26, Git at `/usr/bin/git` and a C compiler for SQLite. Run from the checkout root. On first use, Go downloads the pinned controller dependencies.
 
@@ -59,6 +68,14 @@ go test -v ./internal/codexpilot -run TestTwoRoleProtocol
 ```
 
 The first command checks the two-turn graph. The second probes Linux namespace support and exits with an error if isolation is unavailable. The third uses a scripted peer to check scope, approval, SQLite recovery and candidate identity without a model. The [Codex integration](docs/specs/runtime.md) requires an authorized isolated worker for both role sessions and an independent Go checker. A host login does not confer worker access. See the [portable Linux worker guide](docs/specs/worker.md) for the explicit `codex run` and `codex approve` commands, isolation requirements and the operator supervisor protocol.
+
+## Check a project
+
+```sh
+./minka project -config testdata/project-preview.json -workflow workflows/project-preview.yaml
+```
+
+This checks six role schemas, review and destination policies and budget bounds without external requests. Read [project composition](docs/specs/project.md) for the operator interfaces and explicit permissions.
 
 ## Architecture
 
