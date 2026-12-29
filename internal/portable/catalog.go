@@ -17,6 +17,7 @@ import (
 	"github.com/obahamondev/Minka/internal/catalogspec"
 	"github.com/obahamondev/Minka/internal/catalogwork"
 	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/release"
 )
 
 // CatalogRun is a second ticket. The original run is always opened through
@@ -405,6 +406,7 @@ func (s catalogState) generateCatalog(ctx context.Context, w Worker, previous *r
 type CatalogCheckpoint struct {
 	Checkpoint
 	PilotProof, Policy, Tests string
+	ReleaseInventory          string                 `json:",omitempty"`
 	Files                     map[string]string      `json:",omitempty"`
 	CI                        *catalogcheck.Evidence `json:",omitempty"`
 }
@@ -555,6 +557,14 @@ func (x CatalogRun) Receipt(ctx context.Context, pin, sha string, id int64, atte
 	}
 	cp.Status = "independent_checks_passed_release_pending"
 	cp.CI = &ev
+	inventory, e := release.ReviewCatalogSource(cp.Base, cp.Manifest, cp.Decision, cp.Candidate, cp.Files, ev)
+	if e != nil || domain.Sensitive(inventory) {
+		return empty, domain.ErrCorrupt
+	}
+	cp.ReleaseInventory = domain.Hash(inventory)
+	if e = s.project(fmt.Sprintf("review-%d-%d.json", id, attempt), inventory); e != nil {
+		return empty, e
+	}
 	raw, e := json.MarshalIndent(cp, "", "  ")
 	if e != nil || domain.Sensitive(raw) {
 		return empty, domain.ErrCorrupt

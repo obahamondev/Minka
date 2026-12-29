@@ -19,10 +19,12 @@ import (
 	"github.com/obahamondev/Minka/internal/catalogwork"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/portable"
+	"github.com/obahamondev/Minka/internal/release"
 )
 
-const help = `minka-catalog contract | prepare | spec | inspect | approve | implement | receipt
-Use contract to inspect the admission policy without a turn. All other commands
+const help = `minka-catalog contract | prepare | spec | inspect | approve | implement | receipt | verify-release
+Use contract for local policy inspection. Use verify-release -sha SHA -digest DIGEST
+with a reviewed inventory on stdin to recheck public Actions. The remaining commands
 require -pilot-state and -state. Use -h after a command for its exact flags.
 Build from a clean reviewed checkout with -buildvcs=true. This CLI cannot deploy.`
 
@@ -75,6 +77,27 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	cmd := args[0]
+	if cmd == "verify-release" {
+		f := flag.NewFlagSet(cmd, flag.ContinueOnError)
+		f.SetOutput(io.Discard)
+		sha := f.String("sha", "", "reviewed child commit")
+		digest := f.String("digest", "", "reviewed inventory digest")
+		if err := f.Parse(args[1:]); err != nil || f.NArg() != 0 || !domain.SHA(*sha) || !domain.Digest(*digest) {
+			return domain.ErrInvalid
+		}
+		base := revision()
+		if !domain.SHA(base) {
+			return domain.ErrDenied
+		}
+		raw, e := io.ReadAll(io.LimitReader(os.Stdin, 16385))
+		if e != nil {
+			return domain.ErrInvalid
+		}
+		if e = release.VerifyCatalogSource(ctx, raw, *digest, base, *sha); e != nil {
+			return e
+		}
+		return emit(map[string]any{"candidate_sha": *sha, "controller_sha": base, "inventory_digest": *digest, "independent_ci": "verified", "deployment_authorized": false})
+	}
 	if cmd == "contract" {
 		if len(args) != 1 {
 			return domain.ErrInvalid
