@@ -104,7 +104,7 @@ test('A CI link set is indivisible and stays on one authorized candidate run', (
     build_url: run + 'job/11',
     qa_url: run + 'job/12',
   }
-  assert.equal(receiptLinks(observation)?.Build, observation.build_url)
+  assert.equal(receiptLinks(observation, 'PILOT-42')?.Build, observation.build_url)
   for (const patch of [
     { candidate_sha: 'b'.repeat(40) },
     { ci: 'unverified' },
@@ -113,7 +113,30 @@ test('A CI link set is indivisible and stays on one authorized candidate run', (
     { actions_url: run + 'attempts/1?other' },
     { receipt_digest: null },
   ])
-    assert.equal(receiptLinks({ ...observation, ...patch }), null)
+    assert.equal(receiptLinks({ ...observation, ...patch }, 'PILOT-42'), null)
+  const catalog = {
+    ...observation,
+    passed: undefined,
+    checks_kind: 'catalog_pair',
+    verified_jobs: 2,
+    inventory_digest: 'sha256:' + '4'.repeat(64),
+    dependency_receipt: 'sha256:' + '5'.repeat(64),
+    deployment: 'release_pending',
+  }
+  assert.equal(receiptLinks(catalog, 'CAT-18')?.QA, observation.qa_url)
+  assert.equal(receiptLinks(observation, 'CAT-18'), null)
+  assert.equal(receiptLinks(catalog, 'PILOT-42'), null)
+  assert.equal(receiptLinks(observation, 'another'), null)
+  for (const patch of [
+    { receipt_digest: null },
+    { verified_jobs: 1 },
+    { inventory_digest: undefined },
+    { dependency_receipt: null },
+    { deployment: 'ready' },
+    { passed: 3 },
+    { qa_url: catalog.build_url },
+  ])
+    assert.equal(receiptLinks({ ...catalog, ...patch }, 'CAT-18'), null)
 })
 
 test('A link pins workspace, project, ticket, revision, and digest without switching scope', () => {

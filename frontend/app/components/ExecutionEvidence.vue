@@ -13,7 +13,8 @@ const observed = (v: unknown) => (v === undefined || v === null ? tr('Not measur
 const archive = computed(() =>
   props.detail.execution === 'portable_observation' && props.detail.read_only ? props.detail.evidence : null,
 )
-const links = computed(() => receiptLinks(archive.value))
+const isCatalog = computed(() => props.detail.ticket.scope.ticket === 'CAT-18')
+const links = computed(() => receiptLinks(archive.value, props.detail.ticket.scope.ticket))
 const summary = computed(() => props.detail.timeline)
 const attempts = computed<Obj[]>(() => props.activity?.attempts || [])
 const focus = ref('')
@@ -27,6 +28,8 @@ const labels = computed<Record<string, string>>(() => ({
   approval_digest: tr('Approval', 'Aprobación'),
   candidate_digest: tr('Candidate', 'Candidato'),
   candidate_sha: tr('Verified commit', 'Commit verificado'),
+  inventory_digest: tr('Release inventory', 'Inventario para revisión de entrega'),
+  dependency_receipt: tr('PILOT-42 receipt', 'Recibo de PILOT-42'),
   receipt_digest: tr('Independent CI receipt', 'Recibo de CI independiente'),
   thread_digest: tr('Thread', 'Hilo'),
   turn_digest: tr('Turn', 'Turno'),
@@ -42,7 +45,11 @@ watch(
   <section class="evidence">
     <div v-if="archive" class="stack portable">
       <div class="section-title">
-        <h3>{{ tr('Portable pilot', 'Piloto portátil') }}</h3>
+        <h3>
+          {{
+            isCatalog ? tr('Private catalog', 'Catálogo privado') : tr('Portable pilot', 'Piloto portátil')
+          }}
+        </h3>
         <Badge>{{ tr('Read only', 'Solo lectura') }}</Badge>
       </div>
       <p>{{ archive.model }} · {{ tr('Operator observation', 'Observación del operador') }}</p>
@@ -51,9 +58,21 @@ watch(
       </p>
       <div v-if="links" class="checks">
         <Badge tone="success">{{ tr('Build and QA verified', 'Build y QA verificados') }}</Badge>
-        <p>
+        <p v-if="isCatalog">
+          {{ archive.verified_jobs }} {{ tr('verified jobs', 'trabajos verificados') }} ·
+          {{ timestamp(archive.completed_at) }}
+        </p>
+        <p v-else>
           {{ archive.passed }} {{ tr('checks passed', 'comprobaciones aprobadas') }} ·
           {{ timestamp(archive.completed_at) }}
+        </p>
+        <p v-if="isCatalog" class="muted">
+          {{
+            tr(
+              'Release review pending. These checks cover source code. Migration, hosting and private storage need separate evidence.',
+              'Entrega pendiente de revisión. Los controles cubren el código. La migración, el alojamiento y el almacenamiento privado requieren evidencia aparte.',
+            )
+          }}
         </p>
         <div class="actions">
           <a v-for="(url, k) in links" :key="k" :href="url" target="_blank" rel="noopener noreferrer"
@@ -84,6 +103,8 @@ watch(
             'candidate_digest',
             'candidate_sha',
             'receipt_digest',
+            'dependency_receipt',
+            'inventory_digest',
           ]"
           :key="k"
         >

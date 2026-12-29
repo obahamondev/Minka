@@ -268,13 +268,24 @@ export function issueURL(
 
 // The read-only pilot receipt names one exact candidate, one workflow
 // attempt and two independent jobs. Suppress partial or mixed-run links.
-export function receiptLinks(value?: Record<string, any> | null) {
+export function receiptLinks(value: Record<string, any> | null, ticket: string) {
+  if (!value) return null
+  const digest = (v: unknown) => typeof v === 'string' && /^sha256:[a-f0-9]{64}$/.test(v)
+  if (ticket === 'CAT-18') {
+    if (
+      value.checks_kind !== 'catalog_pair' ||
+      value.verified_jobs !== 2 ||
+      value.passed !== undefined ||
+      !digest(value.inventory_digest) ||
+      !digest(value.dependency_receipt) ||
+      value.deployment !== 'release_pending'
+    )
+      return null
+  } else if (ticket !== 'PILOT-42' || value.passed !== 3 || value.checks_kind !== undefined) return null
   if (
-    !value ||
     value.ci !== 'verified' ||
     value.source !== 'operator_observation' ||
-    value.passed !== 3 ||
-    !/^sha256:[a-f0-9]{64}$/.test(value.receipt_digest) ||
+    !digest(value.receipt_digest) ||
     !/^[a-f0-9]{40}$/.test(value.candidate_sha)
   )
     return null
