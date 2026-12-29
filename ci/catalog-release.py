@@ -1,0 +1,426 @@
+#!/usr/bin/env python3
+"""Trusted R5 release gate. No credentials read on source/package operations."""
+import argparse
+import hashlib
+import io
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import subprocess
+import tarfile
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from datetime import datetime, timezone, timedelta
+
+TEAM = "team_Uh5rQpSSvJP0ncjAS5Vn2zrM"
+PROJECT = "prj_6nBk4IYymYbCLqYbSEplzsPGtORZ"
+PROJECT_NAME = "minka-catalog-demo"
+SUPABASE_REF = "yzrifpghghdkvsszairu"
+MAX_SIZE = 100 * 1024 * 1024
+SHA = re.compile(r"[0-9a-f]{40}")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+FILE = re.compile(r"[A-Za-z0-9_@.+/-]{1,400}")
+HOST = re.compile(r"[a-z0-9][a-z0-9-]{1,100}\.vercel\.app")
+DEPLOY_ID = re.compile(r"dpl_[A-Za-z0-9_-]{1,120}")
+ITEM_ID = re.compile(r"[A-Za-z0-9_-]{1,120}")
+
+class Denied(Exception):
+    pass
+
+def require(ok, message):
+    if not ok:
+        raise Denied(message)
+
+def digest(data):
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+def utc():
+    return datetime.now(timezone.utc).isoformat()
+
+def unique(pairs):
+    d = {}
+    for k,v in pairs:
+        require(k not in d, "duplicate JSON field")
+        d[k] = v
+    return d
+
+def load(data):
+    require(len(data) <= 4 * 1024 * 1024, "overlarge JSON")
+    return json.loads(data, object_pairs_hook=unique)
+
+def read_json(path):
+    return load(Path(path).read_bytes())
+
+def write_json(path, data):
+    Path(path).write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+def safe_path(path):
+    require(isinstance(path, str) and bool(FILE.fullmatch(path)), "invalid path")
+    p = PurePosixPath(path)
+    require(not p.is_absolute() and path == p.as_posix() and
+            all(c not in ("", ".", "..", ".git", ".vercel", "node_modules") for c in p.parts)
+            and not any(c.startswith(".env") or c in ("auth.json",) for c in p.parts),
+            "forbidden path")
+    return path
+
+def git(repo, *args):
+    return subprocess.check_output(["git", "-C", str(repo), *args], stderr=subprocess.DEVNULL)
+
+def checked_manifest(raw, expected_digest, source):
+    require(DIGEST.fullmatch(expected_digest) and digest(raw) == expected_digest,
+            "reviewed manifest digest mismatch")
+    m = load(raw)
+    require(set(m) == {"version","source_sha","candidate_root","spec_digest","approval_id",
+                      "team","project","supabase_ref","files","frontend_files","migration_files",
+                      "storage_policy_files","go_package"}, "unexpected manifest schema")
+    require(m["version"] == 1 and SHA.fullmatch(source) and source == m["source_sha"],
+            "source mismatch")
+    require((m["team"],m["project"],m["supabase_ref"]) == (TEAM,PROJECT,SUPABASE_REF),
+            "target outside isolated allowlist")
+    require(DIGEST.fullmatch(m["spec_digest"]) and
+            isinstance(m["approval_id"],str) and ITEM_ID.fullmatch(m["approval_id"]),
+            "review subject missing")
+    safe_path(m["candidate_root"])
+    require(m["candidate_root"] != "pilots/PILOT-42" and not m["candidate_root"].startswith(".github"),
+            "wrong workload")
+    files = m["files"]
+    require(isinstance(files,dict) and 4 <= len(files) <= 1800 and "go.mod" in files,
+            "complete source inventory required")
+    for p,d in files.items():
+        safe_path(p)
+        require(isinstance(d,str) and DIGEST.fullmatch(d), "file digest missing")
+    for k in ("frontend_files","migration_files","storage_policy_files"):
+        paths = m[k]
+        require(isinstance(paths,list) and paths and len(paths)==len(set(paths)) and
+                all(p in files for p in paths), "missing reviewed source roles")
+    require(all(p.endswith(".sql") for p in m["migration_files"]+m["storage_policy_files"]),
+            "SQL migration and storage policy paths required")
+    require(any(p.endswith((".html",".vue",".tsx",".js",".ts",".svelte")) for p in m["frontend_files"]),
+            "frontend source missing")
+    gp = m["go_package"]
+    if gp != ".":
+        safe_path(gp)
+    prefix = gp + "/" if gp != "." else ""
+    require(any(p.startswith(prefix) and p.endswith(".go") for p in files), "Go server package unavailable")
+    return m
+
+def source_package(repo, raw, expected_digest, source, out):
+    m = checked_manifest(raw, expected_digest, source)
+    require(git(repo,"rev-parse","HEAD").decode().strip() == source,"checkout sha mismatch")
+    root = m["candidate_root"]
+    tree = git(repo,"ls-tree","-r","-z",source,"--",root)
+    actual = {}
+    for row in tree.split(b"\0"):
+        if not row:
+            continue
+        meta,path = row.split(b"\t",1)
+        mode,kind,blob = meta.split()
+        p = path.decode("utf-8")
+        require(p.startswith(root+"/") and kind == b"blob" and mode in (b"100644", b"100755"),
+                "symlink, submodule or invalid file")
+        rel = safe_path(p[len(root)+1:])
+        actual[rel] = blob.decode()
+    require(set(actual) == set(m["files"]), "inventory differs from exact reviewed source")
+    # Use git blobs of the reviewed commit, not mutable working-tree bytes.
+    out = Path(out)
+    require(not out.exists(), "output must be new")
+    out.mkdir(parents=True)
+    total = 0
+    try:
+        for name, blob in sorted(actual.items()):
+            size = int(git(repo,"cat-file","-s",blob))
+            require(0 <= size <= MAX_SIZE-total,"source size exceeded")
+            data = git(repo,"cat-file","blob",blob)
+            total += len(data)
+            require(total <= MAX_SIZE and digest(data) == m["files"][name], "source digest mismatch or size exceeded")
+            dest = out / name
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_bytes(data)
+        return m
+    except BaseException:
+        shutil.rmtree(out)
+        raise
+
+def checked_tree(root):
+    root = Path(root)
+    require(root.is_dir() and not root.is_symlink(), "prebuilt directory missing")
+    require((root/"config.json").is_file() and read_json(root/"config.json").get("version") == 3,
+            "Build Output API v3 config missing")
+    total = 0
+    rows = []
+    for p in sorted(root.rglob("*")):
+        rel = p.relative_to(root).as_posix()
+        safe_path(rel)
+        require(not p.is_symlink(), "prebuilt symlink requires independent review")
+        if p.is_dir():
+            continue
+        require(p.is_file(), "unsupported prebuilt file")
+        size = p.stat().st_size
+        total += size
+        require(total <= MAX_SIZE and len(rows) < 18000,"prebuilt size/file limit")
+        rows.append((rel,p))
+    require(any(p.startswith("functions/") and p.endswith("/.vc-config.json") for p,_ in rows),
+            "no generated Go HTTP function in prebuilt output")
+    return rows
+
+def seal(root, archive, manifest, source, expected_digest, ci_run):
+    m = checked_manifest(Path(manifest).read_bytes(), expected_digest, source)
+    require(re.fullmatch(r"[0-9]+",ci_run),"CI run missing")
+    archive = Path(archive)
+    require(not archive.exists(),"artifact must be new")
+    with tarfile.open(archive,"w",format=tarfile.USTAR_FORMAT) as tar:
+        for rel,p in checked_tree(root):
+            data = p.read_bytes()
+            info = tarfile.TarInfo(rel)
+            info.size, info.mtime = len(data),0
+            info.mode = 0o755 if p.stat().st_mode & 0o111 else 0o644
+            tar.addfile(info,io.BytesIO(data))
+    return {"version":1,"source_sha":source,"manifest_digest":expected_digest,
+            "artifact_digest":digest(archive.read_bytes()),"build_run":ci_run,
+            "team":TEAM,"project":PROJECT,"supabase_ref":SUPABASE_REF,"spec_digest":m["spec_digest"]}
+
+def restore(archive, out, receipt, source, manifest_digest, ci_run):
+    require(receipt.get("source_sha") == source and receipt.get("manifest_digest")==manifest_digest and
+            receipt.get("build_run")==ci_run and (receipt.get("team"),receipt.get("project"),
+            receipt.get("supabase_ref")) == (TEAM,PROJECT,SUPABASE_REF),"artifact receipt identity mismatch")
+    archive = Path(archive)
+    require(DIGEST.fullmatch(receipt["artifact_digest"]) and
+            archive.stat().st_size <= MAX_SIZE+32*1024*1024 and digest(archive.read_bytes()) == receipt["artifact_digest"],
+            "artifact digest mismatch")
+    out = Path(out)
+    require(not out.exists(),"output must be new")
+    out.mkdir(parents=True)
+    total = 0
+    seen = set()
+    try:
+        with tarfile.open(archive,"r:") as tar:
+            for entry in tar:
+                name = safe_path(entry.name)
+                require(entry.isfile() and name not in seen and entry.mode in (0o644,0o755),
+                        "unsafe artifact entry")
+                seen.add(name)
+                total += entry.size
+                require(total <= MAX_SIZE and len(seen)<18000,"artifact limit exceeded")
+                p = out/name
+                p.parent.mkdir(parents=True,exist_ok=True)
+                p.write_bytes(tar.extractfile(entry).read())
+                p.chmod(entry.mode)
+        checked_tree(out)
+    except BaseException:
+        shutil.rmtree(out)
+        raise
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        return None
+
+def request(url, method="GET", headers=None, body=None, limit=2*1024*1024):
+    req=urllib.request.Request(url,data=body,headers=headers or {},method=method)
+    opener=urllib.request.build_opener(NoRedirect())
+    try:
+        response=opener.open(req,timeout=25)
+    except urllib.error.HTTPError as e:
+        response=e
+    with response:
+        data=response.read(limit+1)
+        require(len(data)<=limit, "HTTP response too large")
+        return response.status, data, response.headers
+
+def origin(value):
+    u = urllib.parse.urlsplit(value)
+    require(u.scheme == "https" and HOST.fullmatch(u.netloc) and not u.query and not u.fragment
+            and u.path in ("","/"),"not a Vercel deployment URL")
+    return "https://"+u.netloc
+
+def verify_deployment(payload, url, build):
+    host = urllib.parse.urlsplit(origin(url)).hostname
+    require(DEPLOY_ID.fullmatch(payload.get("id","")) and payload.get("projectId")==PROJECT and
+            payload.get("url")==host and payload.get("readyState")=="READY",
+            "provider project/deployment/state mismatch")
+    meta = payload.get("meta",{})
+    require(meta.get("minkaSource")==build["source_sha"] and
+            meta.get("minkaDigest")==build["artifact_digest"] and
+            meta.get("minkaManifest")==build["manifest_digest"] and
+            meta.get("minkaSupabase")==SUPABASE_REF,"provider source/digest mapping mismatch")
+    # First deploy targets production; skip-domain must not have promoted.
+    require(payload.get("target") in ("production","staging") and payload.get("aliasAssigned") is False and
+            payload.get("readySubstate") != "PROMOTED", "deployment missing staged/no-promotion evidence")
+    return {"deployment_id":payload["id"],"url":origin(url),"target":payload["target"],
+            "provider_state":"READY","traffic_promoted":False,"verified_at":utc(),**build}
+
+def inspect(url, build, token):
+    host = urllib.parse.urlsplit(origin(url)).hostname
+    require((build.get("team"),build.get("project"),build.get("supabase_ref"))==(TEAM,PROJECT,SUPABASE_REF),
+            "bad release scope")
+    require(token, "Vercel token unavailable")
+    code,body,_ = request("https://api.vercel.com/v13/deployments/"+host+"?teamId="+TEAM,
+                          headers={"Authorization":"Bearer "+token})
+    require(code==200,"Vercel deployment read unavailable")
+    return verify_deployment(load(body),url,build)
+
+def login(suffix):
+    base="https://"+SUPABASE_REF+".supabase.co"
+    key=os.environ.get("CATALOG_SUPABASE_PUBLISHABLE_KEY","")
+    email=os.environ.get("CATALOG_TEST_"+suffix+"_EMAIL","")
+    password=os.environ.get("CATALOG_TEST_"+suffix+"_PASSWORD","")
+    require(key and email and password,"dedicated smoke user configuration missing")
+    require(key.startswith("sb_publishable_"),"only publishable Supabase key allowed")
+    code, data,_=request(base+"/auth/v1/token?grant_type=password","POST",
+                        {"apikey":key,"Content-Type":"application/json"},
+                        json.dumps({"email":email,"password":password}).encode())
+    require(code==200,"Supabase test-user login failed")
+    result=load(data)
+    require(result.get("access_token") and result.get("user",{}).get("id"),"missing verified session")
+    return result["access_token"], result["user"]["id"]
+
+def smoke(receipt, call=request, users=None):
+    base=origin(receipt["url"])
+    require(receipt["provider_state"]=="READY" and receipt["traffic_promoted"] is False and
+            (receipt["project"],receipt["supabase_ref"]) == (PROJECT,SUPABASE_REF),
+            "unverified provider receipt")
+    a,b=users if users else (login("A"),login("B"))
+    require(a[1] != b[1] and a[0]!=b[0],"smoke needs independent owners")
+    protection=os.environ.get("CATALOG_VERCEL_BYPASS","")
+    checks=[]
+    def hit(label,path,statuses,method="GET",session=None,body=None,mime=None):
+        headers={"Cache-Control":"no-cache"}
+        if protection: headers["x-vercel-protection-bypass"]=protection
+        if session: headers["Authorization"]="Bearer "+session[0]
+        if mime: headers["Content-Type"]=mime
+        code,data,meta=call(base+path,method,headers,body)
+        require(code in statuses, label+" unexpected HTTP status "+str(code))
+        checks.append({"id":label,"status":code,"body_digest":digest(data),"at":utc()})
+        return data,meta
+    def j(label,path,statuses,verb="GET",user=None,obj=None):
+        data,_=hit(label,path,statuses,verb,user,json.dumps(obj).encode() if obj is not None else None,
+                    "application/json" if obj is not None else None)
+        return load(data)
+    def negative(label,path,verb,user=None,obj=None):
+        hit(label,path,(401,403,404),verb,user,json.dumps(obj).encode() if obj is not None else None,
+            "application/json" if obj is not None else None)
+    # Independent, versioned R5 contract: name/description/id, JSON items or array.
+    html,meta=hit("frontend","/",(200,))
+    require(b"<html" in html.lower() and b"catalog" in html.lower() and
+            "text/html" in (meta.get("content-type") or meta.get("Content-Type","")),"frontend HTML not catalog")
+    health,_=hit("ready","/ready",(200,))
+    require(load(health).get("status") in ("ready","ok","healthy"), "readiness body mismatch")
+    listing=j("owner-list","/api/catalog",(200,),user=a)
+    require(isinstance(listing,list) or isinstance(listing,dict) and isinstance(listing.get("items"),list),
+            "catalog list contract mismatch")
+    synthetic="Minka smoke "+uuid.uuid4().hex
+    obj={"name":synthetic,"description":"Synthetic QA item"}
+    negative("anonymous-create","/api/catalog","POST",obj=obj)
+    created=j("owner-create","/api/catalog",(200,201),"POST",a,obj)
+    item=created.get("id","")
+    require(ITEM_ID.fullmatch(item),"catalog ID malformed")
+    detail="/api/catalog/"+item
+    got=j("owner-read",detail,(200,),user=a)
+    require(got.get("id")==item and got.get("name")==synthetic,"created item not persisted")
+    updated_name=synthetic+" updated"
+    j("owner-update",detail,(200,),"PATCH",a,{"name":updated_name,"description":"Synthetic QA update"})
+    reread=j("owner-reload",detail,(200,),user=a)
+    require(reread.get("name")==updated_name,"updated item missing after fresh read")
+    negative("other-owner-read",detail,"GET",b)
+    negative("other-owner-update",detail,"PATCH",b,{"name":"not authorized"})
+    negative("anonymous-update",detail,"PATCH",obj={"name":"not authorized"})
+    after=j("owner-after-denials",detail,(200,),user=a)
+    require(after.get("name")==updated_name,"unauthorized update changed record")
+    boundary="minka"+uuid.uuid4().hex
+    payload=("Minka private smoke "+uuid.uuid4().hex).encode()
+    body=(('--'+boundary+'\r\nContent-Disposition: form-data; name="file"; filename="smoke.txt"\r\n'
+           'Content-Type: text/plain\r\n\r\n').encode()+payload+('\r\n--'+boundary+'--\r\n').encode())
+    file_path=detail+"/file"
+    hit("owner-storage-upload",file_path,(200,201),"POST",a,body,"multipart/form-data; boundary="+boundary)
+    data,_=hit("owner-storage-fetch",file_path,(200,),session=a)
+    require(data==payload,"private storage bytes differ")
+    negative("other-owner-storage",file_path,"GET",b)
+    negative("anonymous-storage",file_path,"GET")
+    # Do not delete or retry writes automatically. Synthetic item ID permits
+    # operator cleanup under the same scoped review if a test stops.
+    return {**receipt,"smoke_state":"passed","synthetic_item_id":item,
+            "checks":checks,"smoke_finished_at":utc()}
+
+
+def validate_migration(raw, receipt_digest, manifest, manifest_digest, source):
+    require(DIGEST.fullmatch(receipt_digest) and digest(raw)==receipt_digest,
+            "migration receipt digest mismatch")
+    m=checked_manifest(manifest,manifest_digest,source)
+    r=load(raw)
+    fields={"version","source_sha","manifest_digest","supabase_ref","status","sql_files",
+            "rls_verified","storage_private","direct_rls_proof","verified_at"}
+    require(set(r)==fields and r["version"]==1 and r["source_sha"]==source and
+            r["manifest_digest"]==manifest_digest and r["supabase_ref"]==SUPABASE_REF and
+            r["status"]=="verified" and r["rls_verified"] is True and r["storage_private"] is True and
+            DIGEST.fullmatch(r["direct_rls_proof"]),"migration/audit identity missing")
+    expected={p:m["files"][p] for p in m["migration_files"]+m["storage_policy_files"]}
+    require(r["sql_files"]==expected,"migration files differ from reviewed candidate")
+    at=datetime.fromisoformat(r["verified_at"])
+    age=datetime.now(timezone.utc)-at
+    require(timedelta(0)<=age<=timedelta(hours=1),"stale migration verification")
+    return r
+
+def preflight(token):
+    require(token,"Vercel token unavailable")
+    # Fetch exact project and team. Never list/decrypt project environment.
+    h={"Authorization":"Bearer "+token}
+    ac,body,_=request("https://api.vercel.com/v2/teams/"+TEAM,headers=h)
+    require(ac==200,"cannot verify Vercel team")
+    team=load(body)
+    require(team.get("id")==TEAM and team.get("billing",{}).get("plan")=="hobby",
+            "Vercel plan/scope mismatch")
+    pc,body,_=request("https://api.vercel.com/v9/projects/"+PROJECT+"?teamId="+TEAM,headers=h)
+    require(pc==200,"cannot verify Vercel project")
+    project=load(body)
+    require(project.get("id")==PROJECT and project.get("accountId")==TEAM and project.get("name")==PROJECT_NAME,
+            "Vercel project identity mismatch")
+    protection=project.get("ssoProtection")
+    require(isinstance(protection,dict) and protection.get("enabled",True) is True and
+            protection.get("deploymentType") in ("all","all_except_custom_domains"),
+            "deployment protection unavailable")
+    require(not project.get("targets",{}).get("production"),"existing production target: require separate release review")
+
+def main():
+    p=argparse.ArgumentParser()
+    sub=p.add_subparsers(dest="mode",required=True)
+    q=sub.add_parser("source")
+    for k in ("repo","manifest","manifest-digest","source","out"): q.add_argument("--"+k,required=True)
+    q=sub.add_parser("seal")
+    for k in ("root","archive","manifest","manifest-digest","source","run","receipt"): q.add_argument("--"+k,required=True)
+    q=sub.add_parser("restore")
+    for k in ("archive","out","receipt","source","manifest-digest","run"): q.add_argument("--"+k,required=True)
+    q=sub.add_parser("inspect")
+    for k in ("url","receipt","out"): q.add_argument("--"+k,required=True)
+    q=sub.add_parser("smoke")
+    for k in ("receipt","out"): q.add_argument("--"+k,required=True)
+    q=sub.add_parser("migration")
+    for k in ("manifest","manifest-digest","source","receipt","receipt-digest"): q.add_argument("--"+k,required=True)
+    sub.add_parser("preflight")
+    a=p.parse_args()
+    if a.mode=="source":
+        source_package(a.repo,Path(a.manifest).read_bytes(),a.manifest_digest,a.source,a.out)
+    elif a.mode=="seal":
+        write_json(a.receipt,seal(a.root,a.archive,a.manifest,a.source,a.manifest_digest,a.run))
+    elif a.mode=="restore":
+        restore(a.archive,a.out,read_json(a.receipt),a.source,a.manifest_digest,a.run)
+    elif a.mode=="inspect":
+        write_json(a.out,inspect(a.url,read_json(a.receipt),os.environ.get("VERCEL_TOKEN","")))
+    elif a.mode=="smoke":
+        write_json(a.out,smoke(read_json(a.receipt)))
+    elif a.mode=="migration":
+        validate_migration(Path(a.receipt).read_bytes(),a.receipt_digest,
+                           Path(a.manifest).read_bytes(),a.manifest_digest,a.source)
+    elif a.mode=="preflight":
+        preflight(os.environ.get("VERCEL_TOKEN",""))
+
+if __name__=="__main__":
+    try:
+        main()
+    except Denied as e:
+        raise SystemExit("catalog release blocked: "+str(e))
+    except Exception:
+        # Never print server response, credentials, URLs containing a token or stack values.
+        raise SystemExit("catalog release blocked: malformed evidence or transport failure")

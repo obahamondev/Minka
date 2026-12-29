@@ -1,0 +1,122 @@
+// R5 isolates the personal Vercel/Supabase sandbox from other applications.
+// This importer does not grant deployment authority; the existing Broker remains
+// responsible for binding, operation permit, reconciliation and promotion.
+package release
+
+import (
+	"context"
+	"net/url"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/obahamondev/Minka/internal/domain"
+)
+
+const (
+	CatalogVercelTeam    = "team_Uh5rQpSSvJP0ncjAS5Vn2zrM"
+	CatalogVercelProject = "prj_6nBk4IYymYbCLqYbSEplzsPGtORZ"
+	CatalogSupabaseRef   = "yzrifpghghdkvsszairu"
+	CatalogRegistry      = "vercel://" + CatalogVercelTeam + "/" + CatalogVercelProject
+)
+
+type CatalogBuild struct {
+	Version  int    `json:"version"`
+	Source   string `json:"source_sha"`
+	Manifest string `json:"manifest_digest"`
+	Digest   string `json:"artifact_digest"`
+	Run      string `json:"build_run"`
+	Team     string `json:"team"`
+	Project  string `json:"project"`
+	Supabase string `json:"supabase_ref"`
+	Spec     string `json:"spec_digest"`
+}
+
+type CatalogApproval struct {
+	Source, Manifest, Spec, Run, BuildProfile string
+}
+
+type CatalogProvenanceVerifier func(context.Context, CatalogBuild, []byte) error
+
+// ImportCatalogBuild trusts only a separately authenticated CI artifact from
+// the exact reviewed commit. The callback must validate repository, workflow,
+// run/attempt, SHA, build artifact and independent required checks; mere hash
+// equality or agent-generated JSON is insufficient.
+func ImportCatalogBuild(ctx context.Context, raw []byte, approved CatalogApproval, checks []Check, verify CatalogProvenanceVerifier) (Artifact, error) {
+	var b CatalogBuild
+	if domain.Strict(raw, &b) != nil || b.Version != 1 || b.Team != CatalogVercelTeam || b.Project != CatalogVercelProject || b.Supabase != CatalogSupabaseRef || b.Source != approved.Source || b.Manifest != approved.Manifest || b.Spec != approved.Spec || b.Run != approved.Run || !domain.SHA(b.Source) || !domain.Digest(b.Manifest) || !domain.Digest(b.Digest) || !domain.Digest(b.Spec) || !domain.ID(b.Run) || !domain.Digest(approved.BuildProfile) || verify == nil {
+		return Artifact{}, domain.ErrDenied
+	}
+	required := []string{"catalog-source", "catalog-go-ci", "catalog-vercel-build"}
+	if err := CheckSet(required, b.Source, checks); err != nil {
+		return Artifact{}, err
+	}
+	if err := verify(ctx, b, raw); err != nil {
+		return Artifact{}, err
+	}
+	a := Artifact{Type: "vercel_prebuilt", Source: b.Source, BuildRun: b.Run, Digest: b.Digest, RegistryRef: CatalogRegistry + "@" + b.Digest, BuildProfile: approved.BuildProfile, Provenance: domain.Hash(raw), Scan: "not_applicable", Checks: checks}
+	if err := a.Validate(approved.Source, approved.BuildProfile, required); err != nil {
+		return Artifact{}, err
+	}
+	return a, nil
+}
+
+type CatalogHTTPCheck struct {
+	ID     string    `json:"id"`
+	Status int       `json:"status"`
+	Proof  string    `json:"body_digest"`
+	At     time.Time `json:"at"`
+}
+
+type CatalogSmoke struct {
+	CatalogBuild
+	Deployment      string             `json:"deployment_id"`
+	URL             string             `json:"url"`
+	Target          string             `json:"target"`
+	State           string             `json:"provider_state"`
+	TrafficPromoted *bool              `json:"traffic_promoted"`
+	Verified        time.Time          `json:"verified_at"`
+	SmokeState      string             `json:"smoke_state"`
+	SyntheticItem   string             `json:"synthetic_item_id"`
+	Checks          []CatalogHTTPCheck `json:"checks"`
+	Finished        time.Time          `json:"smoke_finished_at"`
+}
+
+var catalogHost = regexp.MustCompile("^[a-z0-9][a-z0-9-]{1,100}\\.vercel\\.app$")
+var catalogDeployment = regexp.MustCompile("^dpl_[A-Za-z0-9_-]{1,120}$")
+var catalogItem = regexp.MustCompile("^[A-Za-z0-9_-]{1,120}$")
+
+// ValidateCatalogSmoke checks structure/identity, not authenticity. The raw
+// receipt must also be authenticated against the approved hosted deployment
+// and independent smoke job that actually exercised it.
+func ValidateCatalogSmoke(raw []byte, expected CatalogBuild, now time.Time) (CatalogSmoke, error) {
+	var s CatalogSmoke
+	if domain.Strict(raw, &s) != nil || s.CatalogBuild != expected || expected.Team != CatalogVercelTeam || expected.Project != CatalogVercelProject || expected.Supabase != CatalogSupabaseRef || !catalogDeployment.MatchString(s.Deployment) || s.State != "READY" || s.TrafficPromoted == nil || *s.TrafficPromoted || !slices.Contains([]string{"production", "staging"}, s.Target) || s.SmokeState != "passed" || !catalogItem.MatchString(s.SyntheticItem) || s.Verified.IsZero() || s.Finished.Before(s.Verified) || s.Finished.After(now) {
+		return CatalogSmoke{}, domain.ErrDenied
+	}
+	u, e := url.Parse(s.URL)
+	if e != nil || u.Scheme != "https" || !catalogHost.MatchString(u.Host) || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return CatalogSmoke{}, domain.ErrDenied
+	}
+	required := map[string][]int{
+		"frontend": {200}, "ready": {200}, "owner-list": {200},
+		"anonymous-create": {401, 403, 404}, "owner-create": {200, 201},
+		"owner-read": {200}, "owner-update": {200}, "owner-reload": {200},
+		"other-owner-read": {401, 403, 404}, "other-owner-update": {401, 403, 404},
+		"anonymous-update": {401, 403, 404}, "owner-after-denials": {200},
+		"owner-storage-upload": {200, 201}, "owner-storage-fetch": {200},
+		"other-owner-storage": {401, 403, 404}, "anonymous-storage": {401, 403, 404},
+	}
+	seen := map[string]bool{}
+	for _, c := range s.Checks {
+		allowed, ok := required[c.ID]
+		if !ok || seen[c.ID] || !slices.Contains(allowed, c.Status) || !domain.Digest(c.Proof) || c.At.Before(s.Verified) || c.At.After(s.Finished) {
+			return CatalogSmoke{}, domain.ErrDenied
+		}
+		seen[c.ID] = true
+	}
+	if len(seen) != len(required) {
+		return CatalogSmoke{}, domain.ErrDenied
+	}
+	return s, nil
+}
