@@ -51,6 +51,7 @@ import ImpactDetails from './components/ImpactDetails.vue'
 import PackageCheck from './components/PackageCheck.vue'
 import DesignDelta from './components/DesignDelta.vue'
 import { hasPackage, reviewTarget } from './artifact'
+import TicketPages from './components/TicketPages.vue'
 import StageBoard from './components/StageBoard.vue'
 import InfinityGraph from './components/InfinityGraph.vue'
 import Button from './components/ui/button/Button.vue'
@@ -637,7 +638,7 @@ async function refreshSnapshot(reconnect = false) {
       ? await client.get<PolicyHistory>(scope + '/guardrails')
       : null
     if (token !== gen || (snapshot.value && first.sequence < snapshot.value.sequence)) return
-    first = { ...first, tickets: list }
+    first = { ...first, tickets: list, next_after: next }
     snapshot.value = first
     inbox.value = box.requests
     policyData.value = rules
@@ -1245,6 +1246,14 @@ onBeforeUnmount(() => {
               <small>{{ lastSync ? new Date(lastSync).toLocaleTimeString() : '' }}</small></span
             >
           </div>
+          <div v-if="project && snapshot?.next_after" class="alert warning" role="status">
+            {{
+              tr(
+                'Partial view. Counts, filters and stages include only the first 10,000 loaded tickets.',
+                'Vista parcial. Los recuentos, filtros y etapas incluyen solo los primeros 10.000 tickets cargados.',
+              )
+            }}
+          </div>
           <div v-if="!project && active !== 'settings'" class="card empty">
             <Layers3 :size="28" />
             <h2>{{ tr('Select or create a project', 'Selecciona o crea un proyecto') }}</h2>
@@ -1618,18 +1627,26 @@ onBeforeUnmount(() => {
                     {{ tr('No matching persisted tickets.', 'No hay tickets persistidos que coincidan.') }}
                   </p>
                 </div>
-                <ul v-else class="flat-list">
-                  <li v-for="t in filtered" :key="t.ticket">
-                    <button class="ticket-row" @click="selectTicket(t)">
-                      <div>
-                        <strong>{{ t.title }}</strong
-                        ><small class="mono">{{ t.ticket.slice(0, 12) }} · r{{ t.revision }}</small>
-                      </div>
-                      <Badge>{{ stageLabel(t.phase) }}</Badge
-                      ><Badge :tone="tone(t.admission)">{{ wording(t.admission) }}</Badge
-                      ><ChevronRight :size="17" />
-                    </button>
-                  </li></ul></Card
+                <TicketPages
+                  v-else
+                  :rows="filtered"
+                  :lang="lang"
+                  :label="tr('Project tickets', 'Tickets del proyecto')"
+                  :filter="[stage, query].join('/')"
+                  v-slot="{ rows }"
+                >
+                  <ul class="flat-list">
+                    <li v-for="t in rows" :key="t.ticket">
+                      <button class="ticket-row" @click="selectTicket(t)">
+                        <div>
+                          <strong>{{ t.title }}</strong
+                          ><small class="mono">{{ t.ticket.slice(0, 12) }} · r{{ t.revision }}</small>
+                        </div>
+                        <Badge>{{ stageLabel(t.phase) }}</Badge
+                        ><Badge :tone="tone(t.admission)">{{ wording(t.admission) }}</Badge
+                        ><ChevronRight :size="17" />
+                      </button>
+                    </li></ul></TicketPages></Card
             ></template>
             <template v-if="active === 'board'"
               ><Card
@@ -1654,6 +1671,7 @@ onBeforeUnmount(() => {
                   :lang="lang"
                   :fresh="snapshotFresh"
                   :tickets="searched"
+                  :filter="query"
                   :stages="stages"
                   :labels="stageLabels"
                   :tone="tone"

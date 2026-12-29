@@ -6,6 +6,7 @@ import { ApiError, enc, type Client } from '../api'
 import type { Obj, TicketRow } from '../types'
 import Badge from './ui/badge/Badge.vue'
 import Button from './ui/button/Button.vue'
+import TicketPages from './TicketPages.vue'
 import ChangeReview from './ChangeReview.vue'
 
 const props = defineProps<{
@@ -15,6 +16,7 @@ const props = defineProps<{
   lang: 'en' | 'es'
   fresh: boolean
   tickets: TicketRow[]
+  filter: string
   stages: string[]
   labels: string[]
   tone: (v: any) => 'success' | 'warning' | 'danger' | 'neutral'
@@ -212,28 +214,37 @@ function recorded() {
         ><Badge>{{ group(s).length }}</Badge>
       </div>
       <div v-if="!group(s).length" class="column-empty">{{ tr('No tickets', 'Sin tickets') }}</div>
-      <article v-for="t in group(s)" :key="t.ticket" :class="{ moving: t.ticket === moving }">
-        <button
-          class="kanban-ticket"
-          :draggable="allowed(t)"
-          @dragstart="start($event, t)"
-          @dragend="clearDrag"
-          @click="emit('inspect', t)"
-        >
-          <strong>{{ t.title }}</strong>
-          <span class="mono">r{{ t.revision }} · {{ t.ticket.slice(0, 9) }}</span>
-          <Badge :tone="tone(t.run_state || t.admission)">{{ wording(t.run_state || t.admission) }}</Badge>
-        </button>
-        <button
-          v-if="t.can_preview_transition && t.creator === actor && !t.read_only"
-          class="ask-stage"
-          :disabled="!allowed(t)"
-          @click="request(t, t.phase)"
-        >
-          <ArrowRightLeft :size="13" />{{ tr('Review stage', 'Revisar etapa') }}
-        </button>
-        <small v-else-if="t.read_only">{{ tr('Read only', 'Solo lectura') }}</small>
-      </article>
+      <TicketPages
+        v-else
+        :rows="group(s)"
+        :lang="lang"
+        :label="labels[i] || s"
+        :filter="filter"
+        v-slot="{ rows }"
+      >
+        <article v-for="t in rows" :key="t.ticket" :class="{ moving: t.ticket === moving }">
+          <button
+            class="kanban-ticket"
+            :draggable="allowed(t)"
+            @dragstart="start($event, t)"
+            @dragend="clearDrag"
+            @click="emit('inspect', t)"
+          >
+            <strong>{{ t.title }}</strong>
+            <span class="mono">r{{ t.revision }} · {{ t.ticket.slice(0, 9) }}</span>
+            <Badge :tone="tone(t.run_state || t.admission)">{{ wording(t.run_state || t.admission) }}</Badge>
+          </button>
+          <button
+            v-if="t.can_preview_transition && t.creator === actor && !t.read_only"
+            class="ask-stage"
+            :disabled="!allowed(t)"
+            @click="request(t, t.phase)"
+          >
+            <ArrowRightLeft :size="13" />{{ tr('Review stage', 'Revisar etapa') }}
+          </button>
+          <small v-else-if="t.read_only">{{ tr('Read only', 'Solo lectura') }}</small>
+        </article>
+      </TicketPages>
     </section>
   </div>
   <p class="muted">
