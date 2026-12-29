@@ -31,6 +31,7 @@ import {
 import { linkInProject, matchesRevision, readRevision, revisionHref, type RevisionPin } from './revision'
 import DesignSubmission from './components/DesignSubmission.vue'
 import ExecutionEvidence from './components/ExecutionEvidence.vue'
+import ProjectMetrics from './components/ProjectMetrics.vue'
 import ProjectTimeline from './components/ProjectTimeline.vue'
 import BindingSelect from './components/BindingSelect.vue'
 import TrackerSync from './components/TrackerSync.vue'
@@ -1481,7 +1482,15 @@ onBeforeUnmount(() => {
                     )
                   }}
                 </p></Card
-              ><Card
+              ><ProjectMetrics
+                :key="base + '/summary'"
+                :base="base"
+                :client="client"
+                :fresh="snapshotFresh"
+                :snapshot="snapshot"
+                :lang="lang"
+                @open="inspectTicket"
+                @fail="fail" /><Card
                 ><div class="section-title">
                   <h2>{{ stage ? stageLabel(stage) : tr('Project tickets', 'Tickets del proyecto') }}</h2>
                   <Button v-if="stage" size="sm" @click="stage = ''">{{
@@ -1579,6 +1588,18 @@ onBeforeUnmount(() => {
                 </p></Card
               ></template
             >
+            <ProjectMetrics
+              v-if="active === 'monitoring'"
+              expanded
+              :key="base + '/report'"
+              :base="base"
+              :client="client"
+              :fresh="snapshotFresh"
+              :snapshot="snapshot"
+              :lang="lang"
+              @open="inspectTicket"
+              @fail="fail"
+            />
             <ProjectTimeline
               v-if="active === 'monitoring'"
               :key="base"

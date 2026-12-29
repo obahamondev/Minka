@@ -1,3 +1,4 @@
+import { reconcile, rollup } from '../app/meter.ts'
 import { linkInProject, matchesRevision, readRevision, revisionHref } from '../app/revision.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -145,4 +146,89 @@ test('A link pins workspace, project, ticket, revision, and digest without switc
   ])
     assert.equal(readRevision(bad), null)
   assert.equal(readRevision(revisionHref(data, 'knowledge')).view, 'knowledge')
+})
+
+test('Meters cover one authorized snapshot and refuse torn, partial and duplicate pages', () => {
+  const ticket = {
+    ticket: 'T1',
+    creator: 'a',
+    phase: 'intake',
+    revision: 2,
+    run_id: 'r',
+    run_version: 3,
+    run_state: 'queued',
+    policy_version: 1,
+  }
+  const snap = {
+    workspace: 'W',
+    project: 'P',
+    role: 'viewer',
+    version: 1,
+    sequence: 6,
+    cursor: 'W.P.6',
+    tickets: [ticket, { ...ticket, ticket: 'T2', run_id: 'r2' }],
+  }
+  const [a, b] = snap.tickets.map((t, i) => ({
+    ...snap,
+    format: 'minka.project.metrics.v1',
+    observed_at: 900 + i,
+    next_after: i === 0 ? 'T1' : null,
+    tickets: [
+      {
+        ...t,
+        usage: {
+          scope: 'ticket_all_revisions',
+          recorded_revisions: 2,
+          tokens: i ? null : 78,
+          settled_usd_micros: i ? 0 : null,
+          reserved_usd_micros: i ? 0 : 2300,
+        },
+        measurement: { scope: 'current_revision', revision: 2 },
+      },
+    ],
+  }))
+  const current = reconcile(snap, [a, b])
+  assert.equal(current.rows.length, 2)
+  for (const override of [
+    { cursor: 'W.Q.6' },
+    { role: 'editor' },
+    { project: 'Q' },
+    { workspace: 'X' },
+    { observed_at: 899 },
+    { tickets: a.tickets },
+    { tickets: [{ ...b.tickets[0], run_version: 4 }] },
+    { tickets: [{ ...b.tickets[0], revision: 3 }] },
+    { tickets: [{ ...b.tickets[0], measurement: { scope: 'current_revision', revision: 1 } }] },
+  ])
+    assert.equal(reconcile(snap, [a, { ...b, ...override }]), null)
+  assert.equal(reconcile(snap, [a]), null)
+  const r = rollup(current.rows, current.through, 7)
+  assert.equal(r.queued, 2)
+  assert.deepEqual(r.tokens, { count: 1, value: 78 })
+  assert.deepEqual(r.spent, { count: 1, value: 0 })
+  assert.deepEqual(r.reserved, { count: 2, value: 2300 })
+  assert.deepEqual(r.remaining, { count: 0, value: null })
+  assert.equal(r.closed, 0)
+  assert.equal(r.lead.value, null)
+})
+test('Only current verified closures contribute to delivery times and uncertain usage stays unknown', () => {
+  const at = 1_800_000_000
+  const row = {
+    measurement: { delivery: { closed_at: at - 1, lead_seconds: 75, cycle_seconds: 40 } },
+    usage: { tokens: 900, incomplete: true },
+  }
+  const old = {
+    measurement: { delivery: { closed_at: at - 86400 * 10, lead_seconds: 120, cycle_seconds: 60 } },
+  }
+  const pilot = { ...row, execution: 'portable_observation' }
+  const r = rollup([row, pilot, old], at, 7)
+  assert.equal(r.closed, 1)
+  assert.equal(r.lead.value, 75)
+  assert.equal(r.cycle.value, 40)
+  assert.equal(r.tokens.value, null)
+  assert.equal(rollup([old, row], at, 30).lead.value, 97.5)
+  assert.equal(
+    rollup([{ usage: { tokens: Number.MAX_SAFE_INTEGER } }, { usage: { tokens: 1 } }], at, 7).tokens.value,
+    null,
+  )
 })

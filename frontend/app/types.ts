@@ -11,6 +11,7 @@ export type TicketRow = {
   run_id?: string
   run_version?: number
   run_state?: string
+  policy_version: number
   policy_digest?: string
   execution?: string
   read_only?: boolean

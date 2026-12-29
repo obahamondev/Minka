@@ -167,6 +167,19 @@ try {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   result.checks.push('Missing dependencies block advancement, explicit revision request cannot self-approve')
   await page.getByRole('button', { name: 'Monitoring', exact: true }).click()
+  const report = page.getByRole('region', { name: 'Project metrics' })
+  await expect(report.locator('tbody tr')).toHaveCount(1)
+  await expect(report.locator('tbody tr td').nth(2)).toHaveText('Not measured')
+  await expect(report.locator('tbody tr td').last()).toHaveText('Not measured')
+  await expect(report).toContainText('No production closure')
+  await report.getByLabel('Current stage').selectOption('deploy')
+  await expect(report).toContainText('No tickets match this selection.')
+  await report.getByLabel('Current stage').selectOption('')
+  await report.getByLabel('Delivery window').selectOption('30')
+  await expect(report.locator('tbody tr')).toHaveCount(1)
+  await report.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await page.screenshot({ path: join(out, 'minka-metrics.png'), animations: 'disabled' })
+  result.checks.push('Authorized project meters distinguish unknown usage, queue, stage and delivery window')
   const events = page.locator('.project-events')
   const toggle = events.getByLabel('All project events')
   await expect(toggle).not.toBeChecked()
@@ -265,13 +278,18 @@ try {
   const denied = await p2.evaluate(
     async (p) => ({
       snapshot: (await fetch(p + '/snapshot')).status,
+      metrics: (await fetch(p + '/metrics?at=other')).status,
       events: (await fetch(p + '/events?once=1')).status,
     }),
     scoped,
   )
-  if (![403, 404].includes(denied.snapshot) || ![403, 404].includes(denied.events))
+  if (
+    ![403, 404].includes(denied.snapshot) ||
+    ![403, 404].includes(denied.events) ||
+    ![403, 404].includes(denied.metrics)
+  )
     throw Error('Cross-project scope not denied')
-  result.checks.push('Second authenticated actor denied project read and SSE')
+  result.checks.push('Second authenticated actor denied project read, metrics and SSE')
   // Grant and revoke actual project access through owner UI. Only the
   // temporary second actor may review the synthetic stage request.
   await page.setViewportSize({ width: 1440, height: 1024 })
