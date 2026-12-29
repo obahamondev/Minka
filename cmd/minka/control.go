@@ -181,6 +181,10 @@ func control(ctx context.Context, args []string) error {
 		if e != nil {
 			return e
 		}
+		report.TicketBudget, e = db.Budget(ctx, r.Item.Ref)
+		if e != nil {
+			return e
+		}
 		return printJSON(report)
 	case "audit":
 		report, e := db.Audit(ctx, *id, objects)

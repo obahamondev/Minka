@@ -91,6 +91,9 @@ func (a *AgentExecutor) Execute(ctx context.Context, s *Step) error {
 		if s.Run.Usage.Tokens != nil {
 			remaining -= *s.Run.Usage.Tokens
 		}
+		if s.RemainingTokens != nil {
+			remaining = min(remaining, *s.RemainingTokens)
+		}
 		if remaining <= 0 || s.Run.Usage.Unknown {
 			return domain.ErrBudget
 		}

@@ -156,6 +156,13 @@ func (t *transaction) release(r *Run, state string) error {
 }
 func (t *transaction) stop(r *Run, state, reason string) error {
 	node := r.Active
+	if node != "" {
+		if n, e := r.Next(); e == nil && n.Kind == "agent" {
+			// Cancellation can race the final provider notification. Preserve
+			// the turn reservation and mark its usage as unmeasured.
+			r.Usage.Settle(nil)
+		}
+	}
 	if r.Wait != nil {
 		node = r.Wait.Node
 	}

@@ -36,7 +36,11 @@ func (s *DB) ReserveCost(ctx context.Context, l Lease, quote *int64) error {
 			return e
 		}
 		limit := r.Workflow.Defaults.Budget.Spend * 1_000_000
-		if *quote > limit-r.Usage.SpentMicros-r.Usage.ReservedMicros {
+		totals, e := t.budget(ctx, t.tx, r.Item.Ref)
+		if e != nil {
+			return e
+		}
+		if *quote > totals.available(limit) {
 			return domain.ErrBudget
 		}
 		if e = t.exec("INSERT INTO cost_holds(op_key,run_id,reserved) VALUES(?,?,?)", l.Key(), r.ID, *quote); e != nil {

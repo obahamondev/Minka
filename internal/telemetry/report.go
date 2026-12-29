@@ -11,6 +11,7 @@ type Timing struct {
 	Attempts, Failures, Retries, Expired int
 }
 type TicketReport struct {
+	TicketBudget                                                                           store.TicketBudget
 	Run, Mode, State                                                                       string
 	LeadSeconds, ProcessingSeconds, WaitingSeconds, QueueSeconds, PausedSeconds            int64
 	Stages                                                                                 map[string]*Timing

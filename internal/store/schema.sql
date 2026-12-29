@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS runs (
   version BIGINT NOT NULL, snapshot TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS run_queue ON runs(state,priority,created);
+CREATE INDEX IF NOT EXISTS ticket_budget ON runs(item_id);
 CREATE TABLE IF NOT EXISTS state_events (
   seq BIGINT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id),
   version BIGINT NOT NULL, node TEXT NOT NULL, epoch BIGINT NOT NULL,
@@ -50,6 +51,7 @@ CREATE TABLE IF NOT EXISTS cost_holds (
   op_key TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id),
   reserved BIGINT NOT NULL, settled BIGINT, receipt TEXT NOT NULL DEFAULT ''
 );
+CREATE INDEX IF NOT EXISTS run_cost_holds ON cost_holds(run_id,settled);
 INSERT INTO schema_version(version) VALUES(2) ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS sessions (
  run_id TEXT NOT NULL, epoch BIGINT NOT NULL, provider TEXT NOT NULL, thread_id TEXT NOT NULL,

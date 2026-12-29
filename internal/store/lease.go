@@ -11,10 +11,11 @@ import (
 )
 
 type Lease struct {
-	Run   *Run
-	Node  workflow.Node
-	Epoch int64
-	Input string
+	RemainingTokens *int64
+	Run             *Run
+	Node            workflow.Node
+	Epoch           int64
+	Input           string
 }
 
 func (l Lease) Key() string { return domain.Key(l.Run.ID, l.Node.ID, l.Input) }
@@ -63,9 +64,22 @@ func (t *transaction) wait(r *Run, n workflow.Node, kind string, watch *Watch) e
 func (t *transaction) allocate(r *Run, n workflow.Node, seconds int64) (*Lease, error) {
 	budget := r.Workflow.Defaults.Budget
 	rec := r.Records[n.ID]
+	var remaining *int64
 	if n.Kind == "agent" {
-		if rec.Tries >= budget.Attempts || r.Usage.Admit(budget) != nil {
+		usage, e := t.budget(t.ctx, t.tx, r.Item.Ref)
+		if e != nil {
+			return nil, e
+		}
+		meter := usage.meter()
+		if rec.Tries >= budget.Attempts || meter.Admit(budget) != nil || usage.available(budget.Spend*1_000_000) < 0 {
 			return nil, t.stop(r, "blocked", "budget")
+		}
+		if budget.Tokens != nil {
+			left := *budget.Tokens
+			if usage.ObservedTokens != nil {
+				left -= *usage.ObservedTokens
+			}
+			remaining = &left
 		}
 		r.Usage.Turns++
 		r.Usage.Attempts++
@@ -92,7 +106,7 @@ func (t *transaction) allocate(r *Run, n workflow.Node, seconds int64) (*Lease, 
 	if e := t.save(r, n.ID, "claimed"); e != nil {
 		return nil, e
 	}
-	return &Lease{r, n, r.Epoch, rec.Input}, nil
+	return &Lease{Run: r, Node: n, Epoch: r.Epoch, Input: rec.Input, RemainingTokens: remaining}, nil
 }
 
 // Claim reserves capacity and turn budget in the same transaction. Nil with
@@ -221,7 +235,16 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 	if result.Manifest != "" && !domain.Digest(result.Manifest) {
 		return domain.ErrInvalid
 	}
+	var budget domain.Usage
+	if n.Kind == "agent" || result.Action == "rework" {
+		totals, e := t.budget(t.ctx, t.tx, r.Item.Ref)
+		if e != nil {
+			return e
+		}
+		budget = totals.meter()
+	}
 	if n.Kind == "agent" {
+		budget.Settle(result.Tokens)
 		r.Usage.Settle(result.Tokens)
 		if result.Quota {
 			r.Usage.QuotaStopped = true
@@ -245,7 +268,7 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 	}
 	// Unknown metering cannot authorize progress. Preserve the original
 	// stop cause, especially quota, approval and uncertain-turn reconciliation.
-	if n.Kind == "agent" && !slices.Contains([]string{"blocked", "failed", "reconcile", "incident"}, action) && r.Workflow.Defaults.Budget.Tokens != nil && (r.Usage.Unknown || r.Usage.Tokens != nil && *r.Usage.Tokens > *r.Workflow.Defaults.Budget.Tokens) {
+	if n.Kind == "agent" && !slices.Contains([]string{"blocked", "failed", "reconcile", "incident"}, action) && r.Workflow.Defaults.Budget.Tokens != nil && (budget.Unknown || budget.Tokens != nil && *budget.Tokens > *r.Workflow.Defaults.Budget.Tokens) {
 		action = "blocked"
 		r.Reason = "token_budget"
 	}
@@ -297,7 +320,7 @@ func (t *transaction) finish(r *Run, n workflow.Node, result Outcome) error {
 			return domain.ErrInvalid
 		}
 		rec.State = "failed"
-		if r.Usage.Rework >= r.Workflow.Defaults.Budget.Rework {
+		if budget.Rework >= r.Workflow.Defaults.Budget.Rework {
 			r.State = "blocked"
 			r.Reason = "rework_limit"
 		} else {
