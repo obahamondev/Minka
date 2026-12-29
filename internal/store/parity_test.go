@@ -49,6 +49,7 @@ func parity(t *testing.T, s *DB) {
 	ctx, stop := context.WithTimeout(t.Context(), 15*time.Second)
 	defer stop()
 	item, w, p := seed(t)
+	checkQueueScope(t, s)
 	item.Native = "storage-100"
 	a, e := s.Admit(ctx, item, "storage-delivery", w, p)
 	if e != nil {

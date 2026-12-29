@@ -15,6 +15,7 @@ type State interface {
 	Load(context.Context, string) (*Run, error)
 	Events(context.Context, string) ([]Event, error)
 	Queue(context.Context, int64, int) ([]string, error)
+	DispatchQueue(context.Context, int64, int, bool) ([]string, error)
 	Claim(context.Context, string, time.Duration) (*Lease, error)
 	Renew(context.Context, Lease, time.Duration) error
 	Complete(context.Context, Lease, Outcome) error

@@ -141,10 +141,12 @@ func (i Item) Validate() error {
 			return ErrInvalid
 		}
 	}
+	refs := map[Ref]bool{}
 	for _, b := range i.BlockedBy {
-		if !b.Valid() || b == i.Ref {
+		if !b.Valid() || b == i.Ref || refs[b] {
 			return ErrInvalid
 		}
+		refs[b] = true
 	}
 	raw, e := json.Marshal(i)
 	if e != nil || len(raw) > 256<<10 || Sensitive(raw) {

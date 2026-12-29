@@ -197,19 +197,48 @@ func (s *DB) Resolve(ctx context.Context, p Pending, receipt string) error {
 	})
 }
 
-// Queue returns at most limit dispatch candidates. Older tickets gain a
-// priority level per five minutes. The claim transaction rechecks all guards.
+// Queue returns the admission view, including intake-only work. DispatchQueue
+// removes unsupported profiles before LIMIT, so they cannot starve other work.
 func (s *DB) Queue(ctx context.Context, now int64, limit int) ([]string, error) {
+	return s.queue(ctx, now, limit, false, false)
+}
+func (s *DB) DispatchQueue(ctx context.Context, now int64, limit int, fixtureOnly bool) ([]string, error) {
+	return s.queue(ctx, now, limit, true, fixtureOnly)
+}
+func (s *DB) queue(ctx context.Context, now int64, limit int, dispatch, fixtureOnly bool) ([]string, error) {
 	if limit < 1 || limit > 100 {
 		return nil, domain.ErrInvalid
 	}
-	// Extract eligibility before applying the page limit. A backlog of
-	// approval waits must not starve a newly admitted item.
-	eligible := "json_extract(snapshot,'$.RetryAt') <= ? AND (json_extract(snapshot,'$.Wait.Expires') IS NULL OR json_extract(snapshot,'$.Wait.Expires') <= ?)"
+	// Dependency joins use the current, scoped native identity. A missing
+	// item is a blocker. Claim repeats the checks inside its writer transaction.
+	due := "json_extract(r.snapshot,'$.RetryAt')<=? AND COALESCE(json_extract(r.snapshot,'$.Wait.Expires'),0)<=?"
+	mode := "json_extract(r.snapshot,'$.Workflow.Mode')"
+	target := "json_extract(r.snapshot,'$.Profile.Target')"
+	project := "json_extract(r.snapshot,'$.Item.project_id')"
+	edges := `json_each(r.snapshot,'$.Item.blocked_by') AS d
+ LEFT JOIN work_items w ON w.binding=json_extract(d.value,'$.binding_id') AND w.native=json_extract(d.value,'$.native_id')`
 	if s.pg {
-		eligible = "(snapshot::jsonb->>'RetryAt')::bigint <= ? AND COALESCE((snapshot::jsonb->'Wait'->>'Expires')::bigint,0) <= ?"
+		due = "(r.snapshot::jsonb->>'RetryAt')::bigint<=? AND COALESCE((r.snapshot::jsonb->'Wait'->>'Expires')::bigint,0)<=?"
+		mode = "(r.snapshot::jsonb->'Workflow'->>'Mode')"
+		target = "(r.snapshot::jsonb->'Profile'->>'Target')"
+		project = "(r.snapshot::jsonb->'Item'->>'project_id')"
+		edges = `jsonb_array_elements(r.snapshot::jsonb->'Item'->'blocked_by') AS d(value)
+ LEFT JOIN work_items w ON w.binding=(d.value->>'binding_id') AND w.native=(d.value->>'native_id')`
 	}
-	q := "SELECT id FROM runs WHERE state IN ('queued','running','waiting') AND " + eligible + " ORDER BY CASE WHEN state='waiting' THEN 1 ELSE 0 END,priority - ((? - created)/300),created,id LIMIT ?"
+	scope := ""
+	if dispatch {
+		scope += " AND " + target + "<>'inbox'"
+	}
+	if fixtureOnly {
+		scope += " AND " + mode + "='fixture'"
+	}
+	q := `SELECT r.id FROM runs r WHERE r.state IN ('queued','running','waiting') AND ` + due + scope + `
+ AND NOT EXISTS(SELECT 1 FROM ` + edges + `
+ LEFT JOIN runs h ON h.id=w.current_run
+ WHERE h.id IS NULL OR w.project<>` + project + ` OR NOT (
+ h.state='done' OR (h.state='fixture_verified' AND ` + mode + `='fixture')
+ OR (h.state='staging_verified' AND ` + mode + `='preview')))
+ ORDER BY r.priority - ((? - r.created)/300),r.created,r.id LIMIT ?`
 	rows, e := s.db.QueryContext(ctx, s.bind(q), now, now, now, limit)
 	if e != nil {
 		return nil, e

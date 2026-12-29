@@ -11,7 +11,7 @@ import (
 // Tick considers one bounded page and dispatches at most one node. A caller
 // may wake it from a timer or an authenticated event. No agent waits in a loop.
 func (c *Controller) Tick(ctx context.Context) (*store.Run, error) {
-	ids, e := c.State.Queue(ctx, time.Now().Unix(), 100)
+	ids, e := c.State.DispatchQueue(ctx, time.Now().Unix(), 100, c.Refresh == nil)
 	if e != nil {
 		return nil, e
 	}

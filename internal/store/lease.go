@@ -94,6 +94,9 @@ func (s *DB) Claim(ctx context.Context, id string, duration time.Duration) (*Lea
 		if e != nil {
 			return e
 		}
+		if r.Profile.Target == "inbox" {
+			return domain.ErrDenied
+		}
 		if r.Terminal() || r.State == "blocked" || r.State == "reconcile" {
 			return nil
 		}
