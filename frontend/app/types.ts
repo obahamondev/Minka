@@ -67,3 +67,46 @@ export type Config = {
   allowed_checks: string[]
   allowed_files: string[]
 }
+
+export type PinnedPolicy = { version: number; digest: string; workflow_digest: string; config: Config }
+export type PolicyImpact = {
+  before: PinnedPolicy
+  after: PinnedPolicy
+  changed_fields: (keyof Config)[]
+  affected_tickets: number
+  ticket_sample: string[]
+  active_previews: number
+  pending_reviews: number
+  unsettled_operations: number
+  connection_count: number
+  independent_review: boolean
+  blocked: boolean
+}
+export type PolicyReview = {
+  id: string
+  author: string
+  subject: string
+  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'stale' | 'withdrawn'
+  proposal: { impact: PolicyImpact; justification: string }
+  expires: number
+  created: number
+  responder?: string
+  reason?: string
+  decided?: number
+}
+export type PolicyHistory = {
+  history: { plan: PinnedPolicy; author: string; created: number; tickets: number }[]
+  next_before: number
+  reviews: PolicyReview[]
+  limits: Pick<Config, 'max_turns' | 'max_seconds' | 'max_tokens' | 'max_cloud_usd' | 'approval'>
+}
+export type PolicyPreview = {
+  impact: PolicyImpact
+  preview_digest: string
+  expires: number
+  applied: false
+  execution_authorized: false
+  worker_authorized: false
+  model_turns: 0
+  provider_requests: 0
+}

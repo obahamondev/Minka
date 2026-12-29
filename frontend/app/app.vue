@@ -31,6 +31,9 @@ import {
   Layers3,
 } from 'lucide-vue-next'
 import { linkInProject, matchesRevision, readRevision, revisionHref, type RevisionPin } from './revision'
+import { usePolicyEditor } from './policyEditor'
+import PolicyCenter from './components/PolicyCenter.vue'
+import PolicyConfirmation from './components/PolicyConfirmation.vue'
 import DesignSubmission from './components/DesignSubmission.vue'
 import ExecutionEvidence from './components/ExecutionEvidence.vue'
 import TicketThread from './components/TicketThread.vue'
@@ -52,7 +55,18 @@ import Button from './components/ui/button/Button.vue'
 import Card from './components/ui/card/Card.vue'
 import Badge from './components/ui/badge/Badge.vue'
 import { Client, ApiError, api, enc, scoped, safeReview, authorizationTarget, type Provider } from './api'
-import type { Obj, Project, Workspace, Snapshot, Session, TicketRow, Draft, Inbox, Config } from './types'
+import type {
+  Obj,
+  Project,
+  Workspace,
+  Snapshot,
+  Session,
+  TicketRow,
+  Draft,
+  Inbox,
+  Config,
+  PolicyHistory,
+} from './types'
 const lang = ref<'en' | 'es'>('en'),
   theme = ref<'light' | 'dark'>('dark')
 const wording = (value: unknown) => labelFor(value, lang.value)
@@ -89,30 +103,7 @@ const stage = ref(''),
 const loginName = ref(''),
   loginPassword = ref(''),
   newWorkspace = ref(''),
-  newProject = ref(''),
-  editPolicy = ref(false),
-  editVersion = ref(0),
-  configureChecks = ref('go-test'),
-  configureFiles = ref('main.go\ngo.mod')
-const initialConfig = (): Config => ({
-  tracker: 'local',
-  binding: '',
-  scope: '',
-  repository: '',
-  branch: 'main',
-  base_sha: '',
-  model: 'operator-choice',
-  target: 'local',
-  build: 'go',
-  approval: 'manual',
-  max_turns: 2,
-  max_seconds: 600,
-  max_tokens: 8000,
-  max_cloud_usd: 0,
-  allowed_checks: [],
-  allowed_files: [],
-})
-const config = reactive(initialConfig())
+  newProject = ref('')
 const ticketModal = ref<HTMLDialogElement | null>(null),
   reviewModal = ref<HTMLDialogElement | null>(null)
 const showTicket = ref(false),
@@ -241,6 +232,28 @@ const split = (v: string) =>
     .split('\n')
     .map((x) => x.trim())
     .filter(Boolean)
+const {
+  config,
+  editPolicy,
+  editVersion,
+  configureFiles,
+  configureChecks,
+  bindingReady,
+  policyData,
+  policyPreview,
+  readyToEdit,
+  editConfig,
+  copyPolicy,
+  resetPolicy,
+  saveConfig,
+  confirmPolicy,
+  policyChanged,
+} = usePolicyEditor(client, base, onboarding, snapshot, snapshotFresh, canAdmin, split, act, refreshPolicy)
+const pendingCount = computed(
+  () =>
+    pendingReviews.value.length +
+    (canAdmin.value ? policyData.value?.reviews.filter((r) => r.status === 'pending').length || 0 : 0),
+)
 const clearError = () => {
   error.value = ''
   notice.value = ''
@@ -256,11 +269,7 @@ function resetScope() {
   pinned = null
   gen++
   onboarding.value = {}
-  Object.assign(config, initialConfig())
-  configureChecks.value = 'go-test'
-  configureFiles.value = 'main.go\ngo.mod'
-  editPolicy.value = false
-  editVersion.value = 0
+  resetPolicy()
   confirmPublication.value = false
   publishIssue.value = false
   newProject.value = ''
@@ -515,7 +524,6 @@ async function createProject() {
     editPolicy.value = true
   })
 }
-const bindingReady = ref(false)
 function changeBinding(option: Obj | null) {
   config.tracker = option?.provider || 'local'
   config.binding = option?.alias || ''
@@ -524,47 +532,30 @@ function changeBinding(option: Obj | null) {
   if (option?.branch) config.branch = option.branch
   if (option?.base_sha) config.base_sha = option.base_sha
 }
-function editConfig() {
-  editVersion.value = onboarding.value.version || 0
-  Object.assign(config, initialConfig())
-  if (onboarding.value.plan?.config) {
-    Object.assign(config, onboarding.value.plan.config)
-    configureChecks.value = config.allowed_checks.join('\n')
-    configureFiles.value = config.allowed_files.join('\n')
-  }
-  editPolicy.value = true
+async function refreshPolicy(result: 'initial' | 'proposal' | 'tightened' | 'decision') {
+  const current = gen
+  await getOnboarding()
+  await getProjects()
+  if (current !== gen) return
+  await refreshSnapshot(false)
+  if (current !== gen) return
+  if (result === 'proposal') active.value = 'approvals'
+  notice.value =
+    result === 'proposal'
+      ? tr(
+          'Policy change sent for independent review.',
+          'Cambio de política enviado a revisión independiente.',
+        )
+      : result === 'decision'
+        ? tr('Policy decision recorded.', 'Decisión de política registrada.')
+        : tr(
+            'Policy pinned; this does not authorize a worker.',
+            'Política fijada; esto no autoriza un worker.',
+          )
 }
-async function saveConfig() {
-  if (config.tracker !== 'local' && (!config.binding || !bindingReady.value)) return
-  await act(async () => {
-    if (!snapshotFresh.value || snapshot.value?.version !== editVersion.value)
-      throw new ApiError(409, 'review_current_version')
-    const cfg: Obj = {
-      ...config,
-      max_turns: Number(config.max_turns),
-      max_seconds: Number(config.max_seconds),
-      max_tokens: Number(config.max_tokens),
-      max_cloud_usd: 0,
-      allowed_checks: split(configureChecks.value),
-      allowed_files: split(configureFiles.value),
-    }
-    if (cfg.tracker === 'local') {
-      delete cfg.binding
-      delete cfg.scope
-    }
-    await client.post(base.value + '/configure', {
-      expected_version: editVersion.value,
-      config: cfg,
-    })
-    await getOnboarding()
-    await getProjects()
-    await refreshSnapshot(false)
-    editPolicy.value = false
-    notice.value = tr(
-      'Policy pinned; this does not authorize a worker.',
-      'Política fijada; esto no autoriza un worker.',
-    )
-  })
+function usePolicy(previous: Config) {
+  active.value = 'settings'
+  copyPolicy(previous)
 }
 async function refreshConnection() {
   await act(async () => {
@@ -596,10 +587,15 @@ async function refreshSnapshot(reconnect = false) {
       next = page.next_after
     }
     const box = await client.get<{ requests: Inbox[] }>(scope + '/inbox')
+    if (token !== gen) return
+    const rules = ['owner', 'admin'].includes(first.role)
+      ? await client.get<PolicyHistory>(scope + '/guardrails')
+      : null
     if (token !== gen || (snapshot.value && first.sequence < snapshot.value.sequence)) return
     first = { ...first, tickets: list }
     snapshot.value = first
     inbox.value = box.requests
+    policyData.value = rules
     if (reviewSelected.value) {
       const selected = reviewSelected.value
       const current = box.requests.find((x) => x.id === selected.id && x.subject === selected.subject)
@@ -1078,18 +1074,12 @@ onBeforeUnmount(() => {
             :key="n.id"
             :class="{ active: active === n.id }"
             :title="n.label"
-            :aria-label="
-              n.id === 'approvals' && pendingReviews.length
-                ? n.label + ' · ' + pendingReviews.length
-                : n.label
-            "
+            :aria-label="n.id === 'approvals' && pendingCount ? n.label + ' · ' + pendingCount : n.label"
             :aria-current="active === n.id ? 'page' : undefined"
             @click="go(n.id)"
           >
             <component :is="n.icon" :size="18" /><span>{{ n.label }}</span
-            ><span v-if="n.id === 'approvals' && pendingReviews.length" class="nav-count">{{
-              pendingReviews.length
-            }}</span>
+            ><span v-if="n.id === 'approvals' && pendingCount" class="nav-count">{{ pendingCount }}</span>
           </button>
         </nav>
         <div class="sidebar-footer">
@@ -1410,20 +1400,24 @@ onBeforeUnmount(() => {
                       )
                     }}
                   </p>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    :disabled="
-                      pending ||
-                      !snapshotFresh ||
-                      snapshot?.version !== editVersion ||
-                      (config.tracker !== 'local' && (!config.binding || !bindingReady))
-                    "
-                    >{{ tr('Pin policy', 'Fijar política') }}</Button
+                  <Button type="submit" variant="primary" :disabled="pending || !readyToEdit">{{
+                    editVersion > 0
+                      ? tr('Simulate policy', 'Simular política')
+                      : tr('Pin policy', 'Fijar política')
+                  }}</Button
                   ><Button @click="editPolicy = false">{{ tr('Cancel', 'Cancelar') }}</Button>
                 </div>
               </form></Card
             >
+            <PolicyConfirmation
+              v-if="editPolicy && editVersion > 0 && policyPreview && canAdmin"
+              :key="policyPreview.preview_digest"
+              :preview="policyPreview"
+              :lang="lang"
+              :ready="readyToEdit"
+              :busy="pending"
+              @confirm="confirmPolicy"
+            />
             <TrackerSync
               v-if="project && hasPlan && onboarding.connection"
               :key="base"
@@ -1475,7 +1469,7 @@ onBeforeUnmount(() => {
                   ><small>{{ tr('Persisted project tickets', 'Tickets persistidos') }}</small></Card
                 ><Card
                   ><div class="metric-label">{{ tr('Pending approvals', 'Aprobaciones pendientes') }}</div>
-                  <strong class="metric">{{ pendingReviews.length }}</strong
+                  <strong class="metric">{{ pendingCount }}</strong
                   ><small>{{ tr('Awaiting a decision', 'Esperan una decisión') }}</small></Card
                 ><Card
                   ><div class="metric-label">{{ tr('Worker', 'Worker') }}</div>
@@ -1678,15 +1672,38 @@ onBeforeUnmount(() => {
                 <Button v-if="canAdmin" @click="configurePolicy">{{
                   tr('Review policy in settings', 'Revisar política en configuración')
                 }}</Button></Card
-              ></template
-            >
+              ><PolicyCenter
+                v-if="canAdmin && policyData && session"
+                :key="base"
+                :base="base"
+                :actor="session.user.id"
+                :data="policyData"
+                :client="client"
+                :lang="lang"
+                :fresh="snapshotFresh && !pending"
+                @use="usePolicy"
+                @fail="fail"
+                @changed="policyChanged"
+                history
+            /></template>
             <template v-if="active === 'approvals'"
-              ><Card
+              ><PolicyCenter
+                v-if="canAdmin && policyData && session"
+                :key="base"
+                :base="base"
+                :actor="session.user.id"
+                :data="policyData"
+                :client="client"
+                :lang="lang"
+                :fresh="snapshotFresh && !pending"
+                @use="usePolicy"
+                @fail="fail"
+                @changed="policyChanged" /><Card
                 ><div class="section-title">
                   <h2>{{ tr('Decision inbox', 'Bandeja de decisiones') }}</h2>
-                  <Badge>{{ pendingReviews.length }} {{ tr('pending', 'pendientes') }}</Badge>
+                  <Badge>{{ pendingCount }} {{ tr('pending', 'pendientes') }}</Badge>
                 </div>
-                <div v-if="!inbox.length" class="empty">
+                <div v-if="!inbox.length && !policyData?.reviews.length" class="empty">
                   {{ tr('No recorded requests.', 'No hay solicitudes registradas.') }}
                 </div>
                 <ul class="flat-list">
@@ -1826,15 +1843,20 @@ onBeforeUnmount(() => {
                 /></a>
                 <p class="muted">
                   {{
-                    detail.read_only
+                    detail.policy_superseded
                       ? tr(
-                          'Imported evidence. Check the recorded approvals.',
-                          'Evidencia importada. Revisa las aprobaciones registradas.',
+                          'This ticket keeps an earlier policy and is read only.',
+                          'Este ticket conserva una política anterior y está en modo de solo lectura.',
                         )
-                      : tr(
-                          'Proposed design. A saved package grants no execution permission.',
-                          'Diseño propuesto. Guardar el paquete no concede permiso de ejecución.',
-                        )
+                      : detail.read_only
+                        ? tr(
+                            'Imported evidence. Check the recorded approvals.',
+                            'Evidencia importada. Revisa las aprobaciones registradas.',
+                          )
+                        : tr(
+                            'Proposed design. A saved package grants no execution permission.',
+                            'Diseño propuesto. Guardar el paquete no concede permiso de ejecución.',
+                          )
                   }}
                 </p>
                 <p class="mono break">{{ detail.review.manifest }}</p>
