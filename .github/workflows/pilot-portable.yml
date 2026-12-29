@@ -1,0 +1,44 @@
+name: PILOT-42 independent checks
+on:
+  push:
+    branches: ['experimental/pilot-42-*']
+    paths: ['pilots/PILOT-42/main.go']
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
+    name: PILOT-42 ${{ matrix.check }}
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [build, qa]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Bind reviewed candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-list --parents -n 1 HEAD | wc -w)" -eq 2
+          test "$(git diff --name-status HEAD^ HEAD)" = $'A\tpilots/PILOT-42/main.go'
+          test "$(git ls-tree HEAD pilots/PILOT-42/main.go | cut -d' ' -f1)" = 100644
+          test "$(stat -c%s pilots/PILOT-42/main.go)" -le 16384
+          sha256sum -c <<'DIGESTS'
+          eded4c8d1adb161265b40fb280187b93e00b312c7154ecf6b47d57343381a2b7  pilots/PILOT-42/go.mod
+          36668047fc41166469242b3e1f3eddb12607378605ff2391e86f753d9d44f090  pilots/PILOT-42/main_test.go
+          DIGESTS
+          sha256sum pilots/PILOT-42/main.go
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Isolated ${{ matrix.check }}
+        shell: bash
+        run: bash ci/portable-check.sh '${{ matrix.check }}'

@@ -32,3 +32,49 @@ Success is `checked-without-turn`. This verifies the channel for a subsequent de
 [OpenAI agent harness](https://developers.openai.com/blog/codex-as-a-platform) · [App Server](https://learn.chatgpt.com/docs/app-server) · [macOS Seatbelt](https://learn.chatgpt.com/pt-BR/docs/sandboxing) · [beta permission profiles](https://learn.chatgpt.com/docs/permissions) · [Linux worker](worker.md)
 
 The permission profile governs local commands. The application also disables tool environments and checks approval requests, MCP inventory and unexpected action events separately. This is a deliberately smaller assurance boundary than the independent Linux supervisor.
+
+## Run one approved ticket
+
+Use a fresh checkout of this exact experimental commit. Run commands from the repository root. Keep private state outside the checkout. `prepare` performs the same non-turn check as `preflight` and binds its result to a one-time local request. Neither command calls a model. Use the verified executable and the same profile throughout. Add the same optional CLI flags when invoking any model-facing command.
+
+```sh
+umask 077
+P=./bin/minka-portable
+BASE="$(git rev-parse HEAD)"
+STATE="$(mktemp -d)/pilot"
+"$P" prepare -model "$MODEL" -state "$STATE" -base "$BASE"
+```
+
+Review the returned `Request`, the exact parent SHA and `testdata/model-pilot.json`. The only accepted input is the original synthetic ticket. The limit is two observed turns, one per role, at most 30,000 reported tokens combined, 30 minutes from the first claim and zero cloud spend. Usage events can arrive after consumption, so the meter is a stop rule. Only proceed with included use authorized at the provider. No fallback to a paid API key is available.
+
+Set `REQUEST` to the accepted digest. The next command starts the real SPEC turn.
+
+```sh
+"$P" spec -state "$STATE" -request "$REQUEST"
+```
+
+Open `$STATE/review/review.html` or `review.es.html` locally. Read all four views and the proposed scope. Check the SHA-256 of `review-manifest.json` against `Manifest`. The model authors a constrained narrative. Go owns the topology of this single stateless endpoint, locked criteria, policy, tests and rendering. Verify that all prose agrees with those limits. A model cannot approve a revision.
+
+Only the authorized local operator may record an actual decision. If rejected, leave the state stopped. If approved, set `SUBJECT` and `MANIFEST` to those exact reviewed values and `DECISION` to the real review identifier. Finish the independent implementation turn before approval expiry. The shorter of 15 minutes and the remaining ticket budget applies.
+
+```sh
+"$P" approve -state "$STATE" -request "$REQUEST" -accept "$SUBJECT" -manifest "$MANIFEST" -decision "$DECISION"
+"$P" implement -state "$STATE" -request "$REQUEST"
+"$P" inspect -state "$STATE" -request "$REQUEST"
+```
+
+Each turn starts a dedicated official process with a fresh ephemeral thread. It binds the same CLI digest, salted account identity, model and allowed profile. Minka accepts a typed answer, checks the Go source shape and writes a formatted candidate under `$STATE/main.go`. The compiler, tests and runtime remain off the Mac. Inspect the source as plain text. Verify its SHA-256 against `Candidate` and review the diff for scope, safety and sensitive data.
+
+A repeated successful step only rechecks saved bytes. A durable claim without a complete answer returns an unknown outcome. Reconcile that turn and quota manually. Never delete a claim or automatically start a new ticket. Local operator custody is trusted. Session and turn references are hashed, and reported token totals are actual observed counters. USD remains unknown. The portable record is neither signed by OpenAI nor attested by the Linux supervisor.
+
+## Independent Actions evidence
+
+After source review, create a fresh branch matching `experimental/pilot-42-*` at `BASE`. Add only `pilots/PILOT-42/main.go` using the reviewed candidate. Commit the single file with one parent and publish only that branch to the authorized public repository. Never publish the state directory. Do not run the generated program locally. The workflow runs two independent jobs on standard GitHub-hosted runners for this public project. Both jobs check the SHA and single-file diff. Each constructs its own scratch image from pinned Go and a minimal source set. Only QA receives the immutable tests. No credential, runtime host mount or network is available to candidate code.
+
+When both checks finish, set `SHA`, `RUN` and `ATTEMPT` to the actual candidate commit, Actions run ID and attempt number.
+
+```sh
+"$P" receipt -state "$STATE" -request "$REQUEST" -sha "$SHA" -run "$RUN" -attempt "$ATTEMPT"
+```
+
+The verifier queries public GitHub with no token. It checks the workflow, branch, event, parent, source, immutable test and module files, CI script, Dockerfile, job IDs, step outcomes and attempt. It writes `portable-RUN-ATTEMPT.json` only on success. API rate limits, a missing public ref or incomplete jobs leave the receipt pending. A local protocol test and a Mac cross-build do not establish live inference. The Linux worker and its independent receipt remain unchanged.

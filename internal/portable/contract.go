@@ -123,7 +123,7 @@ func budget() domain.Budget {
 	return domain.Budget{Turns: 2, Attempts: 1, Seconds: 1800, Tokens: &n}
 }
 func policyDigest() string {
-	return domain.Key(Basis, specTask, devTask, specSchema, devSchema, budget(), CandidatePath, design.Renderer)
+	return domain.Key(Basis, specTask, devTask, specSchema, devSchema, budget(), CandidatePath, design.Renderer, trustedInputs)
 }
 func (c contract) prompt(spec []byte) string {
 	data, _ := json.Marshal(c.criteria)
