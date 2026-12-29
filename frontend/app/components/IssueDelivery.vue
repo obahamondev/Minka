@@ -79,12 +79,18 @@ async function submit() {
       >
       <p class="muted">
         {{
-          tr(
-            'The link verifies creation. Review tracker sync for newer observations.',
-            'El enlace acredita la creación. Consulta la sincronización para ver cambios posteriores.',
-          )
+          ticket.import
+            ? tr(
+                'Imported from a verified read. No issue was created by this action.',
+                'Importada desde una lectura verificada. La operación no creó una incidencia.',
+              )
+            : tr(
+                'The link verifies creation. Review tracker sync for newer observations.',
+                'El enlace acredita la creación. Consulta la sincronización para ver cambios posteriores.',
+              )
         }}
       </p>
+      <small v-if="ticket.import" class="mono break">{{ ticket.import.observed_revision }}</small>
     </template>
     <template v-else-if="uncertain || requested">
       <p>

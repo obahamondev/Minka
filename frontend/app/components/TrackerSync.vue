@@ -4,6 +4,7 @@ import { issueURL, type Client } from '../api'
 import type { Obj } from '../types'
 import Button from './ui/button/Button.vue'
 import Badge from './ui/badge/Badge.vue'
+import TrackerImport from './TrackerImport.vue'
 import Card from './ui/card/Card.vue'
 
 const props = defineProps<{
@@ -22,6 +23,24 @@ const stamp = (t: number) => new Date(t * 1000).toLocaleString(props.lang === 'e
 const reading = ref(false),
   accepted = ref(false),
   page = ref<Obj | null>(null)
+const selected = ref('')
+function imported(ticket: string) {
+  selected.value = ''
+  emit('refresh')
+  emit('open', ticket)
+}
+function canImport(i: Obj) {
+  return (
+    valid.value &&
+    !i.ticket &&
+    i.state !== 'closed' &&
+    page.value?.status === 'synced' &&
+    i.observed_in &&
+    i.observed_in === page.value.sync_id &&
+    page.value.import_until * 1000 > now.value &&
+    !!destination(i)
+  )
+}
 const local = computed(() => props.link.provider === 'local')
 const readable = computed(() => props.fresh && props.writable && !props.busy && !reading.value)
 const now = ref(Date.now())
@@ -77,6 +96,7 @@ const block = computed(
 async function command(action: 'check' | 'sync' | 'list', offset = 0) {
   if (reading.value || !props.writable || local.value || (action !== 'list' && !readable.value)) return
   if (action === 'sync' && (!accepted.value || !valid.value || !props.link.probe_id)) return
+  selected.value = ''
   const token = ++request
   reading.value = true
   accepted.value = false
@@ -112,6 +132,7 @@ watch(
   () => [props.base, props.version, props.link.probe_id, state.value, props.writable].join('/'),
   () => {
     request++
+    selected.value = ''
     reading.value = false
     accepted.value = false
     page.value = null
@@ -245,6 +266,28 @@ watch(
             <Button v-if="i.ticket" @click="emit('open', i.ticket)">{{
               tr('Inspect ticket', 'Inspeccionar ticket')
             }}</Button>
+            <template v-else-if="canImport(i)">
+              <Button v-if="selected !== i.id" :disabled="!readable" @click="selected = i.id">{{
+                tr('Import issue', 'Importar incidencia')
+              }}</Button>
+              <TrackerImport
+                v-else
+                :key="base + i.observed_in + i.id"
+                :item="i"
+                :link="link"
+                :client="client"
+                :base="base"
+                :version="version"
+                :lang="lang"
+                :fresh="readable"
+                @fail="emit('fail', $event)"
+                @cancel="selected = ''"
+                @imported="imported"
+              />
+            </template>
+            <small v-else-if="i.state !== 'closed'">{{
+              tr('Read this page again to import.', 'Vuelve a leer esta página para importar.')
+            }}</small>
           </li>
         </ul>
         <Button
@@ -265,6 +308,7 @@ watch(
 }
 .item {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: 1rem;
   padding: 0.8rem 0;

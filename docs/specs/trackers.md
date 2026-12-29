@@ -97,5 +97,16 @@ Older observations cannot overwrite a newer revision. Conflicting revisions at t
 
 `TestTrackerProviderJourney` exercises all three providers with a real HTTP control handler and SQLite, with synthetic upstream responses. `TestTrackerCursorRecovery` verifies crash-safe pagination, a transient failure and credential removal. No live issue, provider consent or provider-specific deployment has been verified by these tests.
 
+### Import an existing issue using a read grant
+
+The Settings connection card can link a previously read GitHub issue, Jira issue or Linear issue to a new Minka ticket. The operator chooses a verified row and authors a local draft for project members. Remote descriptions never populate the draft. An imported URL and issue number are visible to authorized project members, even after the creator disconnects. Only select an issue whose reference can be shared with that project.
+
+1. Complete a read probe and one explicit bounded sync. `GET /tracker/sync` supplies `sync_id`, `import_until` and the current page. Choose an unlinked open item with `observed_in` equal to that sync. Cached rows from another page or probe do not qualify.
+2. `POST /tracker/imports/preview` under the project with `expected_version`, `probe_id`, `sync_id`, native `id`, `observed_revision` copied from the item revision, and the typed local `draft`. The service confirms the source reference, input fingerprint, current dependency evidence, deadline and `tracker_write=false`. It neither uses the create grant nor contacts the provider.
+3. Before the read grant or preview expires, `POST /tracker/imports` with identical fields plus `accepted=true` and the exact `preview_digest`. Reuse the idempotency key for a transport retry. A different scope, wrong creator, expired connection, newer sync or changed draft invalidates the preview. The project and canonical provider ID can map to only one admission.
+4. Inspect `tracker_sync=read_import` and `ticket.import.observed_revision`. This evidence is distinct from `creation_verified`. The import archives the original read identity, emits a project event and feeds the existing intake ledger. The publish and delivery reconciliation actions reject imported tickets. A later provider edit creates a separate versioned change observation. No edit can silently replace the local draft.
+
+`TestReadOnlyTrackerImport` uses in-process GitHub, Jira and Linear responses with the real control handler and local database. Live identity grants, third-party issue reads and service-side revocation still require independent provider verification.
+
 ## Release acceptance revision 03
 Implement and verify real issue intake and continuous revision/status reconciliation for Jira, Linear and GitHub Issues per [R3](production-readiness.md#r3--identity-onboarding-and-tracker-sync). Respect minimal grants and provider idempotency; never publish blindly or treat external edits as approval. Synthetic transport tests alone are not complete.
