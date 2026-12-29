@@ -46,6 +46,11 @@ func TestDevelopmentProof(t *testing.T) {
 			if !errors.Is(e, tc.want) || e == nil && (!domain.Digest(receipt.Proof) || receipt.Job != 12) {
 				t.Fatal(receipt, e)
 			}
+			if tc.name == "pass" {
+				if _, e := c.FullDevelopmentCheck(t.Context(), "codex/core-fixture", sha, 77); !errors.Is(e, Denied) {
+					t.Fatal("partial proof accepted", e)
+				}
+			}
 			if e = c.call(t.Context(), "POST", "/issues", nil, nil, true); !errors.Is(e, Denied) {
 				t.Fatal(e)
 			}

@@ -13,6 +13,9 @@ type DevelopmentReceipt struct {
 	Repository, Branch, SHA, Workflow, Conclusion, URL, Proof string
 	Run, Attempt, Job                                         int64
 	Completed                                                 time.Time
+	Started                                                   time.Time
+	JobSeconds                                                *int64
+	VerifiedSteps                                             []string
 }
 type repository struct {
 	Name    string `json:"full_name"`
@@ -29,6 +32,13 @@ type runSummary struct {
 }
 
 func (c Client) DevelopmentCheck(ctx context.Context, branch, sha string, id int64) (DevelopmentReceipt, error) {
+	return c.developmentCheck(ctx, branch, sha, id, false)
+}
+
+func (c Client) FullDevelopmentCheck(ctx context.Context, branch, sha string, id int64) (DevelopmentReceipt, error) {
+	return c.developmentCheck(ctx, branch, sha, id, true)
+}
+func (c Client) developmentCheck(ctx context.Context, branch, sha string, id int64, full bool) (DevelopmentReceipt, error) {
 	var empty DevelopmentReceipt
 	if c.Binding.Provider != "github" || c.Binding.AllowComments || id <= 0 || !domain.SHA(sha) || !domain.ID(branch) {
 		return empty, Denied
@@ -63,6 +73,7 @@ func (c Client) DevelopmentCheck(ctx context.Context, branch, sha string, id int
 			Head                     string `json:"head_sha"`
 			Name, Status, Conclusion string
 			Completed                time.Time `json:"completed_at"`
+			Started                  time.Time `json:"started_at"`
 			Steps                    []struct{ Name, Status, Conclusion string }
 		}
 	}
@@ -77,11 +88,34 @@ func (c Client) DevelopmentCheck(ctx context.Context, branch, sha string, id int
 		return empty, Denied
 	}
 	required := map[string]bool{"Bind to the invoking workflow commit": false, "Verify locked sources, compile and run the required suite": false}
+	if full {
+		for _, name := range []string{
+			"Check SQLite and PostgreSQL contracts over verified TLS",
+			"Verify AWS adapter contracts and synthesize CDK offline",
+			"Check the offline operator image without a registry",
+			"Compile and test the isolated Go sandbox without credentials",
+			"Report worker readiness without granting a session",
+		} {
+			required[name] = false
+		}
+	}
+	var verified []string
+	var seconds *int64
+	if !j.Started.IsZero() {
+		if j.Completed.Before(j.Started) {
+			return empty, Denied
+		}
+		v := int64(j.Completed.Sub(j.Started) / time.Second)
+		seconds = &v
+	} else if full {
+		return empty, Denied
+	}
 	for _, s := range j.Steps {
 		if seen, ok := required[s.Name]; ok {
 			if seen || s.Status != "completed" || s.Conclusion != "success" {
 				return empty, Denied
 			}
+			verified = append(verified, s.Name)
 			required[s.Name] = true
 		}
 	}
@@ -97,5 +131,5 @@ func (c Client) DevelopmentCheck(ctx context.Context, branch, sha string, id int
 	if latest != run {
 		return empty, domain.ErrStale
 	}
-	return DevelopmentReceipt{Repository: c.Binding.Scope, Branch: branch, SHA: sha, Workflow: run.Path, Run: id, Attempt: run.Attempt, Job: j.ID, Completed: j.Completed, URL: fmt.Sprintf("https://github.com/%s/actions/runs/%d/attempts/%d", c.Binding.Scope, id, run.Attempt), Conclusion: j.Conclusion, Proof: domain.Key(c.Binding.Scope, run, j)}, nil
+	return DevelopmentReceipt{Repository: c.Binding.Scope, Branch: branch, SHA: sha, Workflow: run.Path, Run: id, Attempt: run.Attempt, Job: j.ID, Completed: j.Completed, Started: j.Started, JobSeconds: seconds, VerifiedSteps: verified, URL: fmt.Sprintf("https://github.com/%s/actions/runs/%d/attempts/%d", c.Binding.Scope, id, run.Attempt), Conclusion: j.Conclusion, Proof: domain.Key("development.v2", c.Binding.Scope, run, j, verified)}, nil
 }

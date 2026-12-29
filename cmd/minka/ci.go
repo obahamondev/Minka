@@ -9,6 +9,7 @@ import (
 
 func developmentCI(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("ci", flag.ContinueOnError)
+	full := f.Bool("full", false, "require PostgreSQL, CDK, offline images, sandbox and worker diagnostics")
 	repo := f.String("repo", "", "public GitHub repository (owner/name)")
 	branch := f.String("branch", "codex/core-fixture", "expected source branch")
 	sha := f.String("sha", "", "full expected push commit SHA")
@@ -20,7 +21,11 @@ func developmentCI(ctx context.Context, args []string) error {
 		return domain.ErrInvalid
 	}
 	c := tracker.Client{Binding: tracker.Binding{ID: "public:checks", Provider: "github", Project: "ci", Scope: *repo, Ready: "read-only"}, PublicRead: true}
-	receipt, e := c.DevelopmentCheck(ctx, *branch, *sha, *run)
+	verify := c.DevelopmentCheck
+	if *full {
+		verify = c.FullDevelopmentCheck
+	}
+	receipt, e := verify(ctx, *branch, *sha, *run)
 	if e != nil {
 		return e
 	}
