@@ -40,6 +40,7 @@ import TicketThread from './components/TicketThread.vue'
 import ProjectMetrics from './components/ProjectMetrics.vue'
 import ProjectTimeline from './components/ProjectTimeline.vue'
 import BindingSelect from './components/BindingSelect.vue'
+import SetupJourney from './components/SetupJourney.vue'
 import TrackerSync from './components/TrackerSync.vue'
 import IssueDelivery from './components/IssueDelivery.vue'
 import WorkspaceMembers from './components/WorkspaceMembers.vue'
@@ -419,6 +420,43 @@ async function loadMethods() {
   if (client.session !== account) return
   signInMethods.value = links.providers
 }
+function enterProject(o: Obj) {
+  // A revision deep link, when valid, takes precedence in openRevision.
+  const needsSetup = [
+    'configure_project',
+    'ask_administrator',
+    'connect_tracker',
+    'check_connection',
+  ].includes(o.next)
+  active.value =
+    needsSetup || (o.next === 'preview_ticket' && !snapshot.value?.tickets.length) ? 'settings' : 'overview'
+}
+async function focusSetup(action: string) {
+  await nextTick()
+  const target =
+    action === 'workspace'
+      ? workspaceList.value.length
+        ? '#workspace'
+        : '#new-workspace'
+      : action === 'project'
+        ? projectList.value.length
+          ? '#project'
+          : '#new-project'
+        : action === 'configure'
+          ? '.binding select'
+          : '#setup-tracker'
+  const el = document.querySelector<HTMLElement>(target)
+  el?.focus({ preventScroll: true })
+  el?.scrollIntoView({ block: 'center' })
+}
+async function followSetup(action: string) {
+  if (pending.value || (project.value && !snapshotFresh.value)) return
+  if (action === 'inspect' && onboarding.value.last_ticket) return inspectTicket(onboarding.value.last_ticket)
+  if (action === 'ticket' && canPreview.value) return ticketDialog()
+  if (action === 'resume' && canPreview.value) return act(async () => restoreDraft(await getOnboarding()))
+  if (action === 'configure' && canAdmin.value && !editPolicy.value) editConfig()
+  if (['workspace', 'project', 'configure', 'tracker'].includes(action)) await focusSetup(action)
+}
 async function bootMember() {
   resetScope()
   active.value = 'overview'
@@ -429,6 +467,7 @@ async function bootMember() {
   await getProjects()
   if (project.value) {
     await refreshSnapshot(true)
+    enterProject(o)
     await restoreDraft(o)
   } else active.value = 'settings'
   await loadMethods()
@@ -472,14 +511,16 @@ async function renew() {
   })
 }
 async function selectWorkspace(id: string) {
-  if (workspace.value === id) return
+  if (!id || workspace.value === id) return
   await act(async () => {
+    await client.post(`${api}/workspaces/${enc(id)}/select`, {})
     resetScope()
     workspace.value = id
     project.value = ''
-    onboarding.value = {}
-    await getProjects()
+    projectList.value = []
     active.value = 'settings'
+    await getProjects()
+    await getOnboarding()
   })
 }
 async function selectProject(id: string) {
@@ -490,8 +531,8 @@ async function selectProject(id: string) {
     await client.post(base.value + '/select', {})
     const o = await getOnboarding()
     await refreshSnapshot(true)
+    enterProject(o)
     await restoreDraft(o)
-    active.value = 'overview'
     openRevision()
   })
 }
@@ -510,6 +551,7 @@ async function createWorkspace() {
   })
 }
 async function createProject() {
+  let created = ''
   await act(async () => {
     const r = await client.post<Obj>(`${api}/workspaces/${enc(workspace.value)}/projects`, {
       name: newProject.value.trim(),
@@ -522,7 +564,9 @@ async function createProject() {
     await refreshSnapshot(true)
     active.value = 'settings'
     editPolicy.value = true
+    created = project.value
   })
+  if (created && project.value === created) await focusSetup('configure')
 }
 function changeBinding(option: Obj | null) {
   config.tracker = option?.provider || 'local'
@@ -832,6 +876,16 @@ async function prepareTicket() {
       draft: d,
       publish_issue: publishIssue.value,
     })
+    const saved = preview.value
+    if (saved && saved.policy_digest === onboarding.value.plan?.digest) {
+      onboarding.value = {
+        ...onboarding.value,
+        draft: saved.draft,
+        preview: saved.digest,
+        expires: saved.expires,
+        next: saved.next,
+      }
+    }
   })
 }
 async function confirmTicket() {
@@ -1111,7 +1165,7 @@ onBeforeUnmount(() => {
               :disabled="pending"
               @change="selectWorkspace(($event.target as HTMLSelectElement).value)"
             >
-              <option value="">{{ tr('Choose workspace', 'Elegir espacio') }}</option>
+              <option value="" disabled>{{ tr('Choose workspace', 'Elegir espacio') }}</option>
               <option v-for="w in workspaceList" :key="w.id" :value="w.id">{{ w.name }}</option></select
             ><ChevronRight :size="16" /><label class="sr-only" for="project">{{
               tr('Project', 'Proyecto')
@@ -1122,7 +1176,7 @@ onBeforeUnmount(() => {
               :disabled="!workspace || pending"
               @change="selectProject(($event.target as HTMLSelectElement).value)"
             >
-              <option value="">{{ tr('Choose project', 'Elegir proyecto') }}</option>
+              <option value="" disabled>{{ tr('Choose project', 'Elegir proyecto') }}</option>
               <option v-for="p in projectList" :key="p.id" :value="p.id">{{ p.name }}</option>
             </select>
           </div>
@@ -1206,6 +1260,16 @@ onBeforeUnmount(() => {
             }}</Button>
           </div>
           <template v-if="active === 'settings'">
+            <SetupJourney
+              :state="onboarding"
+              :lang="lang"
+              :busy="pending"
+              :fresh="snapshotFresh"
+              :can-create="['owner', 'admin'].includes(chosenWorkspace?.role || '')"
+              :has-projects="!!projectList.length"
+              :can-preview="!!canPreview"
+              @follow="followSetup"
+            />
             <div class="settings-grid">
               <Card
                 ><div class="section-title">
@@ -1419,6 +1483,8 @@ onBeforeUnmount(() => {
               @confirm="confirmPolicy"
             />
             <TrackerSync
+              id="setup-tracker"
+              tabindex="-1"
               v-if="project && hasPlan && onboarding.connection"
               :key="base"
               :base="base"

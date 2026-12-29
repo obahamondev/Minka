@@ -21,6 +21,12 @@ The `frontend/bundle` directory is embedded using `go:embed`. A source-only tree
 
 Initialize a local operator account and launch with `minka serve` according to [the control API guide](console.md). Bind only an appropriate private address and trust the exact operator-issued TLS certificate. Production runtime and access are still separate prerequisites.
 
+## Resume setup
+
+Settings follows the authenticated `GET /onboarding` response in English or Spanish. Select a workspace, select a project, set its policy, check the tracker and preview the first ticket. A new local project keeps tickets in Minka. A registered provider requires a separate user and project binding. Read access only enables the authorized read and import flow.
+
+Workspace and project choices survive sign-in. If a policy is missing, return to its setup form. Only committed setup steps and server previews persist. Unsaved form fields stay in memory. A fresh preview must match the project, policy version and digest before it can be confirmed. Reopening a saved draft cannot publish an external issue. Expired connections lead back to verification. A recorded ticket opens its inspector, where worker authorization remains a separate check.
+
 ## Browser acceptance
 
 After compiling the packaged binary, run a temporary browser test (Chromium installed):
