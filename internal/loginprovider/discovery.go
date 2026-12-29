@@ -32,6 +32,10 @@ type PublicDiscovery struct {
 // document alone cannot attest to a client, a login or actual PKCE enforcement.
 func CheckDiscovery(ctx context.Context, name, tenant string) (PublicDiscovery, error) {
 	tr := providerTransport()
+	// Public metadata follows the host's managed HTTPS route, just like
+	// anonymous repository reads. Never install this on the login client:
+	// exchanging a code or client secret requires its own trusted path.
+	tr.Proxy = http.ProxyFromEnvironment
 	defer tr.CloseIdleConnections()
 	return checkDiscovery(ctx, name, tenant, tr)
 }
