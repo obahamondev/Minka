@@ -47,3 +47,6 @@ The tests use local transports. They cannot establish cloud IAM access, hosted r
 
 ## Release acceptance revision 03
 Select exactly one low-risk Vercel Go HTTP service delivery path per [R5](production-readiness.md#r5--github-actions-and-one-continuous-deployment-demonstration). Verify the exact target, actual deploy receipt and HTTP smoke. General AWS/ECR/CDK and other destination adapters remain deferred; no paid resource provisioning. The Minka controller remains a durable application, not the sample stateless server.
+
+## Revision 04 · Selected destination
+The single interview delivery path uses Vercel frontend/Go API and separate Supabase PostgreSQL/Storage with RLS and authenticated synthetic CRUD. User chose this over AWS while AWS authentication is unavailable; no paid resources, no reuse of existing applications. AWS remains on roadmap.

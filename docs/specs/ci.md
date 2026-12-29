@@ -38,3 +38,6 @@ The release target is one Go control-plane binary. After the two-session pilot, 
 
 ## Release acceptance revision 03
 [R5](production-readiness.md#r5--github-actions-and-one-continuous-deployment-demonstration) requires independent real GitHub Actions build+QA on the same candidate SHA and one approved, separately scoped Vercel deployment of the reviewed generated workload with smoke evidence. This is not an automatic main-branch deployment. Preserve all existing custody and policy gates; broader CD remains deferred.
+
+## Revision 04 · Multi-component sample delivery
+R5 now delivers the approved catalog frontend and actual Go API plus PostgreSQL and private storage on a dedicated Supabase project, not a stateless-only sample. Pilot-42 first verifies the runtime. Candidate, migrations, immutable integration QA and scoped preview deployment are separate evidence. No credentials in candidate jobs.
