@@ -14,7 +14,13 @@ export class Client {
   async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     // APIs and exported review documents always stay on the same origin.
     if (!path.startsWith('/api/v1/') || path.startsWith('//')) throw new Error('Invalid API path')
-    const res = await fetch(path, { credentials: 'same-origin', cache: 'no-store', ...init })
+    const res = await fetch(path, {
+      ...init,
+      mode: 'same-origin',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'error',
+    })
     if (!res.ok) {
       let error: Record<string, string> = {}
       try {
@@ -58,9 +64,51 @@ export const enc = (id: string) => encodeURIComponent(id)
 export function scoped(w: string, p: string) {
   return `${api}/workspaces/${enc(w)}/projects/${enc(p)}`
 }
-export const safeReview = (url: any, prefix: string) =>
-  (typeof url === 'string' &&
-    url.startsWith(prefix + '/tickets/') &&
-    !url.startsWith('//') &&
-    url.includes('/designs/')) ||
-  (typeof url === 'string' && url.startsWith(prefix + '/tickets/') && url.includes('/proposals/'))
+// Only opened from an authenticated, project-bound API response. Reject escapes,
+// navigation segments, alternate origins and unexpected artifacts.
+export function safeReview(url: unknown, prefix: string): url is string {
+  if (
+    typeof url !== 'string' ||
+    !/^\/api\/v1\/workspaces\/[\w-]+\/projects\/[\w-]+$/.test(prefix) ||
+    !url.startsWith(prefix + '/tickets/')
+  )
+    return false
+  return /^\/tickets\/[\w-]+\/(?:designs|proposals\/[\w-]+)\/[1-9]\d*\/sha256:[a-f0-9]{64}\/(?:review(?:\.es)?\.html|review-manifest\.json)$/.test(
+    url.slice(prefix.length),
+  )
+}
+
+export type PendingLink = { subject_hint: string; expires: number; confirmation_id: string }
+export type Provider = { provider: string; linked: boolean; pending?: PendingLink }
+
+// The Go discovery layer already pins endpoints and verifies the callback.
+// Keep the browser's only external navigation equally narrow.
+export function authorizationTarget(provider: string, target: string, origin: string): string {
+  const url = new URL(target)
+  const one = (key: string) => url.searchParams.getAll(key).length === 1 && url.searchParams.get(key)
+  const ok =
+    (provider === 'google' &&
+      url.hostname === 'accounts.google.com' &&
+      url.pathname === '/o/oauth2/v2/auth') ||
+    (provider === 'github' && url.hostname === 'github.com' && url.pathname === '/login/oauth/authorize') ||
+    (provider === 'microsoft' &&
+      url.hostname === 'login.microsoftonline.com' &&
+      /^\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\/oauth2\/v2\.0\/authorize$/.test(url.pathname))
+  if (
+    !ok ||
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    url.port ||
+    url.hash ||
+    one('response_type') !== 'code' ||
+    !one('client_id') ||
+    !one('state') ||
+    !one('code_challenge') ||
+    one('code_challenge_method') !== 'S256' ||
+    (provider !== 'github' && !one('nonce')) ||
+    one('redirect_uri') !== `${origin}${api}/auth/${provider}/callback`
+  )
+    throw new Error('Invalid authorization target')
+  return url.href
+}

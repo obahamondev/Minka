@@ -26,6 +26,8 @@ import {
   ExternalLink,
   Layers3,
 } from 'lucide-vue-next'
+import WorkspaceMembers from './components/WorkspaceMembers.vue'
+import IdentityLinks from './components/IdentityLinks.vue'
 import ChangeReview from './components/ChangeReview.vue'
 import ImpactDetails from './components/ImpactDetails.vue'
 import StageBoard from './components/StageBoard.vue'
@@ -33,7 +35,7 @@ import InfinityGraph from './components/InfinityGraph.vue'
 import Button from './components/ui/button/Button.vue'
 import Card from './components/ui/card/Card.vue'
 import Badge from './components/ui/badge/Badge.vue'
-import { Client, ApiError, api, enc, scoped, safeReview } from './api'
+import { Client, ApiError, api, enc, scoped, safeReview, authorizationTarget, type Provider } from './api'
 import type { Obj, Project, Workspace, Snapshot, Session, TicketRow, Draft, Inbox, Config } from './types'
 const lang = ref<'en' | 'es'>('en'),
   theme = ref<'light' | 'dark'>('dark')
@@ -42,6 +44,7 @@ const client = new Client(),
   caps = ref<Obj>({}),
   session = ref<Session | null>(null),
   initialized = ref(false)
+const signInMethods = ref<Provider[]>([])
 const workspaceList = ref<Workspace[]>([]),
   projectList = ref<Project[]>([]),
   workspace = ref(''),
@@ -73,7 +76,7 @@ const loginName = ref(''),
   editPolicy = ref(false),
   configureChecks = ref('go-test'),
   configureFiles = ref('main.go\ngo.mod')
-const config = reactive<Config>({
+const initialConfig = (): Config => ({
   tracker: 'local',
   binding: '',
   scope: '',
@@ -91,6 +94,7 @@ const config = reactive<Config>({
   allowed_checks: [],
   allowed_files: [],
 })
+const config = reactive(initialConfig())
 const ticketModal = ref<HTMLDialogElement | null>(null),
   reviewModal = ref<HTMLDialogElement | null>(null)
 const showTicket = ref(false),
@@ -167,7 +171,7 @@ const usd = (v: any) => (v === null || v === undefined ? tr('N/A', 'N/D') : `$${
 const date = (v: any) =>
   v ? new Date(Number(v) * 1000).toLocaleString(lang.value === 'en' ? 'en-US' : 'es-PE') : tr('N/A', 'N/D')
 const tone = (v: any) =>
-  /verified|passed|approved|ready|complete|live|local_only/i.test(String(v))
+  /^(?:verified|passed|approved|ready|complete|completed|live|local_only|succeeded)$/i.test(String(v))
     ? 'success'
     : /fail|block|reject|denied|expired|unavailable/i.test(String(v))
       ? 'danger'
@@ -193,6 +197,16 @@ let stream: EventSource | null = null,
 function resetScope() {
   gen++
   client.failed = null
+  onboarding.value = {}
+  Object.assign(config, initialConfig())
+  configureChecks.value = 'go-test'
+  configureFiles.value = 'main.go\ngo.mod'
+  editPolicy.value = false
+  publishIssue.value = false
+  newProject.value = ''
+  reviewReason.value = ''
+  reviewAnswer.value = ''
+  allLogs.value = false
   stage.value = ''
   query.value = ''
   busyRead.value = false
@@ -220,6 +234,10 @@ function resetScope() {
 }
 function expired() {
   client.clear()
+  signInMethods.value = []
+  newWorkspace.value = ''
+  loginName.value = ''
+  loginPassword.value = ''
   session.value = null
   workspace.value = ''
   project.value = ''
@@ -299,10 +317,21 @@ async function bootstrap() {
     initialized.value = true
   }
 }
+async function loadMethods(){
+  const account = client.session
+  if (!account || !caps.value.authentication?.some((method:string)=>method !== 'password')) {
+    signInMethods.value=[]
+    return
+  }
+  const links = await client.get<{providers:Provider[]}>(api+'/auth/links')
+  if(client.session!==account)return
+  signInMethods.value = links.providers
+}
 async function bootMember() {
+  resetScope()
+  active.value='overview'
   await getWorkspaces()
   const o = await getOnboarding()
-  resetScope()
   workspace.value = o.workspace || ''
   project.value = o.project || ''
   await getProjects()
@@ -310,6 +339,11 @@ async function bootMember() {
     await refreshSnapshot(true)
     restoreDraft(o)
   } else active.value = 'settings'
+  await loadMethods()
+  if(signInMethods.value.some(p=>p.pending)) {
+    closeTicketDialog()
+    active.value='settings'
+  }
 }
 async function login() {
   await act(async () => {
@@ -327,9 +361,7 @@ async function login() {
 async function oauth(provider: string) {
   await act(async () => {
     const r = await client.post<Obj>(`${api}/auth/${enc(provider)}/start`, {}, false)
-    const url = new URL(r.authorization_url)
-    if (url.protocol !== 'https:') throw new Error('Invalid authorization target')
-    location.assign(url.href)
+    location.assign(authorizationTarget(provider, r.authorization_url, location.origin))
   })
 }
 async function logout() {
@@ -342,6 +374,8 @@ async function renew() {
   await act(async () => {
     session.value = await client.post<Session>(api + '/auth/renew', {})
     client.session = session.value
+    signInMethods.value=[]
+    await loadMethods()
     notice.value = tr('Session renewed.', 'Sesión renovada.')
   })
 }
@@ -481,6 +515,17 @@ async function refreshSnapshot(reconnect = false) {
     } else streamState.value = 'live'
   } catch (e) {
     if (token !== gen) return
+    if (e instanceof ApiError && [403,404].includes(e.status)) {
+      resetScope()
+      workspace.value=''
+      project.value=''
+      workspaceList.value=[]
+      projectList.value=[]
+      active.value='settings'
+      error.value=tr('Project access changed. Select an authorized workspace.', 'Cambió el acceso al proyecto. Elige un espacio autorizado.')
+      try {await getWorkspaces()} catch(err){fail(err)}
+      return
+    }
     if (e instanceof ApiError && e.status === 410) {
       scheduleReconnect(200)
       return
@@ -1038,6 +1083,7 @@ onBeforeUnmount(() => {
                 </ul></Card
               >
             </div>
+            <WorkspaceMembers v-if="chosenWorkspace?.role==='owner'" :key="workspace" :workspace="chosenWorkspace" :projects="projectList" :lang="lang" :busy="pending" :client="client" @fail="fail" @changed="act(getWorkspaces)"/>
             <Card v-if="project"
               ><div class="section-title">
                 <h2>{{ tr('Pinned project policy', 'Política del proyecto') }}</h2>
@@ -1168,7 +1214,9 @@ onBeforeUnmount(() => {
                 @click="connectionProbe"
                 >{{ tr('Verify connection', 'Verificar conexión') }}</Button
               ></Card
-            ><Card
+            >
+            <IdentityLinks :client="client" :lang="lang" :providers="signInMethods" :busy="pending" :session-version="session.expires" @fail="fail" @reload="act(loadMethods)"/>
+            <Card
               ><div class="section-title">
                 <h2>{{ tr('Your session', 'Tu sesión') }}</h2>
                 <Button :disabled="pending" @click="renew">{{
@@ -1179,8 +1227,8 @@ onBeforeUnmount(() => {
               <p class="muted">
                 {{
                   tr(
-                    'Hosted identity and runtime availability follow operator configuration; this interface cannot create external provider grants.',
-                    'La identidad alojada y el runtime dependen de la configuración del operador. Esta interfaz no crea concesiones de proveedores.',
+                    'Renewing the session cancels pending identity links and keeps the original session deadline.',
+                    'La renovación cancela las vinculaciones pendientes y conserva el plazo original de la sesión.',
                   )
                 }}
               </p></Card
