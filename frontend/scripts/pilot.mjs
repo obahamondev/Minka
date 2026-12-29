@@ -130,4 +130,15 @@ const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta h
 assert.ok(Buffer.byteLength(html) < 800_000)
 await mkdir('bundle', { recursive: true })
 await writeFile('bundle/pilot-42.html', html)
+// Both files enter the same Go embed. The index detects stale/partial builds,
+// including a previous HTML export left next to a newer public projection.
+await writeFile(
+  'bundle/pilot-42.index.json',
+  JSON.stringify({
+    schema: 'minka.viewer.v1',
+    viewer_commit: revision,
+    sha256: 'sha256:' + sha(html),
+    history_sha256: 'sha256:' + sha(history),
+  }) + '\n',
+)
 console.log('Offline PILOT-42 review', revision || 'source preview', sha(html))

@@ -8,6 +8,8 @@ With the packaged binary, one command creates the same standalone file. Use a ne
 ./bin/minka evidence -out PILOT-42.html
 ```
 
+To check an HTML copy against a trusted binary from the same build, run `./bin/minka evidence -verify-viewer-stdin < PILOT-42.html`. It checks the complete file offline before a browser opens it. A mismatch exits with an error. The separately supplied archive hash anchors the handoff.
+
 For a source build, prepare Go 1.26.12, the local C toolchain, Node 24 and the locked modules first. The source archive can be reviewed without running the candidate. From a clean checkout run the following command.
 
 ```sh

@@ -74,6 +74,7 @@ CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -ldflags='-s -w' 
 cmp internal/portable/history/pilot-42.json "$out/evidence/pilot-42.json"
 "$out/bin/minka" evidence -out "$out/evidence/PILOT-42.html" > "$out/evidence/viewer.json"
 cmp frontend/bundle/pilot-42.html "$out/evidence/PILOT-42.html"
+"$out/bin/minka" evidence -verify-viewer-stdin < "$out/evidence/PILOT-42.html" > "$out/evidence/viewer-check.json"
 grep -q -F "data-revision=\"$head\"" "$out/evidence/PILOT-42.html"
 "$out/bin/minka" version > "$out/evidence/version.json"
 node -e '

@@ -6,6 +6,8 @@ Esta carpeta contiene el plano de control con la interfaz embebida. El ejecutabl
 
 Abre `evidence/PILOT-42.html` y elige **ES**. También puedes crear otro archivo con `./bin/minka evidence -out PILOT-42.html`. La vista abre sin conexión. Las cifras provienen del piloto portable y la última pantalla compara el informe original con una copia alterada. El recibo no permite ejecutar el worker ni desplegar. El archivo `evidence/pilot-42.json` contiene el informe público saneado.
 
+Una vez verificada la entrega, comprueba una copia del visor antes de abrirla con `./bin/minka evidence -verify-viewer-stdin < evidence/PILOT-42.html`. El comando compara todos los bytes con los del visor incluido en este binario y devuelve la revisión y dos huellas. No abre el documento ni requiere conexión. Un HTML de otra compilación puede diferir aunque documente el mismo piloto.
+
 ## Prueba local independiente con cuentas sintéticas
 
 Si recibiste el archivo Linux, compara primero su SHA-256 con el de la entrega y descomprímelo en una carpeta privada. En ambos sistemas abre la carpeta de la entrega y verifica los archivos antes de lanzar los binarios.

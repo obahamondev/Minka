@@ -19,6 +19,10 @@ go run ./cmd/minka evidence
 
 This reads a pinned public report without network, accounts, a ticket database or a model. The report excludes the request, thread, turn, server and decision identifiers. A report cannot act as a receipt, transfer packet, CI authorization or new ticket. For a full, tenant-bound import see [console operations](console.md).
 
+## Verify an offline handoff
+
+Check the package SHA-256 against the separately supplied digest first. The packaged command `./bin/minka evidence -verify-viewer-stdin < evidence/PILOT-42.html` compares an untrusted HTML stream with the embedded file. It reads at most one byte past the expected length, never parses the supplied HTML and prints no input. A clean binary with Git metadata rejects a stale viewer commit, projection or file digest. The CLI reports an empty viewer commit for an unversioned source preview. The index and binary share a trust boundary. This check cannot authenticate the publisher of a modified binary.
+
 ## Reproduce with the original receipt in operator custody
 
 Use a private directory and a new output name. Files containing operator observations stay outside version control. Supply the original bytes, including the final newline. Only the dedicated audit option reads public GitHub data. It checks the exact run, attempt, parent, candidate file, test contract, module and three trusted build inputs over HTTPS. A failed network check fails the command. It cannot silently downgrade to an offline success.

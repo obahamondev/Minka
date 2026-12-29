@@ -13,8 +13,9 @@ const read = async (path) => readFile(path, 'utf8')
 export async function checkPilot(browser, bin, root, out) {
   const file = join(out, 'PILOT-42.html')
   const htmlFlag = ['evidence', '-out', file]
-  const run = (args) =>
+  const run = (args, input) =>
     spawnSync(bin, args, {
+      input,
       cwd: root,
       encoding: 'utf8',
       env: { LANG: 'C', HOME: root, PATH: process.env.PATH },
@@ -26,10 +27,21 @@ export async function checkPilot(browser, bin, root, out) {
   assert.equal(source, await read('bundle/pilot-42.html'))
   assert.equal(archived.sha256, 'sha256:' + digest(source))
   assert.equal(archived.execution_authorized, false)
+  assert.equal(archived.operation, 'export')
+  if (process.env.GITHUB_SHA) assert.equal(archived.viewer_commit, process.env.GITHUB_SHA)
+  const checkFile = ['evidence', '-verify-viewer-stdin']
+  const verified = run(checkFile, source)
+  assert.equal(verified.status, 0)
+  assert.deepEqual(JSON.parse(verified.stdout), { ...archived, operation: 'verify' })
+  const altered = run(checkFile, source.replace('PILOT-42', 'PILOT-43'))
+  assert.equal(altered.status, 1)
+  assert.equal(altered.stdout, '')
+  assert.match(altered.stderr, /does not match this build/)
   assert.notEqual(run(htmlFlag).status, 0)
   assert.equal(await read(file), source)
   const projection = run(['evidence'])
   assert.equal(projection.status, 0)
+  assert.equal(archived.history_sha256, 'sha256:' + digest(projection.stdout))
   const h = JSON.parse(projection.stdout)
   assert.equal(h.SHA, '719783c0b4fab3e9a6ee652e5aeddeba8118e1f4')
   assert.equal(h.ReceiptSHA256, 'sha256:6ccddef381b35663251ee78b807b91a28c47173f5930b63738c148a00cf771ad')
@@ -223,6 +235,7 @@ export async function checkPilot(browser, bin, root, out) {
     browser_errors: errors.length,
     altered_copy: 'rejected',
     checks: [
+      'exact file verification and same-size altered HTML rejected by CLI',
       'isolated source',
       'six steps',
       'keyboard focus',

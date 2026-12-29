@@ -32,13 +32,14 @@ const (
 //go:embed history/pilot-42.json
 var published []byte
 
-const reportDigest = "sha256:7bf33eee97e427a926eaa7fa6d8df06821be72d337d04a8866724337d04b8a49"
+// HistorySHA256 identifies the exact public projection shipped by this build.
+const HistorySHA256 = "sha256:7bf33eee97e427a926eaa7fa6d8df06821be72d337d04a8866724337d04b8a49"
 
 // PublishedHistory validates an exact archived report. It neither imports
 // a ticket nor asserts the continued availability of GitHub or a worker.
 func PublishedHistory() (History, error) {
 	var h History
-	if domain.Hash(published) != reportDigest || domain.Strict(published, &h) != nil ||
+	if domain.Hash(published) != HistorySHA256 || domain.Strict(published, &h) != nil ||
 		h.Schema != "minka.history.v1" || h.ReceiptSHA256 != receiptFile || h.Proof != receiptProof ||
 		h.ExecutionAuthorized || h.JournalVerified || h.CostUSD != nil || !publicNarrative(h.Design) {
 		return History{}, domain.ErrCorrupt
