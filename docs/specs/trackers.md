@@ -13,6 +13,8 @@ minka poll -binding binding.json -base "$BASE_SHA" -state .minka/intake
 minka serve -binding binding.json -base "$BASE_SHA" -state .minka/intake
 ```
 
+For public GitHub Issues, `minka poll -public-read -binding testdata/github-public.json -base "$BASE_SHA" -state .minka/public` uses a credential-free GET. Anonymous mode rejects writes, credentials and other providers. An empty page indicates no matching issue data and does not prove normalization of a real ticket.
+
 The listener binds to loopback only and accepts POST /events. Exposing it requires separate TLS, request controls and an authorized provider. Poll returns an opaque next cursor. Persist it after success and periodically overlap the newest page. Replay is deduplicated. A live tracker being unavailable never means that a ticket is closed. A verified not-found result cancels dispatch.
 
 | Provider | Scope and readiness | Dependency limits |

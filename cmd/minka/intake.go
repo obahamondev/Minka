@@ -33,6 +33,7 @@ func (c envCredentials) Resolve(_ context.Context, id, purpose string) ([]byte, 
 // template runner and this command has no tracker-write credentials.
 func intake(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	public := f.Bool("public-read", false, "anonymous read-only GitHub polling")
 	binding := f.String("binding", "", "trusted binding JSON")
 	dir := f.String("state", ".minka", "private state root")
 	revision := f.String("base", "", "pinned project commit")
@@ -74,6 +75,13 @@ func intake(ctx context.Context, args []string) error {
 	}
 	w.Mode = "preview"
 	client := tracker.Client{Binding: b, Credentials: envCredentials{b.ID}}
+	if *public {
+		if b.Provider != "github" || args[0] != "poll" {
+			return domain.ErrDenied
+		}
+		client.Credentials = nil
+		client.PublicRead = true
+	}
 	service := tracker.Intake{State: db, Adapter: client, Workflow: w, Profile: store.Profile{Project: b.Project, Version: "intake-v1", Policy: domain.Key(b), Base: *revision, Build: "disabled", Target: "inbox", Scenario: "intake"}}
 	if args[0] == "poll" {
 		next, count, e := service.Poll(ctx, *cursor)

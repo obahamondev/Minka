@@ -54,6 +54,7 @@ type Binding struct {
 	Actors                                                                  []string
 }
 type Client struct {
+	PublicRead  bool
 	Binding     Binding
 	Credentials Credentials
 	Transport   http.RoundTripper
@@ -104,18 +105,24 @@ func (c Client) call(ctx context.Context, method, path string, payload, out any,
 	if e != nil {
 		return e
 	}
-	if write && !c.Binding.AllowComments || c.Credentials == nil {
+	if c.PublicRead && (c.Binding.Provider != "github" || method != "GET" || write || payload != nil || c.Binding.AllowComments || c.Credentials != nil) {
+		return Denied
+	}
+	if write && !c.Binding.AllowComments || !c.PublicRead && c.Credentials == nil {
 		return Denied
 	}
 	scope := "read"
 	if write {
 		scope = "comment"
 	}
-	token, e := c.Credentials.Resolve(ctx, c.Binding.ID, scope)
-	if e != nil || len(token) == 0 {
-		return Denied
+	var token []byte
+	if !c.PublicRead {
+		token, e = c.Credentials.Resolve(ctx, c.Binding.ID, scope)
+		if e != nil || len(token) == 0 {
+			return Denied
+		}
+		defer clear(token)
 	}
-	defer clear(token)
 	var raw []byte
 	if payload != nil {
 		raw, e = json.Marshal(payload)
@@ -127,9 +134,15 @@ func (c Client) call(ctx context.Context, method, path string, payload, out any,
 	if e != nil {
 		return Malformed
 	}
-	req.Header.Set("Authorization", "Bearer "+string(token))
+	if !c.PublicRead {
+		req.Header.Set("Authorization", "Bearer "+string(token))
+	}
 	if c.Binding.Provider == "linear" {
 		req.Header.Set("Authorization", string(token))
+	}
+	// Force revalidation of tracker state and exact CI evidence.
+	if method == "GET" {
+		req.Header.Set("Cache-Control", "no-cache")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.Binding.Provider == "notion" {

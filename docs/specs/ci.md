@@ -2,6 +2,14 @@
 
 The development caller runs the reusable Go checks on pushes to `codex/core-fixture` in a public repository. It passes the push SHA and grants only read access to repository contents. It uses a standard GitHub-hosted Ubuntu runner, does not pass secrets, and has no OpenID Connect or deployment permission. Check the exact run's head SHA and conclusion before using it as evidence. Superseded runs may be canceled.
 
+The [first hosted run](https://github.com/obahamondev/Minka/actions/runs/52421600045) passed on [30a7dc3](https://github.com/obahamondev/Minka/commit/30a7dc384849c9db60254764e090dc190b5cbc99). The job log shows Linux amd64, Go 1.26.12, verified modules and successful tests for 14 root-module packages. Recheck the public evidence from the CLI without a GitHub credential.
+
+```sh
+minka ci -repo obahamondev/Minka -run 52421600045 -sha 30a7dc384849c9db60254764e090dc190b5cbc99
+```
+
+The command verifies the repository, push event, branch, workflow file, head SHA, attempt number, job, successful steps and final run status. A skipped job, a new attempt during verification or an unrelated commit cannot supply this receipt. Public requests use no credential and ask HTTP caches to revalidate. The receipt is diagnostic evidence for that commit only. It does not authorize a merge or a release.
+
 The release workflow remains callable only. No development job invokes it.
 
 The CI job compares the checkout to the invoking SHA, verifies pinned module content and runs Go checks with a read-only token. Use the exact merge SHA for the final job. A different candidate or pull request head invalidates earlier review and check evidence.

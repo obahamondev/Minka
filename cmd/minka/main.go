@@ -26,6 +26,9 @@ func run(ctx context.Context, args []string) error {
 		fmt.Println(help)
 		return nil
 	}
+	if args[0] == "ci" {
+		return developmentCI(ctx, args[1:])
+	}
 	if args[0] == "poll" || args[0] == "serve" {
 		return intake(ctx, args)
 	}
