@@ -4,7 +4,12 @@ on:
     branches: [codex/product-integration, codex/readiness-review]
     paths:
       - 'cmd/minka/**'
+      - 'frontend/app/**'
+      - 'frontend/nuxt.config.ts'
+      - 'frontend/package*.json'
+      - 'frontend/scripts/bundle.mjs'
       - 'frontend/pilot/**'
+      - 'ci_assets.go'
       - 'frontend/scripts/pilot.mjs'
       - 'internal/portable/history*'
       - 'internal/portable/history/**'

@@ -1247,7 +1247,7 @@ onBeforeUnmount(() => {
   <div class="app-shell">
     <div v-if="!initialized" class="login-shell">
       <div class="login-panel" role="status" aria-busy="true">
-        <img class="brand-large" src="/favicon.svg" alt="" />
+        <img class="brand-large" :src="'/favicon.svg'" alt="" />
         <h1>Minka</h1>
         <p>{{ tr('Connecting to the control plane…', 'Conectando con el plano de control…') }}</p>
       </div>
@@ -1255,7 +1255,7 @@ onBeforeUnmount(() => {
     <div v-else-if="!session" class="login-shell entry-shell">
       <header class="entry-bar">
         <div class="login-brand">
-          <img class="brand-large" src="/favicon.svg" alt="" />
+          <img class="brand-large" :src="'/favicon.svg'" alt="" />
           <div>
             <strong>Minka</strong><small>{{ tr('AI software factory', 'Fábrica de software con IA') }}</small>
           </div>
