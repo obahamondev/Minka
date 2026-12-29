@@ -1,6 +1,30 @@
 #!/usr/bin/env bash
 # Assemble a private native handoff from a clean checkout. This is never
 # invoked by a deployment job. Prepare locked modules and frontend first.
+# Keep the lookup inside the entry point pinned by the native CI receipt.
+install_go_license() {
+  node - "$@" <<'NODE'
+const fs = require('node:fs')
+const { createHash } = require('node:crypto')
+const [host, root, target] = process.argv.slice(2)
+const dir = fs.realpathSync(root)
+const brew = /\/Cellar\/go(?:@\d+\.\d+)?\/\d+\.\d+(?:\.\d+)?(?:_\d+)?\/libexec$/
+let file = dir + '/LICENSE'
+if (host.startsWith('darwin-') && brew.test(dir) && !fs.lstatSync(file, { throwIfNoEntry: false }))
+  file = dir + '/../LICENSE'
+const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+const stat = fs.fstatSync(fd)
+if (!stat.isFile() || stat.size !== 1453) throw Error('Missing or invalid Go license')
+const bytes = fs.readFileSync(fd)
+fs.closeSync(fd)
+if (createHash('sha256').update(bytes).digest('hex') !== '911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad')
+  throw Error('Unrecognized Go license. Review the toolchain notice before packaging.')
+fs.writeFileSync(target, bytes, { flag: 'wx', mode: 0o600 })
+NODE
+}
+# Tests source this function without building or publishing a package.
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
+
 set -euo pipefail
 umask 077
 export GOWORK=off GOTOOLCHAIN=local GOPROXY=off
@@ -114,7 +138,7 @@ sed -e "s|github[.]com/obahamondev/Minka/blob/codex/product-integration|github.c
     docs/operator-kit.es.md > "$out/LEEME.md"
 grep -Fq "github.com/obahamondev/Minka/tree/$head" "$out/LEEME.md"
 install -m 0600 internal/design/icons/NOTICE.md "$out/notices/html5.md"
-install -m 0600 "$(go env GOROOT)/LICENSE" "$out/notices/Go.txt"
+install_go_license "$host" "$(go env GOROOT)" "$out/notices/Go.txt"
 if [[ "$host" == linux-amd64 ]]; then
   install -m 0600 /usr/share/doc/libc6/copyright "$out/notices/libc.txt"
   install -m 0600 /usr/share/common-licenses/LGPL-2.1 "$out/notices/LGPL-2.1.txt"
