@@ -1,0 +1,94 @@
+{
+  "Project": "catalog",
+  "Base": "65b16810844994ac499b45bf4f184fec023bd74d",
+  "Target": "ecs-fargate",
+  "Budget": {
+    "Turns": 6,
+    "Attempts": 1,
+    "Rework": 1,
+    "Seconds": 1200,
+    "Spend": 0,
+    "Tokens": 18000
+  },
+  "Revision": "r1",
+  "Requirement": "Look up a catalog item by its stable identifier.",
+  "Outcome": "A client can distinguish a missing item from a valid item.",
+  "Risk": "medium",
+  "Rollout": "Apply the additive schema in staging and verify both application revisions before release.",
+  "Rollback": "Restore the last verified application digest and retain the nullable column.",
+  "Runtime": "go",
+  "Artifact": "oci",
+  "Build": "go-container",
+  "Staging": "catalog-preview",
+  "Production": "catalog-live",
+  "Data": "supabase",
+  "Security": "Read-only application identity with row-level access limited to the caller.",
+  "Availability": "Serve reads during the additive schema change.",
+  "Decision": "Use the existing container service and managed PostgreSQL database for indexed lookups.",
+  "Migration": "expand-contract",
+  "MigrationCheck": "Run both application versions against the expanded schema before retiring the old read path.",
+  "ForwardFix": "Pause promotion and correct the new index with a reviewed follow-up migration.",
+  "Alternatives": [
+    "A request-driven function would need a separate connection budget."
+  ],
+  "NonGoals": [
+    "No catalog mutations or destructive schema changes."
+  ],
+  "Interfaces": [
+    "GET /catalog/{id}"
+  ],
+  "Criteria": [
+    {
+      "ID": "AC-01",
+      "Input": "GET /catalog/blue",
+      "Expected": "HTTP 200 with item blue",
+      "Environment": "staging",
+      "Check": "lookup-existing"
+    },
+    {
+      "ID": "AC-02",
+      "Input": "GET /catalog/missing",
+      "Expected": "HTTP 404",
+      "Environment": "ci",
+      "Check": "lookup-missing"
+    },
+    {
+      "ID": "AC-03",
+      "Input": "Query a row inserted before expansion",
+      "Expected": "Old and new readers return the same identifier",
+      "Environment": "ci",
+      "Check": "read-compatibility"
+    }
+  ],
+  "Tasks": [
+    {
+      "ID": "route",
+      "Needs": [
+        "expand"
+      ],
+      "Files": [
+        "catalog.go",
+        "catalog_test.go"
+      ],
+      "Criteria": [
+        "AC-01",
+        "AC-02"
+      ]
+    },
+    {
+      "ID": "expand",
+      "Needs": [],
+      "Files": [
+        "migrations/expand.sql"
+      ],
+      "Criteria": [
+        "AC-03"
+      ]
+    }
+  ],
+  "CostMicros": null,
+  "NewScope": false,
+  "NewRegion": false,
+  "ProductionChange": false,
+  "Destructive": false
+}

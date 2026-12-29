@@ -158,12 +158,11 @@ func (a *AgentExecutor) Execute(ctx context.Context, s *Step) error {
 		if e = domain.Strict(result.Output, &v); e != nil {
 			return e
 		}
-		s.Output["spec.md"] = []byte(v.Markdown())
-		s.Output["architecture.json"] = result.Output
-		if e = s.Output.JSON("acceptance.json", v.Criteria); e != nil {
+		plan, e := v.Compile(p.Project)
+		if e != nil {
 			return e
 		}
-		return s.Output.JSON("delivery-plan.json", v.Tasks)
+		return plan.Write(s.Output)
 	case "investigate":
 		s.Output["report.json"] = result.Output
 	case "qa_plan":
@@ -239,7 +238,19 @@ func (a *AgentExecutor) validate(s *Step, raw []byte) error {
 		if domain.Strict(raw, &r) != nil || s.Inputs["implement"].Decode("candidate.json", &c) != nil {
 			return domain.ErrInvalid
 		}
-		return r.Validate(c.Head, s.Run.Records["qa_execute"].Output)
+		if e := r.Validate(c.Head, s.Run.Records["qa_execute"].Output); e != nil {
+			return e
+		}
+		var criteria []phase.Criterion
+		if s.Inputs["spec"].Decode("acceptance.json", &criteria) != nil || len(criteria) == 0 {
+			return domain.ErrCorrupt
+		}
+		for _, finding := range r.Findings {
+			if _, ok := c.Files[finding.Path]; !ok || !slices.ContainsFunc(criteria, func(v phase.Criterion) bool { return v.ID == finding.Criterion }) {
+				return domain.ErrDenied
+			}
+		}
+		return nil
 	case "investigate", "implement":
 		var fact Fact
 		if domain.Strict(raw, &fact) != nil || fact.Summary == "" || len(fact.Evidence) == 0 {

@@ -88,7 +88,7 @@ func policy(item domain.Item, b domain.Budget, cfg Config) (engine.AgentPolicy, 
 	for _, c := range checks {
 		project.AllowedChecks = append(project.AllowedChecks, c.Check)
 	}
-	fixed, e := json.Marshal(object{"Project": item.Project, "Base": engine.Base, "Revision": item.Revision, "Budget": b, "Criteria": criteria(checks), "Data": "none", "Migration": "none", "Artifact": "binary", "Target": "local", "Runtime": "go", "Staging": "local", "Production": "", "CostMicros": 0, "Risk": "low", "NewScope": false, "NewRegion": false, "ProductionChange": false, "Destructive": false})
+	fixed, e := json.Marshal(object{"Project": item.Project, "Base": engine.Base, "Revision": item.Revision, "Budget": b, "Criteria": criteria(checks), "Data": "none", "Migration": "none", "MigrationCheck": "", "ForwardFix": "", "Build": "go-binary", "Artifact": "binary", "Target": "local", "Runtime": "go", "Staging": "local", "Production": "", "CostMicros": 0, "Risk": "low", "NewScope": false, "NewRegion": false, "ProductionChange": false, "Destructive": false})
 	if e != nil {
 		return engine.AgentPolicy{}, e
 	}
@@ -122,7 +122,7 @@ func validateSpec(item domain.Item, b domain.Budget, raw []byte) error {
 	if e != nil {
 		return e
 	}
-	if !exact(raw, &d) || d.Project != item.Project || d.Revision != item.Revision || d.Base != engine.Base || d.Target != "local" || d.Artifact != "binary" || d.Runtime != "go" || d.Data != "none" || d.Migration != "none" || d.Staging != "local" || d.Production != "" || d.NewScope || d.NewRegion || d.ProductionChange || d.Destructive || d.Risk != "low" || d.CostMicros == nil || *d.CostMicros != 0 || !reflect.DeepEqual(d.Budget, b) || !slices.Equal(d.Criteria, criteria(checks)) || len(d.Tasks) != 1 {
+	if !exact(raw, &d) || d.Project != item.Project || d.Revision != item.Revision || d.Base != engine.Base || d.Target != "local" || d.Artifact != "binary" || d.Build != "go-binary" || d.Runtime != "go" || d.Data != "none" || d.Migration != "none" || d.Staging != "local" || d.Production != "" || d.NewScope || d.NewRegion || d.ProductionChange || d.Destructive || d.Risk != "low" || d.CostMicros == nil || *d.CostMicros != 0 || !reflect.DeepEqual(d.Budget, b) || !slices.Equal(d.Criteria, criteria(checks)) || len(d.Tasks) != 1 {
 		return domain.ErrDenied
 	}
 	task := d.Tasks[0]

@@ -8,6 +8,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
 )
 
 type Child struct {
@@ -29,11 +30,35 @@ type Triage struct {
 	Children     []Child  `json:"children,omitempty"`
 }
 
+func cleanText(v string) bool {
+	return len(v) <= 8192 && strings.TrimSpace(v) != "" && !domain.Sensitive([]byte(v)) && strings.IndexFunc(v, func(r rune) bool {
+		return unicode.IsControl(r) && r != '\n' && r != '\t' || unicode.Is(unicode.Bidi_Control, r)
+	}) < 0
+}
+func distinct(values []string, valid func(string) bool) bool {
+	if len(values) > 256 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, v := range values {
+		if !valid(v) || seen[v] {
+			return false
+		}
+		seen[v] = true
+	}
+	return true
+}
+
 func (t Triage) Validate() error {
 	if !slices.Contains([]string{"implement", "investigate", "split", "needs_input", "duplicate", "reject"}, t.Route) || !slices.Contains([]string{"feature", "bug", "incident", "refactor", "maintenance"}, t.Type) || !slices.Contains([]string{"P0", "P1", "P2", "P3"}, t.Priority) || !slices.Contains([]string{"low", "medium", "high"}, t.Risk) || !slices.Contains([]string{"small", "medium", "large"}, t.Estimate) || len(t.Scope) == 0 || len(t.Evidence) == 0 {
 		return domain.ErrInvalid
 	}
-	if t.Route == "duplicate" && !domain.ID(t.Duplicate) {
+	for _, list := range [][]string{t.Scope, t.Excluded, t.Evidence, t.Questions} {
+		if !distinct(list, cleanText) {
+			return domain.ErrInvalid
+		}
+	}
+	if !distinct(t.Dependencies, domain.ID) || t.Route != "duplicate" && t.Duplicate != "" || t.Route == "duplicate" && !domain.ID(t.Duplicate) {
 		return domain.ErrInvalid
 	}
 	if t.Route == "split" {
@@ -42,7 +67,7 @@ func (t Triage) Validate() error {
 		}
 		var nodes []workflow.Node
 		for _, child := range t.Children {
-			if child.Summary == "" {
+			if !cleanText(child.Summary) {
 				return domain.ErrInvalid
 			}
 			nodes = append(nodes, workflow.Node{ID: child.ID, Needs: child.Needs})
@@ -59,7 +84,10 @@ func (t Triage) RouteFor(i domain.Item) (string, error) {
 	if e := t.Validate(); e != nil {
 		return "", e
 	}
-	if i.Disposition() != "ready" || t.Route == "implement" && (len(t.Questions) > 0 || len(t.Dependencies) > 0 || t.Risk == "high") {
+	if t.Route == "duplicate" && (t.Duplicate == i.Native || t.Duplicate == i.External || t.Duplicate == i.Ref.Key()) {
+		return "", domain.ErrInvalid
+	}
+	if i.Disposition() != "ready" || (t.Route == "implement" || t.Route == "split") && (len(t.Questions) > 0 || len(t.Dependencies) > 0 || t.Risk == "high") {
 		return "needs_input", nil
 	}
 	return t.Route, nil
@@ -88,7 +116,7 @@ func (r Review) Validate(head, evidence string) error {
 		return domain.ErrInvalid
 	}
 	for _, f := range r.Findings {
-		if !slices.Contains([]string{"low", "medium", "high", "critical"}, f.Severity) || !SafePath(f.Path) || f.Criterion == "" || f.Detail == "" || f.Line < 1 {
+		if !slices.Contains([]string{"low", "medium", "high", "critical"}, f.Severity) || !SafePath(f.Path) || !domain.ID(f.Criterion) || !cleanText(f.Detail) || f.Line < 1 {
 			return domain.ErrInvalid
 		}
 		if r.Verdict == "pass" && (f.Severity == "high" || f.Severity == "critical") {
@@ -98,11 +126,11 @@ func (r Review) Validate(head, evidence string) error {
 	return nil
 }
 func SafePath(name string) bool {
-	if name == "" || name == "." || strings.ContainsAny(name, "\\:\x00\r\n") || name != path.Clean(name) || strings.HasPrefix(name, "/") {
+	if !cleanText(name) || strings.ContainsAny(name, "\t") || name == "." || strings.ContainsAny(name, "\\:\x00\r\n") || name != path.Clean(name) || strings.HasPrefix(name, "/") {
 		return false
 	}
 	for _, part := range strings.Split(strings.ToLower(name), "/") {
-		if part == ".." || part == ".git" || part == ".github" || strings.HasPrefix(part, ".env") || part == ".gitmodules" || part == ".gitattributes" || part == ".minka" || strings.HasSuffix(part, ".pem") {
+		if part == ".." || part == ".git" || part == ".github" || strings.HasPrefix(part, ".env") || part == ".gitmodules" || part == ".gitattributes" || part == ".minka" || part == ".codex" || part == ".aws" || part == ".ssh" || part == ".npmrc" || part == ".netrc" || part == ".gitconfig" || strings.HasSuffix(part, ".key") || strings.HasSuffix(part, ".pem") {
 			return false
 		}
 	}

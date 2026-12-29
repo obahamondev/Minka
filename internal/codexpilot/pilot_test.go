@@ -177,7 +177,7 @@ func setup(t *testing.T) (*protocolFixture, *domain.Item) {
 	zero := int64(0)
 	checks, _ := pilot.Contract(item)
 	f := &protocolFixture{p: p, design: phase.Design{
-		Project: item.Project, Revision: item.Revision, Base: engine.Base, Requirement: item.Body, Outcome: "Signal readiness", Risk: "low", Rollout: "Run checks", Rollback: "Discard binary", Runtime: "go", Artifact: "binary", Build: "go build", Target: "local", Staging: "local", Data: "none", Security: "Loopback", Availability: "Local", Decision: "Decision from approved spec", Migration: "none",
+		Project: item.Project, Revision: item.Revision, Base: engine.Base, Requirement: item.Body, Outcome: "Signal readiness", Risk: "low", Rollout: "Run checks", Rollback: "Discard binary", Runtime: "go", Artifact: "binary", Build: "go-binary", Target: "local", Staging: "local", Data: "none", Security: "Loopback", Availability: "Local", Decision: "Decision from approved spec", Migration: "none",
 		Alternatives: []string{"proxy"}, NonGoals: []string{"Remote delivery"}, Interfaces: []string{"routes() http.Handler"}, Criteria: criteria(checks), Tasks: []phase.Task{{ID: "implement", Files: []string{"main.go"}, Needs: []string{}, Criteria: []string{"AC-01", "AC-02", "AC-03"}}}, Budget: w.Defaults.Budget, CostMicros: &zero}}
 	p.control.Worker = f
 	return f, &item
