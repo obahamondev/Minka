@@ -28,6 +28,7 @@ import {
   Layers3,
 } from 'lucide-vue-next'
 import { linkInProject, matchesRevision, readRevision, revisionHref, type RevisionPin } from './revision'
+import DesignSubmission from './components/DesignSubmission.vue'
 import ExecutionEvidence from './components/ExecutionEvidence.vue'
 import ProjectTimeline from './components/ProjectTimeline.vue'
 import BindingSelect from './components/BindingSelect.vue'
@@ -1741,11 +1742,42 @@ onBeforeUnmount(() => {
                   ><BookOpen :size="22" /><strong>{{ item.l }}</strong
                   ><ExternalLink :size="15"
                 /></a>
+                <p class="muted">
+                  {{
+                    detail.read_only
+                      ? tr(
+                          'Imported evidence. Check the recorded approvals.',
+                          'Evidencia importada. Revisa las aprobaciones registradas.',
+                        )
+                      : tr(
+                          'Proposed design. A saved package grants no execution permission.',
+                          'Diseño propuesto. Guardar el paquete no concede permiso de ejecución.',
+                        )
+                  }}
+                </p>
                 <p class="mono break">{{ detail.review.manifest }}</p>
                 <Button @click="openReview(detail.review.manifest_url)">{{
                   tr('Open manifest', 'Abrir manifiesto')
                 }}</Button>
               </div>
+              <DesignSubmission
+                v-else-if="
+                  canEdit &&
+                  !detail.read_only &&
+                  currentTicket.creator === session.user.id &&
+                  currentTicket.scope.revision === revisions[0]?.revision &&
+                  detail.plan?.digest === onboarding.plan?.digest &&
+                  (detail.plan?.config?.tracker === 'local' || currentTicket.issue)
+                "
+                :key="base + currentTicket.revision_digest"
+                :base="base"
+                :client="client"
+                :detail="detail"
+                :lang="lang"
+                :fresh="snapshotFresh"
+                @fail="fail"
+                @recorded="refreshSnapshot(false)"
+              />
               <p v-else class="muted">
                 {{
                   tr(

@@ -344,6 +344,76 @@ try {
   result.independentReview = versions
   result.revoked = revoked
   await c2.close()
+  // A second, independent project uses an operator-supplied architecture.
+  // No design, actor, network response, session or DOM is injected into Go.
+  const design = JSON.parse(await readFile('../testdata/catalog-design.json', 'utf8'))
+  const policy = JSON.parse(await readFile('../testdata/catalog-policy.json', 'utf8'))
+  await page.getByLabel('Project name', { exact: true }).fill('Catalog review')
+  await page.locator('form:has(#new-project)').getByRole('button', { name: 'Create' }).click()
+  await page.getByLabel('Repository owner/name').fill('example/catalog')
+  await page.getByLabel('Exact base SHA').fill(design.Base)
+  await page.getByLabel('Deployment target').selectOption(design.Target)
+  await page.getByLabel('Build', { exact: true }).fill(design.Build)
+  await page.getByLabel('Max turns').fill(String(design.Budget.Turns))
+  await page.getByLabel('Max tokens').fill(String(design.Budget.Tokens))
+  await page.getByLabel('Max wall seconds').fill(String(design.Budget.Seconds))
+  await page.getByLabel('Allowed checks (one per line)').fill(policy.AllowedChecks.join('\n'))
+  await page.getByLabel('Allowed files (one per line)').fill(policy.AllowedFiles.join('\n'))
+  await page.getByRole('button', { name: 'Pin policy', exact: true }).click()
+  await expect(page.getByText('Policy pinned; this does not authorize a worker.')).toBeVisible()
+  design.Project = await page.locator('#project').inputValue()
+  if (!design.Project || scoped.endsWith('/' + design.Project)) throw Error('Wrong synthetic scope')
+  await page.getByRole('button', { name: 'Board', exact: true }).click()
+  await page.getByRole('button', { name: 'New ticket', exact: true }).click()
+  await page.getByLabel('Title', { exact: true }).fill('Catalog lookup')
+  await page
+    .getByLabel('Context', { exact: true })
+    .fill('Manual design review on an isolated synthetic project')
+  await page.getByLabel('Requirements (one per line)').fill(design.Requirement)
+  await page
+    .getByLabel('Acceptance criteria (one per line)')
+    .fill(design.Criteria.map((c) => c.Expected).join('\n'))
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm ticket', exact: true }).click()
+  await expect(page.locator('.inspector h2')).toHaveText('Catalog lookup')
+  await page.getByRole('button', { name: 'Knowledge', exact: true }).click()
+  const form = page.locator('details.submission')
+  await form.locator('summary').click()
+  await form
+    .getByLabel('Local JSON file')
+    .setInputFiles({
+      name: 'design.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(design)),
+    })
+  await form.getByRole('button', { name: 'Preview design' }).click()
+  await expect(form.getByRole('status')).toContainText('10 artifacts')
+  const confirmDesign = form.getByRole('button', { name: 'Request design review' })
+  await expect(confirmDesign).toBeDisabled()
+  await form.getByLabel('I confirm this exact design for independent review').check()
+  await confirmDesign.click()
+  const knowledge = page.locator('.knowledge-grid')
+  await expect(knowledge.getByRole('link')).toHaveCount(4)
+  const manifest = await knowledge.locator('.mono').innerText()
+  if (!/^sha256:[a-f0-9]{64}$/.test(manifest)) throw Error('Missing manifest identity')
+  await page.screenshot({ path: join(out, 'minka-knowledge.png'), fullPage: true })
+  const destination = await knowledge
+    .getByRole('link', { name: 'Architecture', exact: true })
+    .getAttribute('href')
+  if (!destination?.includes('/' + manifest + '/review.html#architecture')) throw Error('Wrong document')
+  const reader = await context.newPage()
+  const response = await reader.goto(origin + destination, { waitUntil: 'domcontentloaded' })
+  if (response?.status() !== 200 || response.headers()['x-minka-manifest'] !== manifest)
+    throw Error('Wrong reader binding')
+  await expect(reader.locator('article')).toHaveCount(4)
+  await expect(reader.locator('#architecture svg').first()).toBeVisible()
+  await expect(reader.locator('#data-model svg').first()).toBeVisible()
+  await reader.screenshot({ path: join(out, 'minka-architecture.png') })
+  await reader.close()
+  result.checks.push(
+    'Manual JSON review across a second local project, exact manifest and four protected views',
+  )
+  result.manual = { projectCount: 2, manifest, verifiedReader: true, executionAuthorized: false }
   await context.close()
   if (messages.length)
     throw Error(
