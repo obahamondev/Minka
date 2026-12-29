@@ -18,7 +18,7 @@ fi
 
 El verificador inicia Minka en una dirección de loopback con HTTPS y valida su certificado. Crea una cuenta temporal con una contraseña aleatoria, inicia sesión, configura un workspace y un proyecto, confirma dos veces el mismo ticket y comprueba que solo haya uno. Lee el evento de admisión del motor, compara las huellas de los diez archivos de diseño, reanuda el flujo de eventos y verifica que la descarga protegida devuelva HTTP 401 después de cerrar sesión. Apaga el servidor y elimina su propio directorio temporal al terminar.
 
-El recibo del empaquetado se guarda en `evidence/console.json`. La salida esperada incluye `ui_verified=true`, `tickets=1`, `engine=queued`, `verified_files=10`, `ledger_events=1`, `attempts=0` y `worker_authorized=false`. Los identificadores de la instalación de prueba cambian en cada ejecución. La evidencia del commit se encuentra en `evidence/version.json`. Si se incluyó una ejecución de GitHub Actions, `evidence/development.json` contiene el SHA que se verificó, el enlace, el intento y los pasos completados.
+El recibo del empaquetado se guarda en `evidence/console.json`. La salida esperada incluye `ui_verified=true`, `tickets=1`, `engine=queued`, `verified_files=10`, `ledger_events=1`, `attempts=0` y `worker_authorized=false`. Los identificadores de la instalación de prueba cambian en cada ejecución. La evidencia del commit se encuentra en `evidence/version.json`. Los comprobantes opcionales de GitHub se guardan en `evidence/integration.json`, `evidence/browser.json` y `evidence/macos.json`. La rama anterior `codex/core-fixture` conserva `evidence/development.json`.
 
 ## Iniciar la consola con una cuenta persistente
 
@@ -52,8 +52,27 @@ Abre `CAT-17/review.es.html` o `CAT-17/review.html` en un navegador local. Conse
 
 La admisión persistente, TLS, la autorización de acceso, el compilador documental y los hashes se verifican con código real. El ticket y la respuesta de arquitectura son datos sintéticos. El caso utiliza una entrada manual y no necesita conexión a un modelo. El perfil `intake_only` impide ejecutar agentes. Un recibo verde de CI no certifica inferencia, acceso a un tracker, seguridad del worker ni despliegue en producción.
 
-En un [checkout del proyecto](https://github.com/obahamondev/Minka/tree/codex/product-integration) se puede reconstruir el paquete desde el commit de `evidence/version.json` con Go 1.26.12, glibc, compilador C, jq, readelf y Node 24. Ejecuta `go mod download`, `go mod verify`, `(cd frontend && npm ci --ignore-scripts --no-audit --no-fund)` y `bash ci/package-operator.sh` en un checkout limpio de Linux AMD64 compatible con Debian. Para incluir el recibo público añade el número de ejecución de desarrollo y el nombre de la rama como argumentos al último comando. Solo entonces el empaquetador consulta GitHub.
+En un [checkout del proyecto](https://github.com/obahamondev/Minka/tree/codex/product-integration) se puede reconstruir el paquete desde el commit de `evidence/version.json` con Go 1.26.12, glibc, compilador C, jq, readelf y Node 24. Ejecuta `go mod download`, `go mod verify`, `(cd frontend && npm ci --ignore-scripts --no-audit --no-fund)` y `bash ci/package-operator.sh` en un checkout limpio de Linux AMD64 compatible con Debian. Solo se consulta GitHub cuando se solicitan comprobantes.
 
 Consulta la [guía de instalación](https://github.com/obahamondev/Minka/blob/codex/product-integration/docs/console.md) para el uso persistente con tu propia cuenta. El [supervisor](https://github.com/obahamondev/Minka/blob/codex/product-integration/docs/specs/worker.md) se instala en un worker Linux aislado y requiere autorización independiente. Este paquete no contiene credenciales, perfiles de usuario, autoridad de firma ni un entorno de ejecución del modelo.
 
 Los avisos en `notices` corresponden a las dependencias incluidas. Esta entrega privada no establece una licencia pública para Minka.
+
+## Adjuntar comprobantes de GitHub
+
+Al empaquetar en `codex/product-integration`, usa los identificadores de los flujos de integración, del navegador y nativo que correspondan a un mismo SHA. El primer identificador es obligatorio si se solicitan comprobantes. Añade primero el del navegador y, si está disponible, el de macOS. Algunos cambios no activan los tres flujos.
+
+```sh
+bash ci/package-operator.sh "$RUN_INTEGRATION" codex/product-integration "$RUN_BROWSER" "$RUN_MACOS"
+```
+
+En el directorio del paquete se puede volver a consultar cada ejecución sin recompilar. Por ejemplo, para verificar la integración abre una terminal allí y usa el SHA del paquete.
+
+```sh
+SHA="$(jq -er .commit evidence/version.json)"
+./bin/minka ci -suite integration -repo obahamondev/Minka -sha "$SHA" -run "$RUN_INTEGRATION"
+```
+
+La CLI coteja el repositorio público, el SHA, la rama, el evento de publicación, el último intento, los trabajos y el orden de los pasos exigidos. Compara los archivos de entrada del flujo con los del binario. Un intento posterior durante la consulta invalida el resultado. Cada comprobante identifica las entradas revisadas y enlaza los trabajos. Los controles opcionales de la rama original se verifican por separado con `-protocol`.
+
+Solo se hacen lecturas públicas sin credenciales. Si GitHub limita la consulta, respeta el plazo indicado y vuelve a ejecutar el comando. Sin argumentos, el empaquetador usa dependencias locales y omite los comprobantes en línea. Un fallo conserva la carpeta temporal privada bajo `bin/.operator-*` sin reservar el nombre final. No distribuyas un directorio temporal.

@@ -43,6 +43,22 @@ For a private Linux AMD64 handoff, [build the offline kit](docs/operator-kit.es.
 
 ## Development evidence
 
+### Verify an integration run
+
+A product push has its own workflow. Its two jobs verify the Go sources and the catalog policies on a disposable PostgreSQL instance. The browser and native macOS jobs have separate run IDs. The [packaging guide](docs/operator-kit.es.md#adjuntar-comprobantes-de-github) describes how to attach verified receipts to the private kit.
+
+```sh
+SHA="$(git rev-parse HEAD)"
+go build -trimpath -o bin/minka ./cmd/minka
+./bin/minka ci -suite integration -repo obahamondev/Minka -sha "$SHA" -run "$RUN_INTEGRATION"
+./bin/minka ci -suite browser -repo obahamondev/Minka -sha "$SHA" -run "$RUN_BROWSER"
+./bin/minka ci -suite macos -repo obahamondev/Minka -sha "$SHA" -run "$RUN_MACOS"
+```
+
+Use a successful run on `codex/product-integration` for that exact commit. Each profile checks the latest attempt before and after inspecting job IDs, required steps and the workflow files embedded in the executable. Public API rate limits and unavailable jobs stop verification. There is no automatic retry or fallback to a different commit. These receipts cannot authorize a model turn, a candidate release or a merge.
+
+### Verify the original development run
+
 The [development job for ab685be](https://github.com/obahamondev/Minka/actions/runs/52451020334/job/162256898936) passed eight required checks in 203 seconds. It covered the Go suite, SQLite and TLS PostgreSQL, offline CDK synthesis, the operator image, container isolation, a signed-out App Server handshake and the check that CI has no model session. The [caller](.github/workflows/development.yml) reads repository contents and cannot publish a release. The receipt covers that exact source commit. To inspect the public result through the CLI, run the following from a Linux checkout with Go 1.26.12, Git and a C compiler.
 
 ```sh

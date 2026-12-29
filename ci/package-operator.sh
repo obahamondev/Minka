@@ -4,7 +4,18 @@
 set -euo pipefail
 umask 077
 export GOWORK=off GOTOOLCHAIN=local GOPROXY=off
-test "$#" -eq 0 || test "$#" -eq 2
+if (( $# != 0 )); then
+  if (( $# < 2 || $# > 4 )); then
+    echo 'Usage: bash ci/package-operator.sh [RUN BRANCH [BROWSER_RUN [MACOS_RUN]]]' >&2
+    exit 2
+  fi
+  case "$2" in
+    codex/core-fixture) test "$#" -eq 2 ;;
+    codex/product-integration) ;;
+    *) echo 'Unrecognized CI branch' >&2; exit 2 ;;
+  esac
+  for id in "$1" "${3-1}" "${4-1}"; do [[ "$id" =~ ^[1-9][0-9]{0,17}$ ]]; done
+fi
 test -z "$(git status --porcelain --untracked-files=normal)"
 host="$(go env GOHOSTOS)-$(go env GOHOSTARCH)"
 test "$host" = "$(go env GOOS)-$(go env GOARCH)"
@@ -24,8 +35,12 @@ test ! -L bin
 mkdir -p bin
 head="$(git rev-parse HEAD)"
 name="Minka-$host-${head:0:12}"
-out="bin/$name"
-test ! -e "$out.tar.gz" && test ! -L "$out.tar.gz" || exit 1
+# A failed receipt lookup must not occupy the published package name.
+final="bin/$name"
+test ! -e "$final" && test ! -L "$final" || exit 1
+test ! -e "$final.tar.gz" && test ! -L "$final.tar.gz" || exit 1
+stage="$(mktemp -d bin/.operator-XXXXXXXX)"
+out="$stage/$name"
 mkdir "$out"
 mkdir "$out/bin" "$out/testdata" "$out/notices" "$out/evidence"
 
@@ -51,13 +66,29 @@ node -e '
  const v = JSON.parse(require("node:fs").readFileSync(path, "utf8"))
  if (v.modified !== false || v.commit !== head || v.os+"-"+v.arch !== host) process.exit(1)
 ' "$out/evidence/version.json" "$head" "$host"
-if (( $# == 2 )); then
-  [[ "$1" =~ ^[0-9]+$ ]]
-  "$out/bin/minka" ci -protocol -repo obahamondev/Minka -run "$1" -sha "$head" -branch "$2" > "$out/evidence/development.json"
-  node -e '
-    const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
-    if (r.Conclusion !== "success" || r.SHA !== process.argv[2]) process.exit(1)
-  ' "$out/evidence/development.json" "$head"
+if (( $# >= 2 )); then
+  verify_suite_receipt() {
+    local suite="$1" id="$2" branch="$3" receipt="$out/evidence/$1.json"
+    "$out/bin/minka" ci -suite "$suite" -repo obahamondev/Minka -run "$id" \
+      -sha "$head" -branch "$branch" > "$receipt"
+    node -e '
+      const [path, sha, suite, id] = process.argv.slice(1)
+      const r = JSON.parse(require("node:fs").readFileSync(path, "utf8"))
+      if (r.Conclusion !== "success" || r.SHA !== sha || r.Suite !== suite ||
+          String(r.Run) !== id || r.Jobs.length !== (suite === "integration" ? 2 : 1)) process.exit(1)
+    ' "$receipt" "$head" "$suite" "$id"
+  }
+  if [[ "$2" == codex/product-integration ]]; then
+    verify_suite_receipt integration "$1" "$2"
+    if (( $# >= 3 )); then verify_suite_receipt browser "$3" "$2"; fi
+    if (( $# == 4 )); then verify_suite_receipt macos "$4" "$2"; fi
+  else
+    "$out/bin/minka" ci -protocol -repo obahamondev/Minka -run "$1" -sha "$head" -branch "$2" > "$out/evidence/development.json"
+    node -e '
+      const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
+      if (r.Conclusion !== "success" || r.SHA !== process.argv[2]) process.exit(1)
+    ' "$out/evidence/development.json" "$head"
+  fi
 fi
 
 install -m 0600 testdata/catalog-{ticket,design,policy}.json "$out/testdata/"
@@ -101,7 +132,10 @@ if [[ "$host" == darwin-* ]]; then
     shasum -a 256 -c SHA256SUMS >/dev/null
     cat evidence/console.json
   )
-  printf 'Private native folder verified: %s\n' "$out"
+  mv -n "$out" bin/
+  test ! -e "$out"
+  rmdir "$stage"
+  printf 'Private native folder verified: %s\n' "$final"
   exit 0
 fi
 (
@@ -110,5 +144,10 @@ fi
   sha256sum --check --quiet SHA256SUMS
 )
 set -o noclobber
-tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --format=%ct)" -C bin -cf - "$name" | gzip -n > "$out.tar.gz"
-sha256sum "$out.tar.gz"
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --format=%ct)" -C "$stage" -cf - "$name" | gzip -n > "$out.tar.gz"
+mv -n "$out" bin/
+test ! -e "$out"
+mv -n "$out.tar.gz" bin/
+test ! -e "$out.tar.gz"
+rmdir "$stage"
+sha256sum "$final.tar.gz"
