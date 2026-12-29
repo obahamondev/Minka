@@ -8,6 +8,7 @@ import "embed"
 //go:embed .github/workflows/product-integration.yml .github/workflows/minka-ci.yml ci/check-catalog-policies.sh
 //go:embed .github/workflows/minka-ui-check.yml frontend/scripts/smoke.mjs frontend/scripts/guide/export.mjs
 //go:embed .github/workflows/minka-native-check.yml ci/package-operator.sh ci/check-console.go
+//go:embed .github/workflows/minka-vercel-catalog.yml ci/catalog-release.py cmd/minka-catalog/check_smoke.go
 var integrationFiles embed.FS
 
 func IntegrationInput(name string) ([]byte, error) { return integrationFiles.ReadFile(name) }

@@ -147,11 +147,33 @@ func (c Client) SuiteCheck(ctx context.Context, suite, branch, sha string, id in
 	if e != nil {
 		return empty, e
 	}
+	receipt, e := c.checkJobEvidence(ctx, run, spec, suite)
+	if e != nil {
+		return empty, e
+	}
+	// A second run read catches an intervening retry or cancellation.
+	last, e := read()
+	if e != nil {
+		return empty, e
+	}
+	if domain.Key(last) != domain.Key(run) {
+		return empty, domain.ErrStale
+	}
+	receipt.Proof = domain.Key("minka.ci.suite.v1", receipt)
+	return receipt, nil
+}
+
+// checkJobEvidence reads only the exact attempt selected by an authenticated
+// run read. Callers retain their own event, branch and approval requirements.
+func (c Client) checkJobEvidence(ctx context.Context, run suiteRun, spec suiteContract, suite string) (SuiteReceipt, error) {
+	var empty SuiteReceipt
+	id, branch, sha := run.ID, run.Branch, run.SHA
+	path := fmt.Sprintf("/actions/runs/%d", id)
 	var page struct {
 		Count int `json:"total_count"`
 		Jobs  []jobResult
 	}
-	if e = c.call(ctx, "GET", fmt.Sprintf("%s/attempts/%d/jobs?per_page=100", path, run.Attempt), nil, &page, false); e != nil {
+	if e := c.call(ctx, "GET", fmt.Sprintf("%s/attempts/%d/jobs?per_page=100", path, run.Attempt), nil, &page, false); e != nil {
 		return empty, e
 	}
 	if page.Count != len(spec.jobs) || len(page.Jobs) != page.Count {
@@ -183,7 +205,7 @@ func (c Client) SuiteCheck(ctx context.Context, suite, branch, sha string, id in
 	}
 	for _, name := range append([]string{spec.workflow}, spec.inputs...) {
 		var src struct{ Type, Path, Encoding, Content string }
-		if e = c.call(ctx, "GET", "/contents/"+name+"?ref="+sha, nil, &src, false); e != nil {
+		if e := c.call(ctx, "GET", "/contents/"+name+"?ref="+sha, nil, &src, false); e != nil {
 			return empty, e
 		}
 		expected, e := minka.IntegrationInput(name)
@@ -196,14 +218,5 @@ func (c Client) SuiteCheck(ctx context.Context, suite, branch, sha string, id in
 		}
 		receipt.Inputs[name] = domain.Hash(actual)
 	}
-	// A second run read catches an intervening retry or cancellation.
-	last, e := read()
-	if e != nil {
-		return empty, e
-	}
-	if domain.Key(last) != domain.Key(run) {
-		return empty, domain.ErrStale
-	}
-	receipt.Proof = domain.Key("minka.ci.suite.v1", receipt)
 	return receipt, nil
 }
