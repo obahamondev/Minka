@@ -70,6 +70,9 @@ jobs:
               git diff --exit-code -- go.mod go.sum
             )
           done
+      - name: Check the offline operator image without a registry
+        if: inputs.project_checks
+        run: bash ci/check-operator.sh
       - name: Report worker readiness without granting a session
         if: always() && inputs.project_checks && steps.verify.outcome == 'success'
         shell: bash

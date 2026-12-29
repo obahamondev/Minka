@@ -1,6 +1,12 @@
 name: Minka protected ECR release
 on:
   workflow_call:
+    inputs:
+      operator_image:
+        description: Prepare the static Minka operator for the scratch Dockerfile
+        type: boolean
+        required: false
+        default: false
     outputs:
       image:
         value: ${{ jobs.publish.outputs.image }}
@@ -32,6 +38,21 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        if: inputs.operator_image
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Prepare the optional Minka operator package
+        if: inputs.operator_image
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          go mod download
+          go mod verify
+          bash ci/prepare-operator.sh
+          bin/minka version | jq -e '.modified == false'
       - name: Build only the protected release source
         run: |
           set -euo pipefail
