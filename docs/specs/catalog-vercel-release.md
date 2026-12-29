@@ -57,7 +57,13 @@ The release job restores the sealed bytes and uses `--prebuilt --prod --skip-dom
 
 The `catalog.http.v2` smoke records 25 ordered checks. Each contains only its label, status, SHA-256 of the response body and observation time. Before test-user login it checks the actual HTML, JavaScript and CSS against the three reviewed source digests, the login form, readiness and anonymous list denial. A stale bundle stops the check before a write.
 
-The smoke uses two dedicated owners. It checks complete item values on create, read, update and reload. A second valid account must see its own list without the new item. Direct reads and edits by other users must fail. It checks that denied edits preserve the original record, then uploads and reads a bounded private file. Both anonymous and cross-owner reads and uploads must fail. A final authorized read must return the original bytes. Successful authenticated responses must specify `no-store`. The receipt identifies the synthetic item for reviewed cleanup. Login through the interactive browser, direct RLS and Storage verification, and persistence across a subsequent release each require separate evidence.
+The smoke uses two dedicated owners. It checks complete item values on create, read, update and reload. A second valid account must see its own list without the new item. Direct reads and edits by other users must fail. It checks that denied edits preserve the original record, then uploads and reads a bounded private file. Both anonymous and cross-owner reads and uploads must fail. A final authorized read must return the original bytes. Successful authenticated responses must specify `no-store`. The receipt identifies the synthetic item for reviewed cleanup. Login through the interactive browser and persistence across a subsequent release each require separate evidence.
+
+### Check the data layer independently
+
+After the 25 application checks, the protected smoke job reuses the same two dedicated sessions for ten read-only requests to the pinned Supabase project. These requests carry no Vercel credential. The job verifies both identities with Auth and checks one row by its exact synthetic ID without adding an owner filter. The owner must see the final fields, the second user must receive an empty result, and anonymous selection must fail with a PostgreSQL privilege error. It compares the authenticated file bytes with the upload, checks denial for the other owner and the public object URL, then verifies the original row and bytes again. A generic HTTP 400, expired session or transport failure cannot establish isolation.
+
+`access.json` uses `catalog.access.v1`. It contains the digest of the exact `receipt.json` bytes, the uploaded file digest, ten ordered labels with HTTP statuses and times, and a completion timestamp. It contains no session, owner identifier, raw row, response text or object path. Keep both records together. If the direct reads fail, reconcile the existing synthetic item with the operator before any retry. The HTTP observation alone cannot pass the protected pair check. These reads supplement the separate pre-deployment migration review and the disposable PostgreSQL policy tests.
 
 ### Check a receipt offline
 
@@ -66,10 +72,10 @@ Use the stamped controller from the approved base, the exact inventory bytes and
 ```sh
 "$C" check-smoke -sha "$CANDIDATE_SHA" -inventory "$REVIEW_FILE" \
   -digest "$RELEASE_INVENTORY" -artifact "$PREBUILT_DIGEST" -run "$RELEASE_RUN" \
-  < "$SMOKE_RECEIPT"
+  -access "$ACCESS_RECEIPT" < "$SMOKE_RECEIPT"
 ```
 
-`consistent` means the receipt structure, order and recorded file digests agree with the supplied pins. The command reads local files only. Authenticate the provider record, operator decision and hosted job separately. The protected workflow performs this check in a separate step without provider secrets. `ValidateCatalogSmoke` also reads historical structural records. `ValidateCatalogReleaseSmoke` requires the current profile and approved inventory. `ImportCatalogBuild` continues to require a provenance verifier.
+Without `-access` the CLI can inspect the historical application evidence alone and reports `direct_checks` as zero. The protected job requires both files. `consistent` means the receipt structure, order and recorded file digests agree with the supplied pins. The command reads local files only. Authenticate the provider record, operator decision and hosted job separately. The protected workflow performs this check in a separate step without provider secrets. `ValidateCatalogSmoke` also reads historical structural records. `ValidateCatalogReleaseSmoke` requires the current profile and approved inventory. `ImportCatalogBuild` continues to require a provenance verifier.
 
 The initial project has no known-good rollback mapping. A later rollback requires a separately approved verified historical mapping.
 

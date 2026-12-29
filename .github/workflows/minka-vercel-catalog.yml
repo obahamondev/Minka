@@ -317,8 +317,9 @@ jobs:
           mkdir "$RUNNER_TEMP/smoke"
           printf '%s' "$APPROVED_MANIFEST" > "$RUNNER_TEMP/review.json"
           python3 ci/catalog-release.py smoke --manifest "$RUNNER_TEMP/review.json" \
-            --receipt "$RUNNER_TEMP/staged/deployment.json" --out "$RUNNER_TEMP/smoke/receipt.json"
-      - name: Check the ordered HTTP evidence against the reviewed inventory
+            --receipt "$RUNNER_TEMP/staged/deployment.json" --out "$RUNNER_TEMP/smoke/receipt.json" \
+            --access-out "$RUNNER_TEMP/smoke/access.json"
+      - name: Check the ordered HTTP and private access receipts against the reviewed inventory
         env:
           SOURCE: ${{ inputs.source_sha }}
           DIGEST: ${{ inputs.manifest_digest }}
@@ -327,6 +328,7 @@ jobs:
           set -euo pipefail
           "$RUNNER_TEMP/check-smoke" check-smoke -sha "$SOURCE" -digest "$DIGEST" \
             -inventory "$RUNNER_TEMP/review.json" -artifact "$ARTIFACT" -run "$GITHUB_RUN_ID" \
+            -access "$RUNNER_TEMP/smoke/access.json" \
             < "$RUNNER_TEMP/smoke/receipt.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
