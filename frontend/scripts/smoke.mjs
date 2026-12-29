@@ -88,9 +88,56 @@ try {
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   result.checks.push('Packaged SPA login against Go session API')
-  await page.getByLabel('Workspace name').fill('Minka UI test')
-  await page.getByRole('button', { name: 'Create', exact: true }).first().click()
+  // Inject a lost acknowledgement only after the real local Go transaction
+  // succeeded. The browser must re-submit explicitly, with the original key.
+  await page.evaluate(() => {
+    const send = window.fetch.bind(window)
+    window.fetch = async (url, init) => {
+      const response = await send(url, init)
+      if (url === '/api/v1/workspaces' && init?.method === 'POST' && response.ok) {
+        window.fetch = send
+        await response.arrayBuffer()
+        throw new TypeError('Synthetic acknowledgement loss')
+      }
+      return response
+    }
+  })
+  async function createWorkspace() {
+    const pending = page.waitForRequest(
+      (r) => r.url() === origin + '/api/v1/workspaces' && r.method() === 'POST',
+    )
+    await page.getByLabel('Workspace name').fill('Minka UI test')
+    await page.getByRole('button', { name: 'Create', exact: true }).first().click()
+    return (await pending).headerValue('idempotency-key')
+  }
+  const originalKey = await createWorkspace()
+  await expect(page.getByText(/Result unconfirmed/)).toBeVisible()
+  if (
+    !(await page.evaluate(() => {
+      const data = sessionStorage.getItem('minka.commands.v1')
+      return (
+        !!data &&
+        !data.includes('Minka UI test') &&
+        !data.includes('workspaces') &&
+        JSON.parse(data).length === 1
+      )
+    }))
+  )
+    throw Error('Pending command was not isolated')
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+  const retryKey = await createWorkspace()
   await expect(page.getByLabel('Project name')).toBeVisible()
+  if (!originalKey || retryKey !== originalKey) throw Error('Command identity lost on reload')
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('minka.commands.v1'))).toBeNull()
+  const created = await page.evaluate(
+    async () => (await (await fetch('/api/v1/workspaces')).json()).workspaces.length,
+  )
+  if (created !== 1) throw Error('Duplicate workspace created')
+  result.checks.push(
+    'Injected response loss after Go commit, explicit same-tab retry after reload, one workspace',
+  )
+
   await page.getByLabel('Project name').fill('Readiness pilot')
   await page.getByRole('button', { name: 'Create', exact: true }).last().click()
   await expect(page.getByLabel('Repository owner/name')).toBeVisible()
@@ -177,7 +224,7 @@ try {
   await report.getByLabel('Current stage').selectOption('')
   await report.getByLabel('Delivery window').selectOption('30')
   await expect(report.locator('tbody tr')).toHaveCount(1)
-  await report.evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await report.evaluate((el) => el.closest('.project-meter').scrollIntoView({ block: 'start' }))
   await page.screenshot({ path: join(out, 'minka-metrics.png'), animations: 'disabled' })
   result.checks.push('Authorized project meters distinguish unknown usage, queue, stage and delivery window')
   const events = page.locator('.project-events')

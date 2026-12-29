@@ -8,12 +8,110 @@ export class ApiError extends Error {
     super(`${code} (${status})`)
   }
 }
+// An uncertain response is a pending command, not permission to send
+// anything. Keep only a session-keyed fingerprint and its opaque key.
+// Neither login data nor the submitted ticket enters browser storage.
+const pendingKey = 'minka.commands.v1'
+type PendingCommand = { fingerprint: string; key: string; expires: number }
+const workspaceCommand = (path: string) =>
+  path === '/api/v1/workspaces' || path.startsWith('/api/v1/workspaces/')
+
+async function fingerprint(session: Session, path: string, body: string) {
+  const utf8 = new TextEncoder()
+  const material = await crypto.subtle.importKey(
+    'raw',
+    utf8.encode(session.csrf),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  )
+  const value = await crypto.subtle.sign(
+    'HMAC',
+    material,
+    utf8.encode(JSON.stringify([pendingKey, session.user.id, path, body])),
+  )
+  return Array.from(new Uint8Array(value), (v) => v.toString(16).padStart(2, '0')).join('')
+}
+
+class CommandJournal {
+  private memory = new Map<string, PendingCommand>()
+  private persistent = true
+  private loaded = false
+  private load() {
+    const now = Date.now() / 1000
+    if (!this.loaded) {
+      this.loaded = true
+      try {
+        const text = sessionStorage.getItem(pendingKey)
+        const entries: unknown = text && text.length < 65536 ? JSON.parse(text) : []
+        if (Array.isArray(entries)) {
+          for (const entry of entries) {
+            if (
+              !entry ||
+              typeof entry.fingerprint !== 'string' ||
+              !/^[a-f0-9]{64}$/.test(entry.fingerprint) ||
+              typeof entry.key !== 'string' ||
+              !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(entry.key) ||
+              !Number.isSafeInteger(entry.expires) ||
+              entry.expires <= now
+            )
+              continue
+            const { fingerprint, key, expires } = entry
+            this.memory.set(fingerprint, { fingerprint, key, expires })
+          }
+        }
+      } catch {
+        this.persistent = false
+      }
+    }
+    for (const [fp, entry] of this.memory) if (entry.expires <= now) this.memory.delete(fp)
+  }
+  private save() {
+    try {
+      if (!this.memory.size) sessionStorage.removeItem(pendingKey)
+      else if (this.persistent) {
+        const data = JSON.stringify([...this.memory.values()])
+        if (data.length >= 65536) {
+          this.persistent = false
+          return
+        }
+        sessionStorage.setItem(pendingKey, data)
+      }
+    } catch {
+      this.persistent = false
+    }
+  }
+  begin(fp: string, expires: number) {
+    this.load()
+    const pending = this.memory.get(fp)
+    if (pending) return pending
+    const entry = { fingerprint: fp, key: crypto.randomUUID(), expires }
+    this.memory.set(fp, entry)
+    this.save()
+    return entry
+  }
+  acknowledge(p: PendingCommand) {
+    if (this.memory.get(p.fingerprint)?.key !== p.key) return
+    this.memory.delete(p.fingerprint)
+    this.save()
+  }
+  clear() {
+    this.loaded = true
+    this.memory.clear()
+    this.save()
+  }
+  get survivesReload() {
+    return this.persistent
+  }
+}
+
 export class Client {
   session: Session | null = null
-  failed: { path: string; body: string; key: string } | null = null
+  private journal = new CommandJournal()
   async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     // APIs and exported review documents always stay on the same origin.
     if (!path.startsWith('/api/v1/') || path.startsWith('//')) throw new Error('Invalid API path')
+    const sent = this.session
     const res = await fetch(path, {
       ...init,
       mode: 'same-origin',
@@ -21,12 +119,13 @@ export class Client {
       cache: 'no-store',
       redirect: 'error',
     })
+    if (sent !== this.session && workspaceCommand(path)) throw new ApiError(409, 'session_changed')
     if (!res.ok) {
       let error: Record<string, string> = {}
       try {
         error = await res.json()
       } catch {}
-      if (res.status === 401) this.session = null
+      if (res.status === 401 && sent === this.session) this.clear()
       throw new ApiError(
         res.status,
         error.code || 'request_failed',
@@ -40,23 +139,44 @@ export class Client {
   }
   async post<T>(path: string, input: unknown, auth = true): Promise<T> {
     const body = JSON.stringify(input)
-    const key =
-      this.failed?.path === path && this.failed.body === body ? this.failed.key : crypto.randomUUID()
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': key }
-    if (auth && this.session) headers['X-CSRF-Token'] = this.session.csrf
+    const actor = this.session
+    let pending: PendingCommand | undefined
+    if (auth && actor && workspaceCommand(path)) {
+      const fp = await fingerprint(actor, path, body)
+      if (this.session !== actor) throw new ApiError(409, 'session_changed')
+      pending = this.journal.begin(fp, actor.expires)
+    }
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': pending?.key || crypto.randomUUID(),
+    }
+    if (auth && actor) headers['X-CSRF-Token'] = actor.csrf
     try {
       const value = await this.request<T>(path, { method: 'POST', headers, body })
-      this.failed = null
+      if (pending) this.journal.acknowledge(pending)
       return value
     } catch (e) {
-      if (!auth || (e instanceof ApiError && e.status < 500)) this.failed = null
-      else this.failed = { path, body, key }
+      if (pending) {
+        if (
+          e instanceof ApiError &&
+          e.status >= 400 &&
+          e.status < 500 &&
+          ![408, 425, 429].includes(e.status)
+        ) {
+          this.journal.acknowledge(pending)
+        } else if (!(e instanceof ApiError)) {
+          throw new ApiError(
+            0,
+            this.journal.survivesReload ? 'command_unconfirmed' : 'command_unconfirmed_in_memory',
+          )
+        }
+      }
       throw e
     }
   }
   clear() {
     this.session = null
-    this.failed = null
+    this.journal.clear()
   }
 }
 export const api = '/api/v1'

@@ -295,6 +295,7 @@ const groups = computed(() => {
 
 <style scoped>
 .project-meter {
+  scroll-margin-top: 86px;
   padding-block: 0;
 }
 .opener {

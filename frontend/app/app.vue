@@ -248,7 +248,6 @@ let stream: EventSource | null = null,
 function resetScope() {
   pinned = null
   gen++
-  client.failed = null
   onboarding.value = {}
   Object.assign(config, initialConfig())
   configureChecks.value = 'go-test'
@@ -302,6 +301,19 @@ function expired() {
   resetScope()
 }
 function fail(e: any) {
+  if (e instanceof ApiError && ['command_unconfirmed', 'command_unconfirmed_in_memory'].includes(e.code)) {
+    error.value =
+      e.code === 'command_unconfirmed'
+        ? tr(
+            'Result unconfirmed. Check the project before retrying with the same inputs in this tab.',
+            'Resultado sin confirmar. Revisa el proyecto antes de reintentar con los mismos datos en esta pestaña.',
+          )
+        : tr(
+            'Result unconfirmed. Keep this tab open, check the project and retry here without reloading.',
+            'Resultado sin confirmar. Mantén esta pestaña abierta, revisa el proyecto y reintenta aquí sin recargar.',
+          )
+    return
+  }
   if (e instanceof ApiError && e.status === 401) {
     expired()
     error.value = tr('Session expired. Sign in again.', 'La sesión caducó. Inicia sesión nuevamente.')

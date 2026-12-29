@@ -2,7 +2,7 @@ import { reconcile, rollup } from '../app/meter.ts'
 import { linkInProject, matchesRevision, readRevision, revisionHref } from '../app/revision.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { safeReview, authorizationTarget, issueURL, receiptLinks } from '../app/api.ts'
+import { Client, safeReview, authorizationTarget, issueURL, receiptLinks } from '../app/api.ts'
 
 const origin = 'https://console.example'
 const endpoints = {
@@ -231,4 +231,79 @@ test('Only current verified closures contribute to delivery times and uncertain 
     rollup([{ usage: { tokens: Number.MAX_SAFE_INTEGER } }, { usage: { tokens: 1 } }], at, 7).tokens.value,
     null,
   )
+})
+
+test('An uncertain command survives a reload only for its own actor, scope and bytes', async (t) => {
+  const storage = new Map()
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
+  const originalFetch = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = originalFetch
+    if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous)
+    else delete globalThis.sessionStorage
+  })
+  const session = {
+    user: { id: 'example-subject' },
+    csrf: 'example-session-nonce',
+    expires: Math.floor(Date.now() / 1000) + 600,
+  }
+  function actor(id = session.user.id, csrf = session.csrf) {
+    const c = new Client()
+    c.session = { ...session, user: { id }, csrf }
+    return c
+  }
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    value: {
+      getItem: (k) => storage.get(k),
+      setItem: (k, v) => storage.set(k, v),
+      removeItem: (k) => storage.delete(k),
+    },
+    configurable: true,
+  })
+  const keys = []
+  let lost = true
+  globalThis.fetch = async (_path, { headers }) => {
+    keys.push(headers['Idempotency-Key'])
+    if (lost) throw new TypeError('transport interrupted')
+    return Response.json({ ok: true })
+  }
+  const url = '/api/v1/workspaces/w/projects'
+  const body = { name: 'Sensitive example project text' }
+  const first = actor()
+  await assert.rejects(first.post(url, body), { code: 'command_unconfirmed' })
+  assert.equal(storage.size, 1)
+  const saved = JSON.parse([...storage.values()][0])
+  assert.deepEqual(Object.keys(saved[0]).sort(), ['expires', 'fingerprint', 'key'])
+  for (const text of [body.name, url, session.user.id, session.csrf])
+    assert.ok(!JSON.stringify(saved).includes(text))
+  await assert.rejects(first.post('/api/v1/auth/login', { password: 'dummy' }, false))
+  assert.deepEqual(JSON.parse([...storage.values()][0]), saved)
+  lost = false
+  const other = actor('different')
+  await other.post(url, body)
+  await actor().post(url + '2', body)
+  await actor().post(url, { ...body, extra: true })
+  await actor(undefined, 'new-nonce').post(url, body)
+  assert.ok(keys.slice(1).every((k) => k !== keys[0]))
+  const reload = actor()
+  await reload.post(url, body)
+  assert.equal(keys.at(-1), keys[0])
+  assert.equal(storage.size, 0)
+  await reload.post(url, body)
+  assert.notEqual(keys.at(-1), keys[0])
+  lost = true
+  await assert.rejects(reload.post(url, body))
+  reload.clear()
+  assert.equal(storage.size, 0)
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    get() {
+      throw Error('storage disabled')
+    },
+    configurable: true,
+  })
+  const memory = actor()
+  await assert.rejects(memory.post(url, body), { code: 'command_unconfirmed_in_memory' })
+  lost = false
+  await memory.post(url, body)
+  assert.equal(keys.at(-1), keys.at(-2))
 })
