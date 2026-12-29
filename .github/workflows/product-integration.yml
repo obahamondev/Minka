@@ -1,0 +1,18 @@
+name: Minka product integration
+on:
+  push:
+    branches: [codex/product-integration]
+permissions:
+  contents: read
+concurrency:
+  group: product-integration-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
+    permissions:
+      contents: read
+    uses: ./.github/workflows/minka-ci.yml
+    with:
+      project_checks: false
+      sha: ${{ github.sha }}
