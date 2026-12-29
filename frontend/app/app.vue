@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, watch, reactive, nextTick } from 'vue'
 import {
   LayoutDashboard,
+  Link2,
   Kanban,
   Workflow,
   ChartNoAxesCombined,
@@ -26,6 +27,7 @@ import {
   ExternalLink,
   Layers3,
 } from 'lucide-vue-next'
+import { linkInProject, matchesRevision, readRevision, revisionHref, type RevisionPin } from './revision'
 import ExecutionEvidence from './components/ExecutionEvidence.vue'
 import ProjectTimeline from './components/ProjectTimeline.vue'
 import BindingSelect from './components/BindingSelect.vue'
@@ -157,6 +159,38 @@ const searched = computed(() =>
 const filtered = computed(() => searched.value.filter((t) => !stage.value || t.phase === stage.value))
 const pendingReviews = computed(() => inbox.value.filter((r) => r.status === 'pending'))
 const currentTicket = computed(() => detail.value?.ticket || null)
+const inspectorLink = computed(() => revisionHref(currentTicket.value, 'board'))
+const knowledgeLink = computed(() => revisionHref(currentTicket.value, 'knowledge'))
+let pinned: RevisionPin | null = null
+function clearPin() {
+  pinned = null
+  if (location.hash.startsWith('#/workspaces/'))
+    history.replaceState(history.state, '', location.pathname + location.search)
+}
+function openRevision() {
+  if (!session.value || showTicket.value || reviewSelected.value) return
+  const pin = readRevision(location.hash)
+  if (!pin) {
+    if (pinned) closeDetail()
+    if (location.hash.startsWith('#/workspaces/'))
+      error.value = tr('Invalid revision link.', 'Enlace de revisión no válido.')
+    return
+  }
+  if (!linkInProject(pin, snapshot.value)) {
+    if (pinned) {
+      pinned = null
+      closeDetail(false)
+    }
+    error.value = tr(
+      'Select the authorized project for this revision.',
+      'Elige el proyecto autorizado para esta revisión.',
+    )
+    return
+  }
+  clearError()
+  active.value = pin.view
+  void loadDetail(pin.ticket, pin.revision, true, pin)
+}
 const usage = computed(() => activity.value?.usage || detail.value?.usage || {})
 const allEvents = computed(() => activity.value?.events || [])
 const shownEvents = computed(() =>
@@ -208,6 +242,7 @@ let stream: EventSource | null = null,
   reconnectTimer: ReturnType<typeof setTimeout> | undefined,
   backoff = 1000
 function resetScope() {
+  pinned = null
   gen++
   client.failed = null
   onboarding.value = {}
@@ -248,6 +283,7 @@ function resetScope() {
   lastSync.value = null
 }
 function expired() {
+  if (session.value) clearPin()
   client.clear()
   signInMethods.value = []
   newWorkspace.value = ''
@@ -367,7 +403,7 @@ async function bootMember() {
   if (signInMethods.value.some((p) => p.pending)) {
     closeTicketDialog()
     active.value = 'settings'
-  }
+  } else openRevision()
 }
 async function login() {
   await act(async () => {
@@ -424,6 +460,7 @@ async function selectProject(id: string) {
     await refreshSnapshot(true)
     await restoreDraft(o)
     active.value = 'overview'
+    openRevision()
   })
 }
 async function createWorkspace() {
@@ -562,6 +599,7 @@ async function refreshSnapshot(reconnect = false) {
   } catch (e) {
     if (token !== gen) return
     if (e instanceof ApiError && [403, 404].includes(e.status)) {
+      clearPin()
       resetScope()
       workspace.value = ''
       project.value = ''
@@ -651,7 +689,7 @@ function inspectTicket(id: string, revision?: number) {
   if (!['board', 'overview'].includes(active.value)) active.value = 'board'
   void loadDetail(id, revision)
 }
-async function loadDetail(id: string, revision?: number, open = true) {
+async function loadDetail(id: string, revision?: number, open = true, pin?: RevisionPin) {
   if (!id) {
     closeDetail()
     return
@@ -659,6 +697,8 @@ async function loadDetail(id: string, revision?: number, open = true) {
   const token = ++detailGen,
     scope = base.value
   if (open) {
+    if (pin) pinned = pin
+    else clearPin()
     selection.value = id
     selectedRevision.value = revision
     detailTab.value = 'summary'
@@ -673,6 +713,21 @@ async function loadDetail(id: string, revision?: number, open = true) {
       client.get<{ revisions: Obj[] }>(`${scope}/tickets/${enc(id)}/revisions`),
     ])
     if (token !== detailGen || scope !== base.value || id !== selection.value) return
+    const actual = d.ticket?.scope
+    if (
+      actual?.workspace !== workspace.value ||
+      actual?.project !== project.value ||
+      actual?.ticket !== id ||
+      (revision !== undefined && actual.revision !== revision) ||
+      (pinned && !matchesRevision(pinned, d.ticket))
+    ) {
+      closeDetail()
+      error.value = tr(
+        'Revision identity changed. Open a verified revision.',
+        'La revisión cambió. Abre una revisión verificada.',
+      )
+      return
+    }
     detail.value = d
     revisions.value = h.revisions
     selectedRevision.value = revision
@@ -702,10 +757,12 @@ function selectTicket(t: TicketRow) {
   void loadDetail(t.ticket)
 }
 function go(id: string) {
+  if (pinned && id !== pinned.view) clearPin()
   active.value = id
   stage.value = ''
 }
-function closeDetail() {
+function closeDetail(forget = true) {
+  if (forget) clearPin()
   detailGen++
   selection.value = ''
   detail.value = null
@@ -883,6 +940,7 @@ onMounted(() => {
     if (['en', 'es'].includes(p.lang)) lang.value = p.lang
   } catch {}
   document.documentElement.dataset.theme = theme.value
+  window.addEventListener('hashchange', openRevision)
   void bootstrap()
   sessionTimer = setInterval(() => {
     if (reviewSelected.value?.status === 'pending' && reviewSelected.value.expires * 1000 <= Date.now()) {
@@ -896,6 +954,7 @@ onMounted(() => {
   }, 10000)
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('hashchange', openRevision)
   resetScope()
   clearInterval(sessionTimer)
 })
@@ -1695,6 +1754,16 @@ onBeforeUnmount(() => {
                   )
                 }}
               </p>
+              <a
+                v-if="knowledgeLink"
+                class="button button-sm"
+                :href="knowledgeLink"
+                target="_blank"
+                rel="noopener noreferrer"
+                ><Link2 :size="16" />{{ tr('Open knowledge link', 'Abrir enlace de conocimiento') }} · r{{
+                  currentTicket.scope.revision
+                }}</a
+              >
               <h3>{{ tr('Revision history', 'Historial de revisiones') }}</h3>
               <ul class="flat-list">
                 <li v-for="r in revisions" :key="r.revision">
@@ -1715,12 +1784,22 @@ onBeforeUnmount(() => {
             <div class="eyebrow">{{ tr('TICKET INSPECTOR', 'INSPECTOR DEL TICKET') }}</div>
             <h2>{{ currentTicket?.draft?.title }}</h2>
             <p class="mono muted break">{{ selection }}</p>
+            <a
+              v-if="inspectorLink"
+              class="button button-sm"
+              :href="inspectorLink"
+              target="_blank"
+              rel="noopener noreferrer"
+              ><Link2 :size="15" />{{ tr('Revision link', 'Enlace de revisión') }} · r{{
+                currentTicket.scope.revision
+              }}</a
+            >
           </div>
           <Button
             variant="ghost"
             size="sm"
             :aria-label="tr('Close inspector', 'Cerrar inspector')"
-            @click="closeDetail"
+            @click="closeDetail()"
             ><X :size="18"
           /></Button>
         </div>

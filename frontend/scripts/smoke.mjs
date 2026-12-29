@@ -128,6 +128,8 @@ try {
   result.checks.push('Explicit ticket preview/confirmation returns persisted inspector')
   await expect(page.locator('.kanban-ticket')).toHaveCount(1)
   await expect(page.locator('.inspector')).toContainText('worker_not_authorized')
+  const pin = await page.getByRole('link', { name: 'Revision link · r1' }).getAttribute('href')
+  if (!pin || !pin.startsWith('#/workspaces/')) throw Error('No local revision link')
   await page.screenshot({ path: join(out, 'minka-board.png'), fullPage: true })
   await page.getByRole('button', { name: 'Close inspector' }).click()
   await page.getByRole('button', { name: 'Review stage', exact: true }).click()
@@ -314,6 +316,21 @@ try {
   result.checks.push(
     'Versioned workspace grant and independent decision preserve both revisions without dispatching',
   )
+  await p2.goto(origin + '/' + pin, { waitUntil: 'domcontentloaded' })
+  await expect(p2.locator('.inspector h2')).toHaveText('Verify health endpoint')
+  await expect(p2.getByRole('link', { name: 'Revision link · r1' })).toHaveAttribute('href', pin)
+  await p2.reload({ waitUntil: 'domcontentloaded' })
+  await expect(p2.getByRole('link', { name: 'Revision link · r1' })).toHaveAttribute('href', pin)
+  const wrong = pin.replace(/\/projects\/[^/]+\//, '/projects/Elsewhere/')
+  let dereferenced = false
+  p2.on('request', (r) => {
+    if (r.url().includes('/projects/Elsewhere/')) dereferenced = true
+  })
+  await p2.goto(origin + '/' + wrong, { waitUntil: 'domcontentloaded' })
+  await expect(p2.getByText('Select the authorized project for this revision.')).toBeVisible()
+  await expect(p2.locator('.inspector')).toHaveCount(0)
+  if (dereferenced) throw Error('Link attempted a cross-project selection')
+  result.checks.push('Pinned r1 reload survives r2 and an out-of-scope link performs no project request')
   await membership.getByRole('button', { name: 'Edit access for observer' }).click()
   await access('remove')
   await expect(p2.getByText('Project access changed. Select an authorized workspace.')).toBeVisible({

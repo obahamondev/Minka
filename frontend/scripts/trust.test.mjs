@@ -1,3 +1,4 @@
+import { linkInProject, matchesRevision, readRevision, revisionHref } from '../app/revision.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { safeReview, authorizationTarget, issueURL, receiptLinks } from '../app/api.ts'
@@ -109,4 +110,39 @@ test('A CI link set is indivisible and stays on one authorized candidate run', (
     { receipt_digest: null },
   ])
     assert.equal(receiptLinks({ ...observation, ...patch }), null)
+})
+
+test('A link pins workspace, project, ticket, revision, and digest without switching scope', () => {
+  const data = {
+    scope: { workspace: 'W', project: 'P', ticket: 'PILOT-42', revision: 1 },
+    revision_digest: 'sha256:' + 'b'.repeat(64),
+  }
+  const url = revisionHref(data, 'board')
+  const pin = readRevision(url)
+  assert.ok(pin)
+  assert.equal(pin.view, 'board')
+  assert.equal(matchesRevision(pin, data), true)
+  assert.equal(matchesRevision(pin, { ...data, revision_digest: 'sha256:' + 'e'.repeat(64) }), false)
+  assert.equal(matchesRevision(pin, { ...data, scope: { ...data.scope, revision: 2 } }), false)
+  const snap = { workspace: 'W', project: 'P', tickets: [{ ticket: 'PILOT-42', revision: 2 }] }
+  assert.ok(linkInProject(pin, snap))
+  for (const modified of [
+    null,
+    { ...snap, workspace: 'X' },
+    { ...snap, project: 'NO' },
+    { ...snap, tickets: [] },
+  ])
+    assert.equal(linkInProject(pin, modified), false)
+  for (const bad of [
+    url + '?',
+    url + '\n',
+    'https://example.test/' + url,
+    url.replace('/1/', '/0/'),
+    url.replace('/1/', '/9007199254740992/'),
+    url.replace('/W/', '/../'),
+    url.replace('/P/', '/A%2FB/'),
+    url.replace('/board', '/publish'),
+  ])
+    assert.equal(readRevision(bad), null)
+  assert.equal(readRevision(revisionHref(data, 'knowledge')).view, 'knowledge')
 })
