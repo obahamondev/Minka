@@ -555,7 +555,7 @@ func (x CatalogRun) Receipt(ctx context.Context, pin, sha string, id int64, atte
 	if !ev.Matches(cp.Base, cp.Files) || ev.Completed.Before(cp.Development.Completed.Add(-2*time.Minute)) {
 		return empty, domain.ErrStale
 	}
-	cp.Status = "independent_checks_passed_release_pending"
+	cp.Status = CatalogPending
 	cp.CI = &ev
 	inventory, e := release.ReviewCatalogSource(cp.Base, cp.Manifest, cp.Decision, cp.Candidate, cp.Files, ev)
 	if e != nil || domain.Sensitive(inventory) {
