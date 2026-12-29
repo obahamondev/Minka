@@ -1,13 +1,17 @@
-# Minka para Linux AMD64
+# Minka para Linux AMD64 y macOS
 
-Este paquete privado permite revisar el plano de control en Linux x86-64 sin instalar Go, Docker o Node. El ejecutable de la aplicación es `bin/minka`. El verificador opcional `bin/check` usa la misma interfaz que un operador local. Para comprobar el contenido utiliza `sha256sum` de GNU Coreutils. Descomprime el archivo en un directorio privado y ejecuta los comandos desde la carpeta de la entrega.
+Esta carpeta contiene el plano de control con la interfaz embebida. El ejecutable de la aplicación es `bin/minka`. El verificador `bin/check` utiliza la misma interfaz que un operador local. Linux admite el archivo privado para x86-64. En Mac, [compila la carpeta nativa](https://github.com/obahamondev/Minka/blob/codex/product-integration/docs/console-ui.md#private-native-install-on-macos) en el equipo de destino con el código revisado. Para ejecutar la aplicación empaquetada basta el sistema operativo compatible.
 
 ## Demostración de un minuto
 
-Compara primero el SHA-256 del archivo comprimido con el de la entrega. Comprueba los archivos descomprimidos antes de lanzar los binarios.
+Si recibiste el archivo Linux, compara primero su SHA-256 con el de la entrega y descomprímelo en una carpeta privada. En ambos sistemas abre la carpeta de la entrega y verifica los archivos antes de lanzar los binarios.
 
 ```sh
-sha256sum --check --quiet SHA256SUMS
+if [ "$(uname -s)" = Darwin ]; then
+  shasum -a 256 -c SHA256SUMS
+else
+  sha256sum --check --quiet SHA256SUMS
+fi
 ./bin/minka version
 ./bin/check -require-ui -operator ./bin/minka
 ```

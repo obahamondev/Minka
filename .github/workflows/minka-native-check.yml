@@ -9,6 +9,8 @@ on:
       - 'internal/portable/native_darwin.go'
       - 'internal/console/tls.go'
       - 'ci/check-console.go'
+      - 'ci/package-operator.sh'
+      - 'cmd/minka-import-pilot/**'
       - '.github/workflows/minka-native-check.yml'
       - 'go.mod'
       - 'go.sum'
@@ -37,12 +39,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
-      - name: Build the locked local UI without package lifecycle scripts
+      - name: Install locked local UI packages without lifecycle scripts
         working-directory: frontend
         env:
           NUXT_TELEMETRY_DISABLED: '1'
           NITRO_TELEMETRY_DISABLED: '1'
-        run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Verify native SQLite, HTTPS control plane and strict worker boundary
         run: |
           set -euo pipefail
@@ -50,8 +52,8 @@ jobs:
           go mod download
           go mod verify
           go test -mod=readonly ./cmd/minka -run '^TestNativeConsoleDoesNotEnterWorker$'
-          mkdir -p bin
-          go build -mod=readonly -trimpath -o bin/minka ./cmd/minka
+          bash ci/package-operator.sh
           go build -mod=readonly -trimpath -o bin/minka-portable ./cmd/minka-portable
           go build -mod=readonly -trimpath -o bin/minka-catalog ./cmd/minka-catalog
-          go run -mod=readonly ci/check-console.go -operator bin/minka -require-ui
+          go build -mod=readonly -trimpath -o bin/minka-import-pilot ./cmd/minka-import-pilot
+          test -z "$(git status --porcelain --untracked-files=normal)"

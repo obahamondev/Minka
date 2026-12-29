@@ -1,19 +1,29 @@
 #!/usr/bin/env bash
-# Assemble a private Linux handoff from a clean checkout. This is never
+# Assemble a private native handoff from a clean checkout. This is never
 # invoked by a deployment job. Prepare locked modules and frontend first.
 set -euo pipefail
 umask 077
 export GOWORK=off GOTOOLCHAIN=local GOPROXY=off
 test "$#" -eq 0 || test "$#" -eq 2
 test -z "$(git status --porcelain --untracked-files=normal)"
-test "$(go env GOOS)" = linux
-test "$(go env GOARCH)" = amd64
-test -r /usr/share/doc/libc6/copyright
-test -r /usr/share/common-licenses/LGPL-2.1
+host="$(go env GOHOSTOS)-$(go env GOHOSTARCH)"
+test "$host" = "$(go env GOOS)-$(go env GOARCH)"
+tags='netgo,osusergo,sqlite_omit_load_extension'
+case "$host" in
+  linux-amd64)
+    test -r /usr/share/doc/libc6/copyright
+    test -r /usr/share/common-licenses/LGPL-2.1 ;;
+  darwin-arm64|darwin-amd64)
+    tags=sqlite_omit_load_extension
+    test "$(uname -s)" = Darwin
+    xcrun --find clang >/dev/null
+    command -v shasum >/dev/null ;;
+  *) echo 'Use native Linux AMD64 or macOS with a C compiler' >&2; exit 1 ;;
+esac
 test ! -L bin
 mkdir -p bin
 head="$(git rev-parse HEAD)"
-name="Minka-linux-amd64-${head:0:12}"
+name="Minka-$host-${head:0:12}"
 out="bin/$name"
 test ! -e "$out.tar.gz" && test ! -L "$out.tar.gz" || exit 1
 mkdir "$out"
@@ -25,27 +35,43 @@ test ! -L frontend/bundle
 test -s frontend/bundle/index.html
 test -s frontend/bundle/csp.json
 install -m 0600 frontend/bundle/_minka/notices.json "$out/notices/browser.json"
-bash ci/prepare-operator.sh
-install -m 0700 bin/minka "$out/bin/minka"
+if [[ "$host" == linux-amd64 ]]; then
+  bash ci/prepare-operator.sh
+  install -m 0700 bin/minka "$out/bin/minka"
+else
+  # This local build uses the system linker. No external signing identity,
+  # Apple account, certificate installation or Gatekeeper change is needed.
+  CGO_ENABLED=1 go build -buildvcs=true -mod=readonly -trimpath -tags "$tags" \
+    -ldflags='-s -w' -o "$out/bin/minka" ./cmd/minka
+fi
 CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -ldflags='-s -w' -o "$out/bin/check" ci/check-console.go
 "$out/bin/minka" version > "$out/evidence/version.json"
-jq -e --arg sha "$head" '.modified == false and .commit == $sha' "$out/evidence/version.json" >/dev/null
+node -e '
+ const [path, head, host] = process.argv.slice(1)
+ const v = JSON.parse(require("node:fs").readFileSync(path, "utf8"))
+ if (v.modified !== false || v.commit !== head || v.os+"-"+v.arch !== host) process.exit(1)
+' "$out/evidence/version.json" "$head" "$host"
 if (( $# == 2 )); then
   [[ "$1" =~ ^[0-9]+$ ]]
   "$out/bin/minka" ci -protocol -repo obahamondev/Minka -run "$1" -sha "$head" -branch "$2" > "$out/evidence/development.json"
-  jq -e --arg sha "$head" '.Conclusion == "success" and .SHA == $sha' "$out/evidence/development.json" >/dev/null
+  node -e '
+    const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
+    if (r.Conclusion !== "success" || r.SHA !== process.argv[2]) process.exit(1)
+  ' "$out/evidence/development.json" "$head"
 fi
 
 install -m 0600 testdata/catalog-{ticket,design,policy}.json "$out/testdata/"
 install -m 0600 docs/operator-kit.es.md "$out/LEEME.md"
 install -m 0600 internal/design/icons/NOTICE.md "$out/notices/html5.md"
 install -m 0600 "$(go env GOROOT)/LICENSE" "$out/notices/Go.txt"
-install -m 0600 /usr/share/doc/libc6/copyright "$out/notices/libc.txt"
-install -m 0600 /usr/share/common-licenses/LGPL-2.1 "$out/notices/LGPL-2.1.txt"
+if [[ "$host" == linux-amd64 ]]; then
+  install -m 0600 /usr/share/doc/libc6/copyright "$out/notices/libc.txt"
+  install -m 0600 /usr/share/common-licenses/LGPL-2.1 "$out/notices/LGPL-2.1.txt"
+fi
 
 # Only linked modules contribute notices. No module cache paths or operator
 # settings, environment, credentials, profiles or local state are included.
-CGO_ENABLED=1 go list -mod=readonly -tags 'netgo,osusergo,sqlite_omit_load_extension' -deps \
+CGO_ENABLED=1 go list -mod=readonly -tags "$tags" -deps \
   -f '{{if .Module}}{{if not .Module.Main}}{{.Module.Path}} {{.Module.Version}} {{.Module.Dir}}{{end}}{{end}}' ./cmd/minka |
 LC_ALL=C sort -u | while read -r module version path; do
   [[ -n "$module" ]] || continue
@@ -59,7 +85,25 @@ LC_ALL=C sort -u | while read -r module version path; do
 done
 test -s "$out/notices/modules.txt"
 (cd "$out" && ./bin/check -require-ui -operator ./bin/minka > evidence/console.json)
-jq -e --arg sha "$head" '.operator_commit==$sha and .ui_verified and .provider_turns==0 and .verified_files==10' "$out/evidence/console.json" >/dev/null
+node -e '
+ const v = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))
+ if (v.operator_commit !== process.argv[2] || v.ui_verified !== true ||
+     v.provider_turns !== 0 || v.verified_files !== 10 || v.tickets !== 1 ||
+     v.worker_authorized !== false || v.logged_out_export !== 401 || v.sse !== "resumed") process.exit(1)
+' "$out/evidence/console.json" "$head"
+if [[ "$host" == darwin-* ]]; then
+  # Only locally built binaries. Do not redistribute an unsigned application
+  # or create a machine-specific archive with local owner metadata.
+  (
+    cd "$out"
+    find bin evidence notices testdata LEEME.md -type f | LC_ALL=C sort |
+      while IFS= read -r f; do shasum -a 256 "$f"; done > SHA256SUMS
+    shasum -a 256 -c SHA256SUMS >/dev/null
+    cat evidence/console.json
+  )
+  printf 'Private native folder verified: %s\n' "$out"
+  exit 0
+fi
 (
   cd "$out"
   find bin evidence notices testdata LEEME.md -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS

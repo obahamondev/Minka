@@ -21,7 +21,7 @@ The [CAT-17 source](testdata/catalog-design.json) is a single synthetic architec
 
 ## Launch the private console
 
-On Linux with Go 1.26.12, CGO, a C compiler, jq, readelf and Node 24, start from a clean checkout. For native macOS use the [native build instructions](docs/console-ui.md#native-build-boundary).
+On Linux with Go 1.26.12, CGO, a C compiler, jq, readelf and Node 24, start from a clean checkout. For native macOS use the [native installation and smoke check](docs/console-ui.md#private-native-install-on-macos).
 
 ```sh
 go mod download

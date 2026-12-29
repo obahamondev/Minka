@@ -58,3 +58,24 @@ Use **Settings → Tracker sync** with a verified read binding to pull a page. C
 Build on the target Linux or macOS host with a C toolchain for SQLite. On macOS use the Xcode Command Line Tools. Compiling with CGO disabled can check symbol resolution but cannot establish a functioning database. Inspect `minka version`, `/readyz` and `/api/v1/capabilities` after starting the binary. Only a frontend build embedded before Go compilation can set `ui=true`. A private CLI smoke check on a clean checkout is available with `go run ci/check-console.go -require-ui -operator ./bin/minka`.
 
 The strict `minka doctor` and `minka codex` worker path requires Linux. On native macOS those subcommands stop before reading profiles or entering a worker. The [portable pilot](pilot-execution.md) uses a separate binary, an approved scope and a distinct evidence format. Building either executable never grants permission to start a model turn.
+
+## Private native install on macOS
+
+Use a clean Git checkout at a reviewed commit. Install the Xcode Command Line Tools, a native Go toolchain (CI uses Go 1.26.12) and Node 24. The first three commands download locked dependencies. The packaging step uses those caches offline. Run from the repository root in Bash.
+
+```sh
+set -euo pipefail
+umask 077
+export GOTOOLCHAIN=local GOWORK=off
+go mod download
+go mod verify
+(cd frontend && npm ci --ignore-scripts --no-audit --no-fund)
+bash ci/package-operator.sh
+cd "bin/Minka-darwin-$(go env GOHOSTARCH)-$(git rev-parse --short=12 HEAD)"
+shasum -a 256 -c SHA256SUMS
+cat evidence/console.json
+```
+
+The command builds a private folder named after the architecture and the first 12 commit characters. It refuses to replace an existing directory. The app runs from the folder without a Node or Go runtime. Check `evidence/version.json` for the exact commit. The self-test uses a disposable account and an ephemeral HTTPS port. A successful receipt requires a real login, one synthetic local ticket, ten file checks, SSE recovery and an authorization denial after logout. No browser settings, trust stores, CLI profiles or other applications change. The native workflow tests the same steps on a standard macOS runner. It does not publish an unsigned executable, run a worker or open a model session.
+
+Read `LEEME.md` in the verified folder for persistent account setup. Use `./bin/minka serve` with an operator-trusted certificate and matching key for the browser. For command-line inspection, the local test certificate can be pinned as described in [the console runbook](console.md). Keep normal TLS verification and Gatekeeper enabled. The optional `-open-browser` flag opens only the local origin.
