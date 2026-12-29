@@ -93,6 +93,7 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 		return e
 	}
 
+	w.meter.Server = domain.Hash([]byte(hello.UserAgent))
 	report.Initialized = true
 	var identity struct {
 		Account            *struct{ Type string }

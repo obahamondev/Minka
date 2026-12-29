@@ -105,6 +105,7 @@ type Request struct {
 	Check                                                                                            *workspace.Check `json:",omitempty"`
 }
 type Response struct {
+	Proof                                                                       *agent.TurnProof `json:",omitempty"`
 	Protocol, RequestDigest                                                     string
 	Expires                                                                     int64
 	Authorized, ModelTransport, AccountAuthorized, WorkerIsolated, CheckerReady bool
@@ -223,12 +224,18 @@ func (p Profile) Open(ctx context.Context, s agent.Scope, c *workspace.Checkout)
 	_, link, e := p.exchange(ctx, Request{Action: "open", Policy: s.Policy, Scope: &s})
 	return link, e
 }
-func (p Profile) Seal(ctx context.Context, s agent.Scope) error {
-	if !s.Valid() || s.Account != p.Account || s.Model != p.Model || s.Workspace != domain.Key(s.Run, s.Role, s.Epoch) {
-		return domain.ErrDenied
+func (p Profile) Seal(ctx context.Context, s agent.Scope) (agent.TurnProof, error) {
+	if !s.Valid() || s.Account != p.Account || s.Model != p.Model || s.Effort != p.Effort || s.Workspace != domain.Key(s.Run, s.Role, s.Epoch) {
+		return agent.TurnProof{}, domain.ErrDenied
 	}
-	_, _, e := p.exchange(ctx, Request{Action: "seal", Policy: s.Policy, Scope: &s})
-	return e
+	v, _, e := p.exchange(ctx, Request{Action: "seal", Policy: s.Policy, Scope: &s})
+	if e != nil {
+		return agent.TurnProof{}, e
+	}
+	if v.Proof == nil || v.Proof.Scope != domain.Key(s) {
+		return agent.TurnProof{}, domain.ErrUnknown
+	}
+	return *v.Proof, nil
 }
 func (p Profile) authorizeCheck(ctx context.Context, c workspace.Check, image string) error {
 	if image != p.CheckerDigest || !domain.Digest(c.Policy) || !domain.Digest(c.Run) || c.Epoch < 1 {

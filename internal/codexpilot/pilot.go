@@ -27,7 +27,7 @@ import (
 type Authority interface {
 	Check(context.Context, store.Profile, domain.Item, string) error
 	Confirm(context.Context, store.Decision, store.Profile) error
-	Seal(context.Context, agent.Scope) error
+	Seal(context.Context, agent.Scope) (agent.TurnProof, error)
 	Open(context.Context, agent.Scope, *workspace.Checkout) (io.ReadWriteCloser, error)
 }
 type Config struct {
@@ -132,6 +132,11 @@ func (p *Pilot) Decide(ctx context.Context, d store.Decision) error {
 	return p.control.State.Decide(ctx, d)
 }
 
+type Provenance struct {
+	Proof                      agent.TurnProof
+	Worker, Checker, Toolchain string
+}
+
 type session struct {
 	p        *Pilot
 	step     *engine.Step
@@ -161,8 +166,17 @@ func (s *session) changes(ctx context.Context) (map[string][]byte, error) {
 	if s.checkout == nil {
 		return nil, domain.ErrDenied
 	}
-	if e := s.p.cfg.Authority.Seal(ctx, s.scope); e != nil {
+	proof, e := s.p.cfg.Authority.Seal(ctx, s.scope)
+	if e != nil {
 		return nil, domain.ErrUnknown
+	}
+	var observed agent.Session
+	if s.step.Output.Decode("session.json", &observed) != nil || observed.Scope != s.scope || !proof.Matches(observed) {
+		return nil, domain.ErrCorrupt
+	}
+	evidence := Provenance{Proof: proof, Worker: s.p.cfg.WorkerDigest, Checker: s.p.cfg.Checker.ImageDigest, Toolchain: s.p.cfg.Checker.Toolchain}
+	if e = s.step.Output.JSON("provenance.json", evidence); e != nil {
+		return nil, e
 	}
 	return s.checkout.Changes([]string{"main.go"})
 }

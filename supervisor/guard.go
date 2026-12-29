@@ -20,6 +20,9 @@ type guard struct {
 	pending, stage, pages    int
 	thread, turn             string
 	account, model, included bool
+	serverID, output         string
+	tokens                   int64
+	invalid, complete        bool
 }
 
 func equal(a, b any) bool { return domain.Key(a) == domain.Key(b) }
@@ -131,6 +134,7 @@ func (g *guard) server(raw []byte) ([]byte, error) {
 		return nil, domain.ErrInvalid
 	}
 	if m.Method != "" {
+		g.observe(m.Method, raw)
 		// Let the controller classify tool approvals and interrupts. Its reply
 		// cannot pass the outbound allowlist.
 		return raw, nil
@@ -144,6 +148,12 @@ func (g *guard) server(raw []byte) ([]byte, error) {
 		return raw, nil
 	}
 	switch id {
+	case 1:
+		var hello struct{ UserAgent string }
+		if json.Unmarshal(m.Result, &hello) != nil || hello.UserAgent == "" {
+			return nil, domain.ErrDenied
+		}
+		g.serverID = domain.Hash([]byte(hello.UserAgent))
 	case 10:
 		// Drop account identifiers, email and plan details at the worker boundary.
 		var v struct {

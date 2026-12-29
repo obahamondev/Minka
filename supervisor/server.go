@@ -51,12 +51,13 @@ type Backend interface {
 	Seal(context.Context, Request) error
 }
 type Server struct {
-	profile  Profile
-	backend  Backend
-	listener *net.UnixListener
-	active   chan struct{}
-	mu       sync.Mutex
-	seen     map[string]int64
+	profile      Profile
+	backend      Backend
+	listener     *net.UnixListener
+	active       chan struct{}
+	mu           sync.Mutex
+	seen         map[string]int64
+	observations map[string]*observation
 }
 
 func privateParent(path string) bool {
@@ -190,10 +191,14 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 	if e != nil || !permit.Deadline.After(now) || permit.Deadline.After(now.Add(3*time.Minute)) {
 		return
 	}
-	if r.Action == "seal" && s.backend.Seal(setup, r) != nil {
-		return
+	var proof *agent.TurnProof
+	if r.Action == "seal" {
+		proof, e = s.sealed(setup, r)
+		if s.backend.Seal(setup, r) != nil || e != nil {
+			return
+		}
 	}
-	reply := worker.Response{Protocol: worker.Protocol, RequestDigest: domain.Hash(raw), Expires: min(permit.Deadline.Unix(), now.Unix()+30), Authorized: true, WorkerIsolated: permit.WorkerIsolated, ModelTransport: permit.ModelTransport, AccountAuthorized: permit.AccountAuthorized, CheckerReady: permit.CheckerReady}
+	reply := worker.Response{Proof: proof, Protocol: worker.Protocol, RequestDigest: domain.Hash(raw), Expires: min(permit.Deadline.Unix(), now.Unix()+30), Authorized: true, WorkerIsolated: permit.WorkerIsolated, ModelTransport: permit.ModelTransport, AccountAuthorized: permit.AccountAuthorized, CheckerReady: permit.CheckerReady}
 	if !stream {
 		_ = json.NewEncoder(c).Encode(reply)
 		return
@@ -207,6 +212,14 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 	}
 	live, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
+	filter := guard{request: r}
+	if r.Action == "open" {
+		history, err := s.begin(r, deadline)
+		if err != nil {
+			return
+		}
+		defer func() { history.receipt = filter.proof(); close(history.ready) }()
+	}
 	link, e := s.backend.Start(live, r)
 	if e != nil || link == nil {
 		if link != nil {
@@ -219,7 +232,6 @@ func (s *Server) handle(ctx context.Context, c net.Conn) {
 	if setup.Err() != nil || live.Err() != nil || json.NewEncoder(c).Encode(reply) != nil || c.SetDeadline(deadline) != nil {
 		return
 	}
-	filter := guard{request: r}
 	var wg sync.WaitGroup
 	wg.Go(func() { defer closeBoth(); forward(c, link, filter.client) })
 	wg.Go(func() { defer closeBoth(); forward(link, c, filter.server) })

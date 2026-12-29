@@ -36,7 +36,9 @@ func (testAuthority) Confirm(_ context.Context, d store.Decision, _ store.Profil
 	}
 	return nil
 }
-func (testAuthority) Seal(context.Context, agent.Scope) error { return domain.ErrDenied }
+func (testAuthority) Seal(context.Context, agent.Scope) (agent.TurnProof, error) {
+	return agent.TurnProof{}, domain.ErrDenied
+}
 func (testAuthority) Open(context.Context, agent.Scope, *workspace.Checkout) (io.ReadWriteCloser, error) {
 	return nil, domain.ErrDenied
 }

@@ -48,6 +48,7 @@ func (u UsageSnapshot) valid() bool {
 }
 
 type Metrics struct {
+	Server, Output                           string `json:",omitempty"`
 	Access                                   Preflight
 	WallMS                                   int64
 	Cumulative                               *UsageSnapshot
