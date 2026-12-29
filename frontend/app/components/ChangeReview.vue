@@ -243,10 +243,11 @@ async function request(confirm = false) {
   gap: 9px;
 }
 .check-line input {
-  width: auto;
-  min-height: 0;
-  flex: 0;
-  margin-top: 4px;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  margin: 0;
+  accent-color: var(--brand);
 }
 details label {
   margin-top: 10px;
