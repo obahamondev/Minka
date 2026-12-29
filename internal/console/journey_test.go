@@ -370,6 +370,10 @@ func TestScopedJourney(t *testing.T) {
 	change := owner.call(200, path+"/guidance", clarify)["request"].(map[string]any)
 	staged := change["proposal"].(map[string]any)["package"].(map[string]any)
 	diff := staged["diff"].(map[string]any)
+	impact := diff["impact"].(map[string]any)
+	if len(impact["replan_tasks"].([]any)) != 2 || len(impact["affected_checks"].([]any)) != 3 || impact["incremental_debt"] != nil {
+		t.Fatal("missing scope impact or invented debt")
+	}
 	kinds := map[string]bool{}
 	for _, v := range diff["changes"].([]any) {
 		kinds[v.(map[string]any)["kind"].(string)] = true

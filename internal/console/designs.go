@@ -15,6 +15,11 @@ import (
 	"github.com/obahamondev/Minka/internal/phase"
 )
 
+type reviewDelta struct {
+	design.Delta
+	Impact *phase.ChangePlan `json:"impact,omitempty"`
+}
+
 // Imported plans are explicitly manual review inputs. Only the runtime
 // can produce a session proof, a gate subject or developer permission.
 type designRequest struct {
@@ -24,7 +29,7 @@ type designRequest struct {
 	Source   string            `json:"spec_digest"`
 	Links    object            `json:"links"`
 	Criteria []phase.Criterion `json:"criteria"`
-	Diff     *design.Delta     `json:"diff,omitempty"`
+	Diff     *reviewDelta      `json:"diff,omitempty"`
 }
 
 func (t Ticket) scope(p Plan) design.Scope {
@@ -66,7 +71,7 @@ func (q *request) compileReview(t Ticket, p Plan, d phase.Design) (phase.Plan, e
 	}
 	return d.Compile(p.policy(q.p, g))
 }
-func (q *request) compare(t Ticket, p Plan, plan phase.Plan, m design.Manifest) (*design.Delta, error) {
+func (q *request) compare(t Ticket, p Plan, plan phase.Plan, m design.Manifest) (*reviewDelta, error) {
 	var rev int64
 	var digest string
 	e := q.tx.QueryRow(`SELECT revision,digest FROM designs WHERE workspace=? AND project=? AND ticket=? AND revision<? ORDER BY revision DESC LIMIT 1`, q.w, q.p, q.t, t.Scope.Revision).Scan(&rev, &digest)
@@ -96,7 +101,14 @@ func (q *request) compare(t Ticket, p Plan, plan phase.Plan, m design.Manifest) 
 		return nil, e
 	}
 	delta, e := design.Diff(prev, m, d.Review, plan.Design.Review, old.Sections(), plan.Sections())
-	return &delta, e
+	if e != nil {
+		return nil, e
+	}
+	impact, e := plan.Impact(old, delta)
+	if e != nil {
+		return nil, e
+	}
+	return &reviewDelta{delta, &impact}, nil
 }
 func importDesign(q *request) (any, error) {
 	var v struct {
