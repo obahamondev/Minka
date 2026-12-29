@@ -48,14 +48,20 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           google-chrome --version
-      - name: Verify actual browser-to-Go journey
+      - name: Verify actual browser-to-Go journey and offline evidence
         working-directory: frontend
+        env:
+          MINKA_VERIFY_TOUR: '1'
         run: CHROMIUM_BIN="$(command -v google-chrome)" MINKA_BINARY=../bin/minka node scripts/smoke.mjs
-      - name: Preserve synthetic smoke screenshots
-        if: always()
+      - name: Preserve verified synthetic screenshots and self-contained tour
+        if: success()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: minka-ui-smoke
-          path: frontend/test-results/*.png
-          if-no-files-found: ignore
+          path: |
+            frontend/test-results/*.png
+            frontend/test-results/Minka.html
+            frontend/test-results/evidence.json
+            frontend/test-results/SHA256SUMS
+          if-no-files-found: error
           retention-days: 7

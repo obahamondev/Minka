@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path'
 import { createHash, randomBytes, X509Certificate } from 'node:crypto'
 import { request } from 'node:https'
 import { chromium, expect } from '@playwright/test'
+import { verifyTour } from './guide/export.mjs'
 const bin = resolve(process.env.MINKA_BINARY || '../bin/minka')
 const root = await mkdtemp(join(tmpdir(), 'minka-ui-test-'))
 const out = resolve(process.env.MINKA_UI_EVIDENCE || 'test-results')
@@ -336,7 +337,6 @@ try {
     const s = await r.json()
     return {
       count: s.tickets.length,
-      cursor: s.cursor,
       worker: s.worker_authorized,
       phase: s.tickets[0].phase,
       admission: s.tickets[0].admission,
@@ -728,6 +728,7 @@ try {
   result.checks.push('No CSP or uncaught runtime errors')
   result.actual = observed
   result.denied = denied
+  if (process.env.MINKA_VERIFY_TOUR === '1') await verifyTour(browser, out, result)
   console.log(JSON.stringify(result))
 } finally {
   await browser?.close()

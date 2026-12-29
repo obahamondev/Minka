@@ -38,6 +38,12 @@ The original reader remained available after approval of revision two. The API r
 | Initial | `09d68eb5c7f1fc7369555bce0cf4b3a6b9a34c432bd99be419bdd604748fa77b` |
 | Replacement | `3c3eb55431d3a83f71f4cdc06017ce875fbe3ed8996a800365c9ff0c49ff5dfd` |
 
+## Take the browser evidence offline
+
+New [console workflow runs](../../.github/workflows/minka-ui-check.yml) produce a seven-day `minka-ui-smoke` artifact when the browser checks and the offline viewer both pass. Download it from a successful run and extract it. In the extracted directory, run `shasum -a 256 -c SHA256SUMS` and open `Minka.html`. No installation or login is required to view the downloaded file. Use the language switch and arrow keys. The original screenshots keep their language.
+
+The [generator](../../frontend/scripts/guide/export.mjs) embeds the actual images, hashes, revision and link to the precise workflow attempt. A separate, signed-out Chrome context checks all fourteen images, keyboard navigation, zoom, languages and mobile width with networking disabled. The sidecar `evidence.json` omits account IDs, session material and event cursors. This guide is a record of a synthetic browser test. It cannot connect to a running service or dispatch a ticket.
+
 ## Reproduce and verify
 
 From this directory, use `jq` and a SHA-256 utility to verify the saved PNG files against the [evidence register](console.json).
