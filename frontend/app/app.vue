@@ -1182,7 +1182,11 @@ onBeforeUnmount(() => {
               <option v-for="p in projectList" :key="p.id" :value="p.id">{{ p.name }}</option>
             </select>
           </div>
-          <div class="top-controls">
+          <div
+            class="top-controls"
+            :aria-busy="busyRead"
+            :data-sequence="snapshotFresh ? snapshot?.sequence : undefined"
+          >
             <Badge :tone="tone(streamState)" :data-connection="streamState" role="status"
               ><span class="status-dot" />{{ wording(streamState) }}</Badge
             ><Button
@@ -1235,7 +1239,7 @@ onBeforeUnmount(() => {
               ><Plus :size="18" />{{ tr('New ticket', 'Nuevo ticket') }}</Button
             >
           </div>
-          <div v-if="project && !snapshotFresh" class="alert warning">
+          <div v-if="project && (!snapshot || streamState !== 'live')" class="alert warning">
             <Activity :size="17" /><span
               >{{
                 tr(

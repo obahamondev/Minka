@@ -165,6 +165,7 @@ function body() {
   return data
 }
 
+const copyState = ref('idle')
 let copying: AbortController | undefined
 onBeforeUnmount(() => copying?.abort())
 async function copyDesign() {
@@ -182,6 +183,7 @@ async function copyDesign() {
     return
   const ac = new AbortController()
   copying = ac
+  copyState.value = 'checking'
   pending.value = true
   const identity = () =>
     JSON.stringify([
@@ -222,7 +224,25 @@ async function copyDesign() {
     )
       throw Error('stale_design')
     design.value = doc
-  } catch {
+    copyState.value = 'verified'
+  } catch (e) {
+    const code = e instanceof Error ? e.message : ''
+    copyState.value = [
+      'invalid_review_binding',
+      'invalid_review_response',
+      'invalid_review_length',
+      'review_digest_mismatch',
+      'invalid_review_manifest',
+      'invalid_revision',
+      'invalid_criterion',
+      'unsafe_value',
+      'stale_snapshot',
+      'stale_design',
+    ].includes(code)
+      ? code
+      : ac.signal.aborted
+        ? 'expired'
+        : 'blocked'
     if (live)
       error.value = tr(
         'Cannot copy this design safely. Check the revision and criteria or enter a complete revised JSON document.',
@@ -443,7 +463,14 @@ async function request(confirm = false) {
       </div>
       <label v-if="needsDesign"
         >{{ tr('Proposed design JSON', 'Diseño propuesto en JSON') }}
-        <textarea v-model="design" rows="6" class="mono" :disabled="pending" required></textarea>
+        <textarea
+          v-model="design"
+          :data-copy-state="copyState"
+          rows="6"
+          class="mono"
+          :disabled="pending"
+          required
+        ></textarea>
       </label>
       <Button
         type="submit"

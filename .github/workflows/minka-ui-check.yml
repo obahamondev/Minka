@@ -49,11 +49,13 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           google-chrome --version
       - name: Verify actual browser-to-Go journey and offline evidence
+        id: journey
         working-directory: frontend
         env:
           MINKA_VERIFY_TOUR: '1'
         run: CHROMIUM_BIN="$(command -v google-chrome)" MINKA_BINARY=../bin/minka node scripts/smoke.mjs
       - name: Measure the bundled console at 1000 tickets and 20000 events
+        if: ${{ !cancelled() && (steps.journey.outcome == 'success' || steps.journey.outcome == 'failure') }}
         run: go test -mod=readonly -count=1 -timeout=4m -run '^TestConsoleScale$' -v ./internal/console -args -minka-scale=browser
       - name: Preserve verified synthetic screenshots and self-contained tour
         if: success()

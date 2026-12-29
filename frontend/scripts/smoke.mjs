@@ -809,6 +809,18 @@ try {
   result.checks.push(
     'Independent reviewer checks both SHA-256 hashes and confirms the exact package before approval',
   )
+  // Wait for the owner's live view to observe the independent approval.
+  // A successful POST in another session is not a projection barrier.
+  const approvedSequence = await page.evaluate(async (workspacePath) => {
+    const r = await fetch(workspacePath + '/snapshot', { cache: 'no-store' })
+    if (!r.ok) throw Error('Missing post-decision projection')
+    return (await r.json()).sequence
+  }, destination.split('/tickets/')[0])
+  if (!Number.isSafeInteger(approvedSequence)) throw Error('Missing post-decision sequence')
+  await expect(page.locator('.top-controls')).toHaveAttribute('data-sequence', String(approvedSequence), {
+    timeout: 12000,
+  })
+  result.manual.approvalReconciled = true
   // Propose a material change against the recorded package. The controller
   // computes the diff and issues a new review, keeping the old reader intact.
   const draftPanel = page.locator('.design-edit')
@@ -833,7 +845,13 @@ try {
   await expect(draftPanel.getByRole('button', { name: 'Send to inbox' })).toHaveCount(0)
   const documentField = draftPanel.getByLabel('Proposed design JSON')
   await draftPanel.getByRole('button', { name: 'Copy current design and apply proposed criteria' }).click()
-  await expect(documentField).toHaveValue(/"Revision":\s*"r2"/)
+  try {
+    await expect(documentField).toHaveValue(/"Revision":\s*"r2"/, { timeout: 13000 })
+  } catch (err) {
+    const state = await documentField.getAttribute('data-copy-state', { timeout: 1000 }).catch(() => null)
+    console.log('Draft verification', state && /^[a-z_]{1,32}$/.test(state) ? state : 'unavailable')
+    throw err
+  }
   const prefilled = JSON.parse(await documentField.inputValue())
   if (
     prefilled.Criteria[1].Expected !== edited.Criteria[1].Expected ||
