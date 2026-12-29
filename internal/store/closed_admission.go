@@ -96,6 +96,16 @@ func InspectAdmission(ctx context.Context, dir string, id string, item domain.It
    OR EXISTS(SELECT 1 FROM operations WHERE run_id=x.id))))`,
 		ev.Seq, domain.Key(id, ev.Version), item.Ref.Key(), item.Binding, item.Native, item.Project, item.Revision, item.Updated.UnixNano(), domain.Key(item),
 		profile.Policy, id, r.Created, string(snapshot), "tracker:"+item.Binding, delivery).Scan(&ok)
+	if err == nil && !ok {
+		// A missing/uncertain effect acknowledgement is a reconciliation
+		// case. Never try an effect or acknowledge a notice while inspecting.
+		var uncertain bool
+		if db.QueryRowContext(ctx, `SELECT
+          EXISTS(SELECT 1 FROM outbox o JOIN state_events e USING(seq) WHERE e.run_id=? AND o.state='unknown')
+          OR EXISTS(SELECT 1 FROM operations WHERE run_id=? AND state!='confirmed')`, id, id).Scan(&uncertain) == nil && uncertain {
+			return none, domain.ErrUnknown
+		}
+	}
 	here, statErr := os.Lstat(file)
 	opened, fdErr := f.Stat()
 	if err != nil || !ok || statErr != nil || fdErr != nil || !os.SameFile(here, opened) {

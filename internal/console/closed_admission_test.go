@@ -47,13 +47,45 @@ func reviewImport(t *testing.T) reviewFixture {
 	input := object{"expected_version": 1, "probe_id": probe, "sync_id": entry["observed_in"], "id": entry["id"], "observed_revision": entry["revision"], "draft": draft}
 	preview := user.call(200, path+"/tracker/imports/preview", input)
 	input["preview_digest"], input["accepted"] = preview["preview_digest"], true
+	// Interrupt the second commit, after the durable engine delivery.
+	// The temporary trigger disappears when this test connection closes.
+	if _, err := a.s.db.Exec(`CREATE TEMP TRIGGER lose_ack BEFORE UPDATE OF run_id ON admissions
+       WHEN NEW.run_id IS NOT NULL BEGIN SELECT RAISE(ABORT,'dropped acknowledgement'); END`); err != nil {
+		t.Fatal(err)
+	}
 	id := user.call(200, path+"/tracker/imports", input, "review-import")["ticket"].(string)
 	row := user.call(200, path+"/tickets/"+id, nil)["ticket"].(object)
-	if row["admission"] != "queued" || row["import"].(object)["state"] != "ready" {
+	if row["admission"] != "pending" || row["import"].(object)["state"] != "ready" {
 		t.Fatal("invalid source", row["admission"])
 	}
 	s := AdmissionScope{w, p, id, user.id, reviewer.id, 1, row["revision_digest"].(string)}
-	return reviewFixture{a, s, g, f, user, reviewer, a.bindings.path}
+	bindings := a.bindings.path
+	if e := a.s.Close(); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := ReadClosedAdmission(t.Context(), a.root, bindings, s); e != domain.ErrUnknown {
+		t.Fatal("missing reconciliation barrier", e)
+	}
+	file := filepath.Join(a.root, "runs-"+p, "state.sqlite")
+	// Prove that the durable run already existed before restarting.
+	var run string
+	read, err := sql.Open("sqlite3", frozenURI(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = read.QueryRow("SELECT run_id FROM event_inbox WHERE delivery=?", domain.Key("admission.v1", s.RevisionDigest)).Scan(&run)
+	if closeErr := read.Close(); err != nil || closeErr != nil || !domain.Digest(run) {
+		t.Fatal("missing first commit", err, closeErr)
+	}
+	a.open()
+	if n, e := a.Server.RecoverAdmissions(t.Context()); e != nil || n != 1 {
+		t.Fatal("admission not reconciled", e, n)
+	}
+	var recovered string
+	if e := a.s.db.QueryRow("SELECT run_id FROM admissions WHERE status='queued' AND ticket=?", id).Scan(&recovered); e != nil || run != recovered {
+		t.Fatal("recovery replaced run", e)
+	}
+	return reviewFixture{a, s, g, f, user, reviewer, bindings}
 }
 
 func TestReadClosedAdmission(t *testing.T) {

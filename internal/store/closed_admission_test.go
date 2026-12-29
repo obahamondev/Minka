@@ -110,7 +110,7 @@ func TestClosedAdmissionIsSingleAndImmutable(t *testing.T) {
 		"unknown ack":      "UPDATE outbox SET state='unknown'",
 		"foreign head":     "UPDATE work_items SET current_run='other'",
 		"active slot":      "INSERT INTO slots SELECT 'writer',id,1,9999999999 FROM runs",
-		"uncertain effect": "INSERT INTO operations SELECT 'op',id,'spec','intent','unknown','' FROM runs",
+		"uncertain effect": "INSERT INTO operations SELECT 'op',id,'spec','intent','started','' FROM runs",
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := os.WriteFile(path, image, 0600); err != nil {
@@ -121,7 +121,8 @@ func TestClosedAdmissionIsSingleAndImmutable(t *testing.T) {
 			if closeErr := db.Close(); err != nil || closeErr != nil {
 				t.Fatal(err, closeErr)
 			}
-			if got, e := read(ctx, now()); e == nil || got != (ClosedAdmission{}) {
+			if got, e := read(ctx, now()); e == nil || got != (ClosedAdmission{}) ||
+				(name == "unknown ack" || name == "uncertain effect") && e != domain.ErrUnknown {
 				t.Fatal("unsafe admission")
 			}
 		})

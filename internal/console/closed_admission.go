@@ -89,10 +89,16 @@ func ReadClosedAdmission(ctx context.Context, state, bindings string, s Admissio
 	}
 	t, p, err := q.current(0)
 	if err != nil || t.Creator != s.Creator || t.Scope.Revision != s.Revision || t.Digest != s.RevisionDigest || q.active(t, p) != nil ||
-		t.State != "queued" || !domain.Digest(t.Run) || t.Created < 1 || t.Updated < t.Created || t.Updated > q.now || t.Import == nil || t.Issue == nil {
+		t.Created < 1 || t.Updated < t.Created || t.Updated > q.now || t.Import == nil || t.Issue == nil {
 		return none, domain.ErrStale
 	}
 
+	if t.State == "pending" && t.Run == "" {
+		return none, domain.ErrUnknown
+	}
+	if t.State != "queued" || !domain.Digest(t.Run) {
+		return none, domain.ErrStale
+	}
 	source, err := q.sourceRead(t, p)
 	if err != nil {
 		return none, err
@@ -102,6 +108,9 @@ func ReadClosedAdmission(ctx context.Context, state, bindings string, s Admissio
 		return none, domain.ErrDenied
 	}
 	ledger, err := store.InspectAdmission(ctx, dir, t.Run, t.item(p), q.profile(p), p.Workflow, t.Digest, s.Revision, q.now)
+	if err == domain.ErrUnknown {
+		return none, err
+	}
 	if err != nil {
 		return none, domain.ErrStale
 	}
