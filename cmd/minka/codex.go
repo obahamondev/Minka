@@ -111,6 +111,10 @@ func codex(ctx context.Context, args []string) error {
 	default:
 		return domain.ErrInvalid
 	}
+	profile, e := worker.Read(*file)
+	if e != nil {
+		return e
+	}
 	b, e := inputFile(*graph, minka.PilotWorkflow)
 	if e != nil {
 		return e
@@ -134,10 +138,6 @@ func codex(ctx context.Context, args []string) error {
 		return item, nil
 	}
 	if _, e = current(ctx); e != nil {
-		return e
-	}
-	profile, e := worker.Read(*file)
-	if e != nil {
 		return e
 	}
 	cfg, e := profile.Config(ctx, current)
