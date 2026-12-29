@@ -80,6 +80,26 @@ minka request-changes -state "$STATE" -id "$RUN" -subject "$SUBJECT" -feedback "
 
 `minka recover -state "$STATE"` ejecuta una sola pasada de hasta 100 vencimientos. Libera intentos abandonados, retiene efectos inciertos, vuelve a poner en cola las inspecciones pendientes y bloquea esperas caducadas. No inicia modelos ni aprueba tareas. `tick` procesa como máximo un nodo elegible del ejemplo. `cancel -id "$RUN"` detiene un ticket. La operación administrativa `revoke -policy-digest "$POLICY"` revoca esa política para todas las ejecuciones del directorio. Requiere decidir explícitamente el alcance porque también impide futuras asignaciones bajo ese hash.
 
+## Ventana de servicio y trazas locales
+
+El operador puede tomar una muestra acotada con un binario de revisión limpia. Reserva un directorio de observación local 0700 separado de las copias, el estado y las credenciales. `-observe` crea un archivo nuevo 0600. La consola funciona con la opción desactivada por defecto. No se añade un endpoint de métricas.
+
+```sh
+umask 077
+SHA="$(minka version | jq -er 'select(.modified == false) | .commit')"
+minka serve -state "$CONTROL" -listen 127.0.0.1:8443 -observe "$PRIVATE/window-01.jsonl"
+# Tras las sondas, el tráfico permitido y el cierre ordenado con SIGTERM o Ctrl+C
+minka service-report -commit "$SHA" < "$PRIVATE/window-01.jsonl" > "$TRUSTED/window-01.json"
+PIN="$(jq -er '.digest' "$TRUSTED/window-01.json")"
+minka service-report -commit "$SHA" -digest "$PIN" -otlp < "$PRIVATE/window-01.jsonl" > "$PRIVATE/spans-01.jsonl"
+```
+
+Se registran hasta 100 000 respuestas con fecha, duración, método normalizado, categoría fija, código, interrupción e identificador aleatorio en `X-Minka-Trace`. No se guardan IP, ruta, parámetros, cookies, contenido ni identidad. La cola de 256 muestras evita frenar el servidor. Truncación, desborde, caída o escritura fallida invalidan la muestra. Si sucede, investiga el estado del volumen y la capacidad antes de tomar una ventana nueva. El digest externo detecta cambios respecto del registro conservado. No certifica por sí solo la identidad del operador. Aplica la retención privada aprobada y conserva solo la agregación necesaria.
+
+El resumen sin umbrales informa observaciones. Para evaluar límites suministrados por el operador añade conjuntamente `-min-success N -p95-ms MS -error-bps BPS`. Requiere solicitudes válidas a `/healthz` y `/readyz`, y suficientes respuestas API 2xx o 3xx. El p95 usa rango más próximo sobre esas respuestas, excluye recursos, sondas y conexiones SSE. La tasa conservadora cuenta 5xx e interrupciones ajenas a sondas sobre esos fallos más los éxitos API. Redondea hacia arriba en puntos básicos. Los 401, 403 y 429 tienen contadores separados. Una sonda fallida, una infracción o una muestra insuficiente produce salida no exitosa al evaluar límites. Una alerta de throttling exige respetar la pausa del proveedor.
+
+`-otlp` genera una solicitud OTLP/HTTP JSON por línea para un colector autorizado. No configura una red, una alarma externa ni una entrega continua. Para uso y costes por ticket consulta el ledger con `minka report -state "$STATE" -id "$RUN"` y `minka trace -state "$STATE" -id "$RUN"`. No conviertas una reserva en gasto ni deduzcas coste de las duraciones HTTP. Se requiere un entorno de staging con ventana, destinatario y presupuesto aprobados para demostrar la entrega de alertas y el SLO operativo.
+
 ## Copia privada de la consola y los proyectos
 
 El comando `snapshot` cubre la consola SQLite v7 y sus ledgers locales v5. Detén la consola y cualquier proceso que use esos ledgers. Si queda un journal o una escritura pendiente, recupera primero el estado con la versión que lo creó. No borres archivos de recuperación. Usa un volumen privado cifrado, con propietario de servicio y directorio padre 0700. Conserva la huella en un registro de confianza separado del archivo.

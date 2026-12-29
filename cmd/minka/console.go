@@ -103,9 +103,10 @@ func legacyIngress(args []string) bool {
 	return false
 }
 
-func serveConsole(ctx context.Context, args []string) error {
+func serveConsole(ctx context.Context, args []string) (result error) {
 	f := flag.NewFlagSet("serve", flag.ContinueOnError)
 	state := f.String("state", defaultConsole, "private control-plane directory")
+	observe := f.String("observe", "", "record a bounded local HTTP window to a new private file")
 	mode := f.String("mode", "local", "local or hosted")
 	openBrowser := f.Bool("open-browser", false, "open the local embedded console using the system browser")
 	listen := f.String("listen", "127.0.0.1:8443", "explicit IP and port, use 127.0.0.1:0 for a free port")
@@ -178,7 +179,20 @@ func serveConsole(ctx context.Context, args []string) error {
 	if _, e = service.RecoverAdmissions(ctx); e != nil {
 		return errors.New("unable to reconcile committed local tickets")
 	}
-	server := http.Server{Handler: service, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
+	var handler http.Handler = service
+	if *observe != "" {
+		file, window, err := observeFile(*observe)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if errors.Join(window.Close(), file.Sync(), file.Close()) != nil {
+				result = errors.Join(result, errors.New("HTTP observation incomplete"))
+			}
+		}()
+		handler = window.Handler(service)
+	}
+	server := http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0),
 		BaseContext: func(net.Listener) context.Context { return ctx },
 		TLSConfig:   &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair}}}

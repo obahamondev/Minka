@@ -70,7 +70,7 @@ func main() {
 	bootstrap := cmd("user", "init", "-state", "control", "-name", "operator", "-password-stdin")
 	bootstrap.Stdin = strings.NewReader(password + "\n")
 	must(bootstrap.Run())
-	srv := cmd("serve", "-listen", "127.0.0.1:0", "-state", "control")
+	srv := cmd("serve", "-listen", "127.0.0.1:0", "-state", "control", "-observe", "http.jsonl")
 	out, e := srv.StdoutPipe()
 	must(e)
 	must(srv.Start())
@@ -269,6 +269,23 @@ func main() {
 	request(api+"/session", nil, "", 200)
 	must(srv.Process.Signal(os.Interrupt))
 	must(srv.Wait())
+	// Exercise the sealed window through the packaged CLI. The existing test
+	// client deadline bounds this sample only. It is not a production SLO.
+	window := read(filepath.Join(dir, "http.jsonl"))
+	measure := func(args ...string) []byte {
+		report := cmd(append([]string{"service-report", "-commit", v["commit"].(string), "-digest", digest(window)}, args...)...)
+		report.Stdin = bytes.NewReader(window)
+		out, err := report.Output()
+		must(err)
+		return out
+	}
+	summary := jsonObject(measure("-min-success", "1", "-error-bps", "0", "-p95-ms", "10000"))
+	check(summary["state"] == "within_sample_limits" && summary["streams"].(float64) >= 1 && summary["unauthorized_or_forbidden"].(float64) >= 6, "missing service observations")
+	spans := measure("-otlp")
+	check(bytes.Count(spans, []byte(`"resourceSpans"`)) == int(summary["responses"].(float64)), "lost spans")
+	for _, s := range []string{password, csrf, scope, base, "__Host-minka", "/api/v1/"} {
+		check(s != "" && !bytes.Contains(window, []byte(s)) && !bytes.Contains(spans, []byte(s)), "raw HTTP data in traces")
+	}
 	checkpoint := func(args ...string) obj {
 		out, err := cmd(append([]string{"snapshot"}, args...)...).Output()
 		must(err)
@@ -308,5 +325,5 @@ func main() {
 	post(api+"/auth/logout", obj{})
 	must(reader.Process.Signal(os.Interrupt))
 	must(reader.Wait())
-	fmt.Println(string(data(obj{"snapshot_digest": pin, "restored_session": 401, "restored_same_design_and_run": true, "operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "archive_digest": digest(zipData), "archive_verified": true, "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "retired_session": 401, "revoked_session": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
+	fmt.Println(string(data(obj{"http_sample": summary, "otlp_redaction_checked": true, "snapshot_digest": pin, "restored_session": 401, "restored_same_design_and_run": true, "operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "archive_digest": digest(zipData), "archive_verified": true, "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "retired_session": 401, "revoked_session": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
 }
