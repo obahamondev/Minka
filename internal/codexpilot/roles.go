@@ -36,11 +36,15 @@ func policy(item domain.Item, b domain.Budget, cfg Config) (engine.AgentPolicy, 
 	if e != nil {
 		return engine.AgentPolicy{}, e
 	}
-	project := phase.Policy{Project: item.Project, Base: engine.Base, Target: "local", AllowedFiles: []string{"main.go"}, Budget: b}
+	return rolePolicy(item.Project, item.Revision, checks, b, cfg)
+}
+
+func rolePolicy(projectID, revision string, checks []pilot.Criterion, b domain.Budget, cfg Config) (engine.AgentPolicy, error) {
+	project := phase.Policy{Project: projectID, Base: engine.Base, Target: "local", AllowedFiles: []string{"main.go"}, Budget: b}
 	for _, c := range checks {
 		project.AllowedChecks = append(project.AllowedChecks, c.Check)
 	}
-	fixed, e := json.Marshal(object{"Project": item.Project, "Base": engine.Base, "Revision": item.Revision, "Budget": b, "Criteria": criteria(checks), "Data": "none", "Migration": "none", "MigrationCheck": "", "ForwardFix": "", "Build": "go-binary", "Artifact": "binary", "Target": "local", "Runtime": "go", "Staging": "local", "Production": "", "CostMicros": 0, "Risk": "low", "NewScope": false, "NewRegion": false, "ProductionChange": false, "Destructive": false})
+	fixed, e := json.Marshal(object{"Project": projectID, "Base": engine.Base, "Revision": revision, "Budget": b, "Criteria": criteria(checks), "Data": "none", "Migration": "none", "MigrationCheck": "", "ForwardFix": "", "Build": "go-binary", "Artifact": "binary", "Target": "local", "Runtime": "go", "Staging": "local", "Production": "", "CostMicros": 0, "Risk": "low", "NewScope": false, "NewRegion": false, "ProductionChange": false, "Destructive": false})
 	if e != nil {
 		return engine.AgentPolicy{}, e
 	}
@@ -69,12 +73,16 @@ func exact(raw []byte, v any) bool {
 	return json.Unmarshal(raw, &got) == nil && json.Unmarshal(encoded, &want) == nil && reflect.DeepEqual(got, want)
 }
 func validateSpec(item domain.Item, b domain.Budget, raw []byte) error {
-	var d phase.Design
 	checks, e := pilot.Contract(item)
 	if e != nil {
 		return e
 	}
-	if !exact(raw, &d) || d.Project != item.Project || d.Revision != item.Revision || d.Base != engine.Base || d.Target != "local" || d.Artifact != "binary" || d.Build != "go-binary" || d.Runtime != "go" || d.Data != "none" || d.Migration != "none" || d.Staging != "local" || d.Production != "" || d.NewScope || d.NewRegion || d.ProductionChange || d.Destructive || d.Risk != "low" || d.CostMicros == nil || *d.CostMicros != 0 || !reflect.DeepEqual(d.Budget, b) || !slices.Equal(d.Criteria, criteria(checks)) || len(d.Tasks) != 1 {
+	return validateAnswer(item.Project, item.Revision, b, checks, raw)
+}
+
+func validateAnswer(project, revision string, b domain.Budget, checks []pilot.Criterion, raw []byte) error {
+	var d phase.Design
+	if !exact(raw, &d) || d.Project != project || d.Revision != revision || d.Base != engine.Base || d.Target != "local" || d.Artifact != "binary" || d.Build != "go-binary" || d.Runtime != "go" || d.Data != "none" || d.Migration != "none" || d.Staging != "local" || d.Production != "" || d.NewScope || d.NewRegion || d.ProductionChange || d.Destructive || d.Risk != "low" || d.CostMicros == nil || *d.CostMicros != 0 || !reflect.DeepEqual(d.Budget, b) || !slices.Equal(d.Criteria, criteria(checks)) || len(d.Tasks) != 1 {
 		return domain.ErrDenied
 	}
 	task := d.Tasks[0]

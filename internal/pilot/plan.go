@@ -43,7 +43,25 @@ func Contract(i domain.Item) ([]Criterion, error) {
 	if i.Disposition() != "ready" || len(i.BlockedBy) > 0 {
 		return nil, domain.ErrWait
 	}
-	m := endpoint.FindStringSubmatch(i.Body)
+	return parseRequirement(i.Body)
+}
+
+// ReviewRequirement checks exact text and fingerprints the independent
+// tests without constructing a ticket or authorizing any work.
+func ReviewRequirement(text string) ([]Criterion, string, error) {
+	checks, err := parseRequirement(text)
+	if err != nil {
+		return nil, "", err
+	}
+	source, err := testSource(checks)
+	if err != nil {
+		return nil, "", err
+	}
+	return checks, domain.Hash(source), nil
+}
+
+func parseRequirement(text string) ([]Criterion, error) {
+	m := endpoint.FindStringSubmatch(text)
 	if m == nil {
 		return nil, fmt.Errorf("unsupported requirement, needs input: %w", domain.ErrWait)
 	}
