@@ -52,3 +52,6 @@ Google and Microsoft discovery uses the fixed issuer and validates the token, au
 ## Verification boundary
 
 `go test -race ./internal/loginprovider` exercises discovery, a signed local ID token and JWKS, nonce and issuer checks, wrong tenant, stale or wrong audience, PKCE, GitHub ID lookup, scope rejection, redirects and private-file validation. The transport is in memory. Real app registration, provider consent, hosted callback routing and a live user sign-in require operator-provisioned clients and a separate approved test.
+
+## Release acceptance revision 03
+[R3](production-readiness.md#r3--identity-onboarding-and-tracker-sync) requires real authorized Google, GitHub and Microsoft sign-in, callback, session and tenant authorization checks with explicitly provisioned clients. If a provider is not configured or approved, show unavailable/needs setup, never a fake authorization or raw token.

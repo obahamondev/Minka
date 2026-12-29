@@ -124,3 +124,6 @@ external to this contract. No live inference is exercised by the tests.
 
 Run `go test -race ./internal/guidance` for change routing, dependency impact,
 evidence replay, cross-workspace rejection and advisory limits.
+
+## Release acceptance revision 03
+[R4](production-readiness.md#r4--governance-and-recovery) requires real actor/revision approval, risk and cost provenance, persisted change proposals, deterministic event summaries and safe recovery. Scope Guardian remains advisory. No approval or policy grant can be inferred from model output.
