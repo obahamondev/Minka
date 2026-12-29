@@ -93,10 +93,22 @@ The identity, onboarding and review paths are covered by `TestCredentialsAndCall
 
 ### Scoped evidence and packaging
 
-[Activity projection](../internal/console/activity.go) exposes per-revision state time, attempt evidence and ticket-wide accounting. `TestObserveSeparatesRevisionFromTicket` checks settled versus reserved totals across revisions. `TestActivityFromScopedLedger` and `TestPublicAttemptProjection` check access revocation, clock skew, subcounts and removal of private provider fields. The [static Linux package](operator-kit.es.md) contains a loopback smoke tool. Live inference, provider billing, hosted observability and integrated monitoring views still require independent verification.
+[Activity projection](../internal/console/activity.go) exposes per-revision state time, attempt evidence and ticket-wide accounting. `TestObserveSeparatesRevisionFromTicket` checks settled versus reserved totals across revisions. `TestActivityFromScopedLedger` and `TestPublicAttemptProjection` check access revocation, clock skew, subcounts and removal of private provider fields. The [static Linux package](operator-kit.es.md) contains a loopback smoke tool. Monitoring renders recorded events and costs only when supplied. Live billing, hosted observability and a complete supervised run still require independent verification.
 
 ## Operational product release · 29 December 2026
 [Release acceptance SPEC-18 revision 03](specs/production-readiness.md) supersedes the earlier fixture-only milestone as the delivery objective. R1, R2, R3, R4 and R5 remain pending unless their specific live evidence is recorded. Maintain a release matrix with exact commit, real model/session usage, real tracker/identity checks, authenticated UI interaction, audit/recovery evidence, CI run and the isolated workload deployment URL/receipt. Never upgrade historical synthetic/fixture tests or static demos into live evidence.
 
 ### Revision 04: real multi-component catalog
 R5 accepts a new catalog application delivery only when the approved candidate is actually deployed with Vercel frontend and Go API, separate Supabase PostgreSQL and private storage, authenticated synthetic CRUD and storage smoke, authorization denial and persistence verified. The bounded stateless PILOT-42 is R1 preflight evidence, not this release.
+
+## Release evidence register
+
+Each entry points to the workflow that exercised that path. A green check covers only the named inputs. No cloud deployment, live tracker mutation or model turn is triggered by these checks.
+
+| Gate | Recorded evidence | Required next evidence |
+| --- | --- | --- |
+| R1 | [Portable protocol and import checks](https://github.com/obahamondev/Minka/actions/runs/52475529386) on `aeb7bae`. The [operator path](pilot-execution.md) requires a reviewed manifest and a distinct development turn. | A complete, reviewed receipt with separate turns and independent CI for the model candidate. Keep the Linux worker decision separate. |
+| R2 | [Chrome and Go](https://github.com/obahamondev/Minka/actions/runs/52474426904) on `fa38ddb`. A real HTTPS session admitted one synthetic ticket, recovered its preview, exported scoped events and validated the board and map. | Reconcile a real worker-led run through the same authenticated UI. |
+| R3 | [Two accounts](https://github.com/obahamondev/Minka/actions/runs/52473022102) on `5310243`. Denial before grant, role update, access revocation and SSE termination. [Tracker tests](https://github.com/obahamondev/Minka/actions/runs/52474426847) use controlled HTTP responses. | Register each login app, grant separate minimal tracker access to a designated test target and record consent, sync, change and revocation. |
+| R4 | [Authenticated browser review](https://github.com/obahamondev/Minka/actions/runs/52473022102) exercises creator preview and independent approval of a revision. [Go checks](https://github.com/obahamondev/Minka/actions/runs/52474426847) cover stale, replayed and blocked edits. | Reconcile recovery and metering against a supervised run with actual outputs. |
+| R5 | [PostgreSQL isolation](https://github.com/obahamondev/Minka/actions/runs/52475529386) and [adapter validation](https://github.com/obahamondev/Minka/actions/runs/52475529394) on `aeb7bae`. Candidate, staging and authenticated smoke jobs were skipped. | [Generate CAT-18](catalog-execution.md), validate its exact commit, review the release inventory and verify two-user persistence and private file access on the isolated target. |

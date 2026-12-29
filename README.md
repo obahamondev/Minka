@@ -9,7 +9,7 @@ Minka records which requirement, source revision and test result belong together
 
 **[Read the engineering case study](docs/case-study.md)** · [Presentation PDF](docs/Minka-case-study.pdf) · [Saved local receipt](docs/sample/receipt.json) · [Hosted CI receipt](docs/sample/ci.json)
 
-**Current scope.** The four-step example runs locally without credentials. The supervised Codex ticket is awaiting an authorized worker. The TLS control API accepts scoped local tickets and serves review documents. [Tracker connections and first-issue recovery](docs/specs/trackers.md#private-control-api) are opt-in and tested with synthetic HTTP responses. The integrated console awaits the supervised pilot. Cloud delivery is experimental. No production deployment is claimed.
+**What you can run.** The [embedded English and Spanish console](docs/console-ui.md) serves the Go API, local accounts, workspace membership, the board, scoped review documents and event history over one HTTPS origin. The default service queues work with execution disabled. [Provider connections](docs/specs/trackers.md#private-control-api) require separate grants. The [portable model pilot](docs/pilot-execution.md), [strict Linux worker](docs/specs/worker.md) and [catalog release](docs/catalog-execution.md) have independent gates. See [release evidence](docs/acceptance.md#release-evidence-register) for verified paths and outstanding checks.
 
 [Guía en español](docs/demo.es.md) · [Instalación, operación y recuperación](docs/operations.es.md) · [Acceptance and evidence for all 17 inputs](docs/acceptance.md)
 
@@ -19,17 +19,21 @@ The [CAT-17 source](testdata/catalog-design.json) is a single synthetic architec
 
 [Architecture](docs/sample/catalog/architecture.svg) · [Data model](docs/sample/catalog/data-model.svg) · [Functional overview](docs/sample/catalog/functional.md) · [Technical spec](docs/sample/catalog/spec.md) · [Manifest](docs/sample/catalog/review-manifest.json)
 
-## Start the private control API
+## Launch the private console
+
+On Linux with Go 1.26.12, CGO, a C compiler, jq, readelf and Node 24, start from a clean checkout. For native macOS use the [native build instructions](docs/console-ui.md#native-build-boundary).
 
 ```sh
 go mod download
+go mod verify
+(cd frontend && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
 bash ci/prepare-operator.sh
-go run ci/check-console.go -operator ./bin/minka
+go run ci/check-console.go -require-ui -operator ./bin/minka
 ```
 
-The smoke program runs the packaged executable outside the source tree, generates an ephemeral account, verifies the loopback certificate, checks one durable local admission, fetches ten hash-checked files and verifies SSE resume and logout. It deletes its private temporary state on exit. For a persistent installation follow the [account and API guide](docs/console.md). No user registration, account linking, issue writing or agent execution is enabled implicitly. The operator supervisor remains a [separate Linux service](docs/specs/worker.md#installing-the-linux-supervisor).
+The smoke program runs the packaged executable outside the source tree, generates an ephemeral account, verifies the loopback certificate, checks one durable local admission, fetches ten hash-checked files and verifies SSE resume and logout. It deletes its private temporary state on exit. For persistent use, [create a private owner](docs/console.md#persistent-local-account) and run `./bin/minka serve`. Add `-open-browser` to launch the local system browser. Verify the server certificate first. No user registration, account linking, issue writing or agent execution is enabled implicitly. The operator supervisor remains a [separate Linux service](docs/specs/worker.md#installing-the-linux-supervisor).
 
-For a private Linux AMD64 handoff, [build the offline kit](docs/operator-kit.es.md) with `bash ci/package-operator.sh` from a clean checkout after downloading the locked modules. The [activity endpoint](docs/console.md#inspect-recorded-activity) returns recorded state changes, attempts and the source of usage data.
+For a private Linux AMD64 handoff, [build the offline kit](docs/operator-kit.es.md) with `bash ci/package-operator.sh` from a clean checkout after installing the locked Go and frontend dependencies. The [activity endpoint](docs/console.md#inspect-recorded-activity) returns recorded state changes, attempts and the source of usage data.
 
 ## Development evidence
 

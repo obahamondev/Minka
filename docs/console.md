@@ -1,16 +1,17 @@
 # Private control API
 
-The service is a Go binary with embedded workflow definitions, SQL migrations and a brand icon. It serves the REST API, scoped event streams and compiler-generated review documents on one HTTPS origin. The integrated Nuxt workspace remains gated on a verified pilot. Root and readiness return JSON. The worker, signer, checker and provider authentication are separate.
+The service is a Go binary with embedded workflow definitions, SQL migrations and a brand icon. It serves the REST API, scoped event streams and compiler-generated review documents on one HTTPS origin. A [console build](console-ui.md) serves Nuxt at `/` and JSON at `/api/v1/capabilities` and `/readyz`. Source-only binaries report `ui=false` and return capabilities at `/`. The worker, signer, checker and provider authentication are separate.
 
 ## Reproduce the local check
 
-Use Linux with Git, Go 1.26.12, a C compiler, SQLite build prerequisites, readelf and jq. Start from a clean checkout. The Go smoke program is optional after installation.
+Use Linux with Git, Go 1.26.12, a C compiler, SQLite build prerequisites, readelf, jq and Node 24. Start from a clean checkout. The Go smoke program is optional after installation.
 
 ```sh
 go mod download
 go mod verify
+(cd frontend && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
 bash ci/prepare-operator.sh
-go run ci/check-console.go -operator ./bin/minka
+go run ci/check-console.go -require-ui -operator ./bin/minka
 ```
 
 Expect one local queued ticket, seven phases, ten verified files, a resumed SSE stream, HTTP 401 on export after logout and zero provider turns. The [smoke program](../ci/check-console.go) uses a random temporary identity and a new working directory. It validates the server certificate. It does not read account settings or use third-party credentials.
@@ -28,6 +29,8 @@ printf '%s\n' "$MINKA_INPUT" | ./bin/minka user init -name owner -password-stdin
 unset MINKA_INPUT
 ./bin/minka serve
 ```
+
+The optional `serve -open-browser` command launches only the bound numeric loopback HTTPS origin in local mode when the bundle is present. It preserves browser trust checks. Hosted mode rejects the flag before opening state.
 
 The first operator action creates one local account. A second `init` is rejected. Each workspace belongs to its creator. Use `user add` with the same private input method to provision additional identities. Provisioning alone grants no workspace or project access. `user revoke -name NAME` revokes all active sessions for that account. It does not remove the account.
 
@@ -55,6 +58,10 @@ Prefix all routes with `/api/v1`. Always use HTTPS. POST requests require the ex
 6. `GET /events?cursor=CURSOR` streams ordered metadata from the same project. Use `Last-Event-ID` on reconnect. `once=1` returns a bounded page. Reload a snapshot on a gap, HTTP 410 or a reset event. For snapshots with `next_after`, continue with `after` and `at` set to the returned ID and cursor. Revoked or expired readers lose access. Events contain public identifiers and evidence hashes. Token counts, cost and ETA remain unavailable without measurements.
 7. `POST /tickets/{ticket}/designs` accepts `origin` set to `manual`, the current `revision`, `revision_digest`, `policy_digest` and the typed `design`. Match the pinned project, `rN` revision, budget, branch base, checks and paths. The requirement is the space-joined ticket requirements. Criteria IDs start at `AC-01` and their expected outcomes must match the confirmed criteria in order. [The smoke example](../ci/check-console.go) supplies all fields. A different package cannot overwrite that revision. The response includes protected reader, manifest and download links. A read rechecks membership, revision, file allowlist and each digest. Treat downloads as confidential copies.
 8. `POST /tickets/{ticket}/guidance` accepts `revision`, `revision_digest` and a `message` with optional `justification`, `restart_node` and revised `after` criteria. A compatible question can return the current criteria with no state change. Input requests and material proposals appear in `GET /inbox`. Submit `revision`, exact `subject`, `decision`, `reason` and any `answer` to `POST /inbox/{id}/decision`. A requester answers their own input request. For a change or design, a different authorized owner or admin may approve or reject. Approval preserves the prior revision and its evidence. For material changes, review the proposed package and semantic diff before approval. `GET /tickets/{ticket}/revisions` and `?revision=N` retain history.
+
+9. `GET /tickets/{ticket}/governance` supplies current authority and pinned context. Only an authorized creator can `POST /tickets/{ticket}/transitions/preview` with `revision`, `revision_digest`, `message`, `justification` and `transition` containing `from`, `to`, `run_version` and `policy_digest`. A repeat requires `repeat_current=true`. Hard gates withhold the preview digest. To request independent review, submit the same body to `POST /tickets/{ticket}/transitions` with `accepted=true` and the exact `preview_digest`. The ledger stays authoritative. A stale proposal returns 409.
+10. Read scoped public event metadata using `GET /timeline`. Admins can `POST /timeline/export` with the exact `through` cursor and sorted `sequences` from the current page. The server rechecks scope and sequence membership. This is a filtered JSON export of evidence identifiers. It excludes private logs, tool arguments and model reasoning.
+11. `GET /tracker/bindings` lists available actor grants. Connection checks and `POST /tracker/sync` require explicit consent. Use `GET /tracker/sync` to inspect recorded sync progress. Recover a saved preview via `GET /tickets/preview`. Follow the [tracker contract](specs/trackers.md) for confirmation, reconciliation and incident handling.
 
 The console admits into an intake-only engine profile. It cannot issue a developer permit, claim the technical gate for an agent, promote a release or deploy. There is no direct stage mutation endpoint. A manual document review records intent only. A real worker must independently observe and authorize the pinned SPEC manifest. See [the operator prerequisites](specs/worker.md#installing-the-linux-supervisor).
 
