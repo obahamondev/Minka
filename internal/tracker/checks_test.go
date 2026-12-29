@@ -11,10 +11,11 @@ import (
 func TestHeadReviewAndCheckBinding(t *testing.T) {
 	head := "431dff1773ff8d991c3494966511c099733a6c0e"
 	base := "18aa8b079a5f5f251788b77a7f87091be63d31f0"
-	for _, mode := range []string{"pass", "other-app", "moved-head", "skipped", "old-review", "changes"} {
+	for _, mode := range []string{"pass", "other-app", "moved-head", "skipped", "old-review", "changes", "changed-review"} {
 		t.Run(mode, func(t *testing.T) {
 			c := github()
 			reads := 0
+			reviewReads := 0
 			c.Transport = transport(func(r *http.Request) (*http.Response, error) {
 				if r.Method != "GET" {
 					t.Fatal("mutation")
@@ -26,7 +27,8 @@ func TestHeadReviewAndCheckBinding(t *testing.T) {
 						sha = base
 					}
 					extra := ""
-					if mode == "changes" {
+					reviewReads++
+					if mode == "changes" || mode == "changed-review" && reviewReads > 1 {
 						extra = `,{"id":34,"state":"CHANGES_REQUESTED","user":{"id":4}}`
 					}
 					return reply(200, fmt.Sprintf(`[{"id":33,"state":"APPROVED","commit_id":%q,"user":{"id":4}}%s]`, sha, extra)), nil

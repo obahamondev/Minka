@@ -109,22 +109,32 @@ func (c Client) Pull(ctx context.Context, n int, sha, spec string, p ReviewPolic
 	if e != nil {
 		return out, e
 	}
-	var reviews []struct {
+	type review struct {
 		ID     int64
 		User   struct{ ID int64 }
 		State  string
 		Commit string `json:"commit_id"`
 	}
-	if e = c.call(ctx, "GET", path+"/reviews?per_page=100", nil, &reviews, false); e != nil {
+	readReviews := func() ([]review, error) {
+		var list []review
+		if err := c.call(ctx, "GET", path+"/reviews?per_page=100", nil, &list, false); err != nil {
+			return nil, err
+		}
+		if len(list) >= 100 {
+			return nil, domain.ErrWait
+		}
+		return list, nil
+	}
+	reviews, e := readReviews()
+	if e != nil {
 		return out, e
 	}
-	if len(reviews) >= 100 {
-		return out, domain.ErrWait
-	}
+	seen := map[int64]bool{}
 	for _, required := range p.Reviewers {
-		if required <= 0 || required == pr.User.ID {
+		if required <= 0 || required == pr.User.ID || seen[required] {
 			return out, Denied
 		}
+		seen[required] = true
 		approved := false
 		for _, review := range reviews {
 			if review.User.ID == required && review.State != "COMMENTED" && review.State != "PENDING" {
@@ -138,6 +148,13 @@ func (c Client) Pull(ctx context.Context, n int, sha, spec string, p ReviewPolic
 	checks, e := c.Checks(ctx, sha, p.Checks)
 	if e != nil {
 		return out, e
+	}
+	updated, e := readReviews()
+	if e != nil {
+		return out, e
+	}
+	if domain.Key(updated) != domain.Key(reviews) {
+		return out, domain.ErrStale
 	}
 	again, e := read()
 	if e != nil {

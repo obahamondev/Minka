@@ -27,6 +27,7 @@ minka restore -from DIR -out NEW_DIR -digest SHA256
 minka doctor [-worker PRIVATE_PROFILE] [-json]
 minka codex run -worker PROFILE -ticket FILE [-state DIR]
 minka codex approve|reject -worker PROFILE -ticket FILE -id RUN -subject DIGEST -actor ALIAS -decision ID [-state DIR]
+minka review -binding FILE -policy FILE -pr NUMBER -sha HEAD -base BASE -spec DIGEST [-public-read]
 minka ci -repo OWNER/REPO -run ID -sha COMMIT [-branch BRANCH]
 minka poll -binding FILE -base SHA [-state DIR] [-public-read]
 minka refresh -binding FILE -id RUN [-state DIR] [-public-read]

@@ -35,6 +35,9 @@ func run(ctx context.Context, args []string) error {
 		}
 		return version()
 	}
+	if args[0] == "review" {
+		return review(ctx, args[1:])
+	}
 	if args[0] == "ci" {
 		return developmentCI(ctx, args[1:])
 	}
