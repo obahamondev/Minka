@@ -18,14 +18,18 @@ func phaseFor(id string) string {
 	switch id {
 	case "intake", "triage", "implement":
 		return id
+	case "investigate", "split_gate", "split", "children":
+		return "triage"
 	case "spec", "spec_gate":
 		return "spec"
 	case "qa_plan", "qa_execute", "review", "ci", "ci_merge_gate", "merge":
 		return "qa_review"
-	case "post_merge_ci", "build":
+	case "post_merge_ci", "build", "local_build":
 		return "build"
-	default:
+	case "staging", "verify_staging", "promotion_gate", "production", "verify_production", "rollback", "verify_rollback":
 		return "deploy"
+	default:
+		return ""
 	}
 }
 func (q *request) nodes(run *store.Run) []object {
@@ -107,8 +111,17 @@ func snapshot(q *request) (any, error) {
 		}
 		list = append(list, row)
 	}
+	if e = rows.Close(); e != nil {
+		return nil, e
+	}
+	if e = rows.Err(); e != nil {
+		return nil, e
+	}
+	if e = q.projectStages(list); e != nil {
+		return nil, e
+	}
 	out["tickets"] = list
-	return out, rows.Err()
+	return out, nil
 }
 
 func (q *request) summary(t Ticket) (guidance.Summary, error) {
@@ -198,6 +211,7 @@ func inspect(q *request) (any, error) {
 			return nil, e
 		}
 		run = obs.Run
+		out["phase"] = runStage(run)
 		out["usage"] = usageView(obs.Budget)
 		out["state_seconds"] = intervals(obs.Events, q.now)
 		out["activity"] = fmt.Sprintf("%s/workspaces/%s/projects/%s/tickets/%s/activity?revision=%d", api, q.w, q.p, q.t, t.Scope.Revision)

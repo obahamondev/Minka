@@ -27,6 +27,7 @@ type ReviewRequest struct {
 	Responder string          `json:"responder,omitempty"`
 }
 type proposal struct {
+	Stage             *stageImpact      `json:"transition,omitempty"`
 	RequestedNode     string            `json:"requested_node,omitempty"`
 	RequestedCriteria []string          `json:"requested_criteria,omitempty"`
 	PreviewDigest     string            `json:"preview_digest,omitempty"`

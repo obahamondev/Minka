@@ -14,6 +14,7 @@ import (
 const previewLifetime int64 = 900
 
 type guidanceInput struct {
+	Stage     *stageRequest `json:"transition,omitempty"`
 	Revision  int64         `json:"revision"`
 	Digest    string        `json:"revision_digest"`
 	Message   string        `json:"message"`
@@ -30,12 +31,20 @@ func (q *request) planGuidance(t Ticket, p Plan, v guidanceInput) (proposal, err
 	if e != nil {
 		return proposal{}, e
 	}
+	var stage *stageImpact
+	if v.Stage != nil {
+		stage, e = q.stageIntent(t, p, *v.Stage)
+		if e != nil {
+			return proposal{}, e
+		}
+		v.Restart = stage.Entry
+	}
 	req := guidance.Request{Message: v.Message, Justification: v.Reason, RestartNode: v.Restart, Before: t.Draft.Criteria, After: v.After}
 	impact, e := guidance.Plan(t.Scope, req, g)
 	if e != nil {
 		return proposal{}, e
 	}
-	prop := proposal{Message: v.Message, Justification: v.Reason, Impact: impact, RequestedNode: v.Restart, RequestedCriteria: v.After}
+	prop := proposal{Stage: stage, Message: v.Message, Justification: v.Reason, Impact: impact, RequestedNode: v.Restart, RequestedCriteria: v.After}
 	if impact.Kind != guidance.Change {
 		if v.Candidate != nil {
 			return proposal{}, domain.ErrInvalid
@@ -93,7 +102,7 @@ func (q *request) requirePreview(t Ticket, p Plan, prop proposal, v guidanceInpu
 	var created int64
 	// Scope and user use the same dimensions as request.once. Only the
 	// authenticated creator's recent previews at this exact ticket qualify.
-	scope := domain.Key("POST "+ticket+"/guidance/preview", q.r.URL.Path+"/preview")
+	scope := domain.Key(q.r.Pattern+"/preview", q.r.URL.Path+"/preview")
 	e := q.tx.QueryRow(`SELECT request_key,created FROM commands WHERE user_id=? AND scope=?
         AND created>? AND created<=? AND json_extract(CAST(result AS TEXT),'$.preview_digest')=? LIMIT 1`,
 		t.Creator, scope, q.now-previewLifetime, q.now, v.Preview).Scan(&key, &created)
@@ -131,12 +140,19 @@ func processGuidance(q *request, preview bool) (any, error) {
 		preview && (v.Preview != "" || v.Accepted) {
 		return nil, domain.ErrInvalid
 	}
+	transition := q.r.Pattern == "POST "+ticket+"/transitions/preview" || q.r.Pattern == "POST "+ticket+"/transitions"
+	if transition != (v.Stage != nil) || transition && (v.Reason == "" || v.Restart != "" || v.After != nil) {
+		return nil, domain.ErrInvalid
+	}
 	t, p, e := q.current(0)
 	if e != nil {
 		return nil, e
 	}
 	if v.Revision != t.Scope.Revision || v.Digest != t.Digest {
 		return nil, domain.ErrStale
+	}
+	if transition && t.Creator != q.who.User.ID {
+		return nil, domain.ErrDenied
 	}
 	if e = q.active(t, p); e != nil {
 		return nil, e
@@ -160,6 +176,19 @@ func processGuidance(q *request, preview bool) (any, error) {
 		}
 		out["budget"], out["warnings"], out["affected_outputs"] = ctx.Budget, ctx.Warnings, ctx.Outputs
 		out["remaining_checks"] = ctx.Remaining
+		if prop.Stage != nil {
+			if ctx.Budget.RunVersion != prop.Stage.Input.RunVersion {
+				return nil, domain.ErrStale
+			}
+			out["transition"] = prop.Stage
+			if len(prop.Stage.Blockers) > 0 {
+				if !preview {
+					return nil, domain.ErrWait
+				}
+				out["next"] = "resolve_blockers"
+				return out, nil
+			}
+		}
 		if kind == guidance.Change {
 			prop.Context = &ctx
 			out["proposed_draft"] = prop.Next
@@ -225,6 +254,9 @@ func (q *request) verifyChange(t Ticket, p Plan, prop proposal) error {
 		return domain.ErrStale
 	}
 	v := guidanceInput{Message: prop.Message, Reason: prop.Justification, Restart: prop.RequestedNode, After: prop.RequestedCriteria, Candidate: prop.Candidate}
+	if prop.Stage != nil {
+		v.Stage = &prop.Stage.Input
+	}
 	rebuilt, e := q.planGuidance(t, p, v)
 	if e != nil {
 		return e
@@ -232,6 +264,9 @@ func (q *request) verifyChange(t Ticket, p Plan, prop proposal) error {
 	context, e := q.reviewContext(t, p, rebuilt.Impact.Affected)
 	if e != nil {
 		return e
+	}
+	if rebuilt.Stage != nil && (len(rebuilt.Stage.Blockers) > 0 || context.Budget.RunVersion != rebuilt.Stage.Input.RunVersion) {
+		return domain.ErrStale
 	}
 	if len(context.Budget.Blockers) > 0 {
 		return domain.ErrWait

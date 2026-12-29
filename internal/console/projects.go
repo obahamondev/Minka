@@ -37,6 +37,8 @@ func (c *Server) routes() {
 	c.route("POST "+ticket+"/sync", "editor", issueAction(false))
 	c.route("POST "+ticket+"/publish", "editor", issueAction(true))
 	c.route("GET "+ticket+"/revisions", "viewer", revisions)
+	c.route("POST "+ticket+"/transitions/preview", "editor", previewGuidance)
+	c.route("POST "+ticket+"/transitions", "editor", guide)
 	c.route("POST "+ticket+"/guidance/preview", "editor", previewGuidance)
 	c.route("GET "+ticket+"/governance", "viewer", governance)
 	c.route("POST "+ticket+"/guidance", "editor", guide)
