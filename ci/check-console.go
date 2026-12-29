@@ -1,0 +1,167 @@
+//go:build ignore
+
+// Run with go run ci/check-console.go -operator ./bin/minka from the source
+// tree. The tested program runs in a new empty directory with a minimal
+// environment. A synthetic local ticket is the only work admitted.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+type obj = map[string]any
+
+func check(ok bool, msg string) {
+	if !ok {
+		panic(msg)
+	}
+}
+func must(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+func read(path string) []byte { data, e := os.ReadFile(path); must(e); return data }
+func digest(b []byte) string  { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
+func data(v any) []byte       { d, e := json.Marshal(v); must(e); return d }
+func jsonObject(b []byte) obj { var v obj; must(json.Unmarshal(b, &v)); return v }
+
+func main() {
+	bin := flag.String("operator", "./bin/minka", "trusted operator binary to verify")
+	flag.Parse()
+	exe, e := filepath.Abs(*bin)
+	must(e)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	dir, e := os.MkdirTemp("", "minka-check-")
+	must(e)
+	defer os.RemoveAll(dir)
+	cmd := func(args ...string) *exec.Cmd {
+		c := exec.CommandContext(ctx, exe, args...)
+		c.Dir = dir
+		c.Env = []string{"HOME=" + dir, "LANG=C"}
+		return c
+	}
+	version, e := cmd("version").Output()
+	must(e)
+	v := jsonObject(version)
+	check(v["modified"] == false && v["commit"] != "", "missing clean commit")
+	password := rand.Text()
+	bootstrap := cmd("user", "init", "-state", "control", "-name", "operator", "-password-stdin")
+	bootstrap.Stdin = strings.NewReader(password + "\n")
+	must(bootstrap.Run())
+	srv := cmd("serve", "-listen", "127.0.0.1:0", "-state", "control")
+	out, e := srv.StdoutPipe()
+	must(e)
+	must(srv.Start())
+	defer func() {
+		if srv.ProcessState == nil {
+			_ = srv.Process.Signal(os.Interrupt)
+			_ = srv.Wait()
+		}
+	}()
+	line, e := bufio.NewReader(out).ReadString('\n')
+	must(e)
+	fields := strings.Fields(line)
+	check(len(fields) > 3 && strings.HasPrefix(fields[2], "https://127.0.0.1:"), "not a loopback endpoint")
+	base := fields[2]
+	pool := x509.NewCertPool()
+	check(pool.AppendCertsFromPEM(read(filepath.Join(dir, "control", "loopback.crt"))), "missing loopback certificate")
+	jar, e := cookiejar.New(nil)
+	must(e)
+	transport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: pool}}
+	defer transport.CloseIdleConnections()
+	client := http.Client{Jar: jar, Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	csrf := ""
+	request := func(path string, body any, key string, status int) []byte {
+		method := "GET"
+		var input io.Reader
+		if body != nil {
+			method = "POST"
+			input = bytes.NewReader(data(body))
+		}
+		r, e := http.NewRequestWithContext(ctx, method, base+path, input)
+		must(e)
+		if method == "POST" {
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", base)
+			r.Header.Set("X-CSRF-Token", csrf)
+			r.Header.Set("Idempotency-Key", key)
+		}
+		resp, e := client.Do(r)
+		must(e)
+		defer resp.Body.Close()
+		check(resp.TLS != nil && len(resp.TLS.VerifiedChains) > 0 && resp.StatusCode == status, fmt.Sprintf("%s HTTP %d, expected %d", path, resp.StatusCode, status))
+		raw, e := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		must(e)
+		return raw
+	}
+	post := func(path string, body any) obj { return jsonObject(request(path, body, rand.Text(), 200)) }
+	get := func(path string) obj { return jsonObject(request(path, nil, "", 200)) }
+	check(get("/healthz")["status"] == "ok" && get("/readyz")["worker"] == false, "readiness")
+	const api = "/api/v1"
+	request(api+"/session", nil, "", 401)
+	csrf = post(api+"/auth/login", obj{"name": "operator", "password": password})["csrf"].(string)
+	check(get(api + "/onboarding")["next"] == "create_or_select_workspace", "first session")
+	w := post(api+"/workspaces", obj{"name": "Study"})["workspace"].(string)
+	scope := api + "/workspaces/" + w + "/projects"
+	p := post(scope, obj{"name": "Catalog"})["project"].(string)
+	scope += "/" + p
+	d := jsonObject(read("testdata/catalog-design.json"))
+	policy := jsonObject(read("testdata/catalog-policy.json"))
+	budget := d["Budget"].(obj)
+	cfg := obj{"tracker": "local", "repository": "example/catalog", "branch": "main", "base_sha": d["Base"], "target": d["Target"], "model": "operator-choice", "build": d["Build"], "approval": "manual", "max_turns": budget["Turns"], "max_tokens": budget["Tokens"], "max_seconds": budget["Seconds"], "max_cloud_usd": 0, "allowed_checks": policy["AllowedChecks"], "allowed_files": policy["AllowedFiles"]}
+	plan := post(scope+"/configure", obj{"expected_version": 0, "config": cfg})["plan"].(obj)
+	var criteria []any
+	for _, c := range d["Criteria"].([]any) {
+		criteria = append(criteria, c.(obj)["Expected"])
+	}
+	draft := obj{"title": "Catalog lookup", "context": "Synthetic design review", "requirements": []any{d["Requirement"]}, "criteria": criteria}
+	preview := post(scope+"/tickets/preview", obj{"expected_version": 1, "draft": draft})
+	confirm := obj{"digest": preview["digest"]}
+	id := post(scope+"/tickets/confirm", confirm)["ticket"].(string)
+	check(post(scope+"/tickets/confirm", confirm)["ticket"] == id, "duplicate admission")
+	path := scope + "/tickets/" + id
+	view := get(path)
+	check(view["run_state"] == "queued" && view["worker_authorized"] == false && len(view["phases"].([]any)) == 7, "unexpected workflow progress")
+	snap := get(scope + "/snapshot")
+	check(len(snap["tickets"].([]any)) == 1, "duplicate projection")
+	d["Project"] = p
+	submitted := post(path+"/designs", obj{"origin": "manual", "revision": 1, "revision_digest": view["ticket"].(obj)["revision_digest"], "policy_digest": plan["digest"], "design": d})
+	links := submitted["proposal"].(obj)["links"].(obj)
+	reviewURL := links["manifest_url"].(string)
+	raw := request(reviewURL, nil, "", 200)
+	check(digest(raw) == links["manifest"], "manifest mismatch")
+	files := jsonObject(raw)["artifacts"].(obj)
+	check(len(files) == 10, "expected all ten files")
+	for name, f := range files {
+		b := request(strings.TrimSuffix(reviewURL, "review-manifest.json")+name, nil, "", 200)
+		check(digest(b) == f.(obj)["sha256"], "file digest mismatch")
+	}
+	cursor := snap["cursor"].(string)
+	replay := request(scope+"/events?once=1&cursor="+cursor, nil, "", 200)
+	check(bytes.Contains(replay, []byte("manual_design_imported")) && !bytes.Contains(replay, []byte("revision_recorded")), "unexpected SSE replay")
+	csrf = post(api+"/auth/renew", obj{})["csrf"].(string)
+	post(api+"/auth/logout", obj{})
+	request(reviewURL, nil, "", 401)
+	must(srv.Process.Signal(os.Interrupt))
+	must(srv.Wait())
+	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "sse": "resumed", "logged_out_export": 401, "worker_authorized": false, "provider_turns": 0})))
+}

@@ -5,6 +5,7 @@ bash ci/prepare-operator.sh
 head="$(git rev-parse HEAD)"
 test "$head" = "$GITHUB_SHA"
 bin/minka version | jq -e '.modified == false'
+GOPROXY=off GOTOOLCHAIN=local go run -mod=readonly ci/check-console.go -operator ./bin/minka
 image="minka-check:$head"
 docker build --pull=false --network=none --tag "$image" .
 test "$(docker image inspect --format '{{.Config.User}}' "$image")" = '65532:65532'
