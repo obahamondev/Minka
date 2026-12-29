@@ -1,0 +1,126 @@
+# Scope Guardian and Status Summarizer
+
+These read-only helpers extend the [runtime](runtime.md) and [UI-01](ui.md) contracts.
+[Go implementation and tests](../../internal/guidance) use the workflow pinned to a
+ticket revision. Both helpers run without a model, credentials, network or storage.
+Only the controller can request an Inbox decision or enqueue work.
+
+## Review a proposed change
+
+After authorizing the actor, load the workspace, project, ticket, revision, workflow
+and current acceptance criteria together. Populate `Before` from that record.
+Omitting `After` retains the current criteria. An explicit empty list is invalid.
+Pass only public, sanitized request fields. Message and justification each allow
+2,048 bytes. Each list allows 32 distinct criteria of up to 512 bytes each.
+
+The following Go snippets use synthetic inputs within the Minka module and assume
+an enclosing function returning `error`. The root package is `minka` and the
+other imports are `internal/workflow` and `internal/guidance`.
+
+```go
+scope := guidance.Scope{Workspace: "demo", Project: "api", Ticket: "DEMO-7", Revision: 3}
+w, err := workflow.Parse(minka.DeliveryWorkflow())
+if err != nil {
+    return err
+}
+proposal, err := guidance.Plan(scope, guidance.Request{
+    Message:       "Add a readiness check",
+    Justification: "Clients need to know when the API can serve requests",
+    Before:        []string{"GET /health returns 200"},
+    After:         []string{"GET /health returns 200", "GET /ready returns 200"},
+    RestartNode:   "build",
+}, w)
+if err != nil {
+    return err
+}
+```
+
+- `clarification` offers an explanation or examples for a question ending in
+  `?` without structural changes or a justification. Free text has no authority.
+- `needs_input` requests intent or a missing justification via structured
+  questions. Save the response against the same revision and plan again.
+- `change` carries the diff, review risks, alternatives and `requires_approval`.
+  Here `proposal.RestartNode` is `spec` because changing acceptance criteria
+  invalidates the spec review. Intake and triage can be selected for earlier
+  changes. Unknown, disabled and wait nodes cannot be requested as restart points.
+
+`Affected` follows enabled dependencies forward from the restart node. `Gates`
+identifies affected waits that must be evaluated again. In the example these
+include `spec_gate`, `ci_merge_gate` and `promotion_gate`. Preserve old evidence.
+The preview neither grants approval nor invalidates stored results. Incremental
+tokens, USD micros, lost seconds and ETA remain null without measured support.
+
+Bind the review to `proposal.Digest`, which covers the request, scope, workflow
+hash and proposed impact. Retain the sanitized justification in the review record.
+Before applying a decision, recheck membership, actor privileges, revision,
+budget, gates and the recomputed digest in the controller. A changed digest
+requires a new review. A digest alone never authenticates a caller.
+
+## Summarize a scoped event window
+
+The server must restrict the source query to the authorized scope. Set `Origin`
+when adapting records from multiple sources for a second scope check. Classify
+public actions into bounded codes. Exclude transcripts, private reasoning, raw
+logs and secrets. Optional `Evidence` accepts a commit SHA or SHA-256 digest.
+Resolve links only after separately authorizing access to the referenced object.
+
+```go
+waiting := guidance.Event{
+    Origin: &scope, Seq: 12, Phase: "spec", Kind: "input.requested",
+    State: "waiting", Blocker: "spec_gate", Next: "review_spec",
+}
+summary, err := guidance.Summarize(scope, []guidance.Event{
+    waiting,
+    {Origin: &scope, Seq: 7, Phase: "spec", Kind: "turn.completed", State: "succeeded"},
+    waiting,
+})
+if err != nil {
+    return err
+}
+// summary.EventIDs is [7, 12]. summary.Latest.Next is "review_spec".
+```
+
+Use at most 256 records per projection. Identical replays collapse by sequence.
+Conflicting replays fail. On reconnect reconcile from the scoped snapshot and
+cursor before rendering. Sequence gaps can include other tickets. Each phase
+reports its latest observation in this window. The ordered IDs cite the source.
+A missing phase has no observation in the window. An empty window has no latest state.
+
+Only attach normalized, cumulative ticket usage snapshots. The latest supplied
+snapshot wins and `usage_at` identifies its event. Keep settled and estimated USD
+micros distinct. Estimates require a tariff ID. Null means unknown, including
+when the latest event supplies no current ETA range and source. The cache key
+binds workspace, project, ticket, revision, sequence and event content.
+
+## Optional asynchronous assistance
+
+A scheduler can supply a short-lived `Reservation` after independently reserving
+quota. The grant is a digest reference. Keep credentials outside the package.
+
+```go
+// Reuse an advisor per service. Supply a separately authorized reservation per job.
+advisor := guidance.NewAdvisor()
+hint, ready := advisor.Highlights(summary, reservation)
+if ready {
+    // Highlight only the observed sequences in hint.EventIDs.
+    _ = hint.EventIDs
+}
+// Always return the deterministic summary immediately.
+```
+
+`Guide(proposal, reservation)` selects from existing alternatives.
+`Highlights(summary, reservation)` selects up to seven distinct source event IDs.
+Requests with no valid reservation, a busy queue, pending work or a cache miss
+fall back immediately. The in-memory queue and cache each have a 32-entry bound.
+Jobs expire within 15 seconds and allow at most 2,048 tokens. Keys include role,
+model and source digest. Repeated requests reuse pending or cached work.
+
+An authorized consumer of `Jobs()` must recheck scope, reservation, allowed model,
+token and time limits before reading a sanitized projection, cancel expired work
+and settle actual usage independently. `Complete(job, hint)` rejects stale,
+duplicate or out-of-scope replies. Hints carry no commands, approvals, invented
+metrics or free-form responses. Provider transport and budget settlement remain
+external to this contract. No live inference is exercised by the tests.
+
+Run `go test -race ./internal/guidance` for change routing, dependency impact,
+evidence replay, cross-workspace rejection and advisory limits.
