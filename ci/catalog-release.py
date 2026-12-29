@@ -274,23 +274,28 @@ def login(suffix):
     require(result.get("access_token") and result.get("user",{}).get("id"),"missing verified session")
     return result["access_token"], result["user"]["id"]
 
-def smoke(receipt, call=request, users=None):
+def smoke(receipt, manifest, call=request, users=None):
     base=origin(receipt["url"])
     require(receipt["provider_state"]=="READY" and receipt["traffic_promoted"] is False and
             receipt["team"]==TEAM and receipt["target"] in ("production","staging") and
-            (receipt["project"],receipt["supabase_ref"]) == (PROJECT,SUPABASE_REF),
+            (receipt["project"],receipt["supabase_ref"]) == (PROJECT,SUPABASE_REF) and
+            DEPLOY_ID.fullmatch(receipt["deployment_id"]) and DIGEST.fullmatch(receipt["artifact_digest"]),
             "unverified provider receipt")
-    a,b=users if users else (login("A"),login("B"))
-    require(a[1] != b[1] and a[0]!=b[0],"smoke needs independent owners")
+    reviewed=checked_manifest(manifest,receipt["manifest_digest"],receipt["source_sha"])
+    require(receipt["spec_digest"]==reviewed["spec_digest"],"reviewed spec mismatch")
     protection=os.environ.get("CATALOG_VERCEL_BYPASS","")
     checks=[]
     def hit(label,path,statuses,method="GET",session=None,body=None,mime=None):
-        headers={"Cache-Control":"no-cache"}
+        headers={"Cache-Control":"no-cache","Accept-Encoding":"identity"}
         if protection: headers["x-vercel-protection-bypass"]=protection
         if session: headers["Authorization"]="Bearer "+session[0]
         if mime: headers["Content-Type"]=mime
         code,data,meta=call(base+path,method,headers,body)
         require(code in statuses, label+" unexpected HTTP status "+str(code))
+        if session and code<300:
+            cache=(meta.get("Cache-Control") or meta.get("cache-control","")).lower()
+            require("no-store" in [x.strip() for x in cache.split(",")],
+                    label+" private response must not be cached")
         checks.append({"id":label,"status":code,"body_digest":digest(data),"at":utc()})
         return data,meta
     def j(label,path,statuses,verb="GET",user=None,obj=None):
@@ -300,12 +305,23 @@ def smoke(receipt, call=request, users=None):
     def negative(label,path,verb,user=None,obj=None):
         hit(label,path,(403,404) if user else (401,403,404),verb,user,json.dumps(obj).encode() if obj is not None else None,
             "application/json" if obj is not None else None)
-    # Independent, versioned R5 contract: name/description/id, JSON items or array.
-    html,meta=hit("frontend","/",(200,))
-    require(b"<html" in html.lower() and b"catalog" in html.lower() and
-            "text/html" in (meta.get("content-type") or meta.get("Content-Type","")),"frontend HTML not catalog")
+    # Bind the bytes actually served before attempting any login or write.
+    assets=(("frontend","/","text/html"),("frontend-script","/app.js","text/javascript"),
+            ("frontend-style","/theme.css","text/css"))
+    for file,(label,path,mime) in zip(FRONTEND,assets,strict=True):
+        data,meta=hit(label,path,(200,))
+        typ=(meta.get("Content-Type") or meta.get("content-type","")).split(";")[0].strip().lower()
+        require(typ==mime and data and digest(data)==reviewed["files"][file],
+                label+" differs from reviewed candidate")
+    html,_=hit("login-page","/login",(200,))
+    require(b'action="/api/session"' in html and b'method="post"' in html and
+            b'<script' not in html.lower(), "unexpected login form")
     health,_=hit("ready","/ready",(200,))
-    require(load(health).get("status") in ("ready","ok","healthy"), "readiness body mismatch")
+    require(load(health).get("status")=="ready", "readiness body mismatch")
+    negative("anonymous-list","/api/catalog","GET")
+    # No test user credential is read before all public controls above pass.
+    a,b=users if users else (login("A"),login("B"))
+    require(a[1] != b[1] and a[0]!=b[0],"smoke needs independent owners")
     listing=j("owner-list","/api/catalog",(200,),user=a)
     require(isinstance(listing,list) or isinstance(listing,dict) and isinstance(listing.get("items"),list),
             "catalog list contract mismatch")
@@ -316,35 +332,43 @@ def smoke(receipt, call=request, users=None):
     item=created.get("id","")
     require(ITEM_ID.fullmatch(item),"catalog ID malformed")
     detail="/api/catalog/"+item
-    got=j("owner-read",detail,(200,),user=a)
-    require(got.get("id")==item and got.get("name")==synthetic,"created item not persisted")
-    updated_name=synthetic+" updated"
-    j("owner-update",detail,(200,),"PATCH",a,{"name":updated_name,"description":"Synthetic QA update"})
-    reread=j("owner-reload",detail,(200,),user=a)
-    require(reread.get("name")==updated_name,"updated item missing after fresh read")
+    def assert_item(data,fields):
+        require(data=={"id":item,**fields},"unexpected owner item")
+    assert_item(created,obj)
+    assert_item(j("owner-read",detail,(200,),user=a),obj)
+    update={"name":synthetic+" updated","description":"Synthetic QA update"}
+    assert_item(j("owner-update",detail,(200,),"PATCH",a,update),update)
+    assert_item(j("owner-reload",detail,(200,),user=a),update)
     other=j("other-owner-list","/api/catalog",(200,),user=b)
     visible=other.get("items") if isinstance(other,dict) else other
     require(isinstance(visible,list) and all(isinstance(row,dict) and
             row.get("id") and row.get("id")!=item for row in visible),
             "cross-owner list exposure")
+    negative("anonymous-read",detail,"GET")
     negative("other-owner-read",detail,"GET",b)
     negative("other-owner-update",detail,"PATCH",b,{"name":"not authorized","description":"Synthetic rejected update"})
     negative("anonymous-update",detail,"PATCH",obj={"name":"not authorized","description":"Synthetic rejected update"})
-    after=j("owner-after-denials",detail,(200,),user=a)
-    require(after.get("name")==updated_name,"unauthorized update changed record")
+    assert_item(j("owner-after-denials",detail,(200,),user=a),update)
     boundary="minka"+uuid.uuid4().hex
+    mime="multipart/form-data; boundary="+boundary
+    def upload(data):
+        return (('--'+boundary+'\r\nContent-Disposition: form-data; name="file"; filename="smoke.txt"\r\n'
+                 'Content-Type: text/plain\r\n\r\n').encode()+data+('\r\n--'+boundary+'--\r\n').encode())
     payload=("Minka private smoke "+uuid.uuid4().hex).encode()
-    body=(('--'+boundary+'\r\nContent-Disposition: form-data; name="file"; filename="smoke.txt"\r\n'
-           'Content-Type: text/plain\r\n\r\n').encode()+payload+('\r\n--'+boundary+'--\r\n').encode())
     file_path=detail+"/file"
-    hit("owner-storage-upload",file_path,(200,201),"POST",a,body,"multipart/form-data; boundary="+boundary)
-    data,_=hit("owner-storage-fetch",file_path,(200,),session=a)
+    hit("owner-storage-upload",file_path,(200,201),"POST",a,upload(payload),mime)
+    data,meta=hit("owner-storage-fetch",file_path,(200,),session=a)
     require(data==payload,"private storage bytes differ")
     negative("other-owner-storage",file_path,"GET",b)
     negative("anonymous-storage",file_path,"GET")
+    other_bytes=upload(b"unapproved synthetic replacement")
+    hit("other-owner-upload",file_path,(403,404),"POST",b,other_bytes,mime)
+    hit("anonymous-upload",file_path,(401,403,404),"POST",None,other_bytes,mime)
+    final,_=hit("owner-storage-after-denials",file_path,(200,),session=a)
+    require(final==payload, "rejected writes changed private bytes")
     # Do not delete or retry writes automatically. Synthetic item ID permits
     # operator cleanup under the same scoped review if a test stops.
-    return {**receipt,"smoke_state":"passed","synthetic_item_id":item,
+    return {**receipt,"smoke_contract":"catalog.http.v2","smoke_state":"passed","synthetic_item_id":item,
             "checks":checks,"smoke_finished_at":utc()}
 
 
@@ -402,7 +426,7 @@ def main():
     q=sub.add_parser("inspect")
     for k in ("url","receipt","out"): q.add_argument("--"+k,required=True)
     q=sub.add_parser("smoke")
-    for k in ("receipt","out"): q.add_argument("--"+k,required=True)
+    for k in ("receipt","manifest","out"): q.add_argument("--"+k,required=True)
     q=sub.add_parser("migration")
     for k in ("manifest","manifest-digest","source","receipt","receipt-digest"): q.add_argument("--"+k,required=True)
     sub.add_parser("preflight")
@@ -416,7 +440,7 @@ def main():
     elif a.mode=="inspect":
         write_json(a.out,inspect(a.url,read_json(a.receipt),os.environ.get("VERCEL_TOKEN","")))
     elif a.mode=="smoke":
-        write_json(a.out,smoke(read_json(a.receipt)))
+        write_json(a.out,smoke(read_json(a.receipt),Path(a.manifest).read_bytes()))
     elif a.mode=="migration":
         validate_migration(Path(a.receipt).read_bytes(),a.receipt_digest,
                            Path(a.manifest).read_bytes(),a.manifest_digest,a.source)

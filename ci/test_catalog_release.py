@@ -86,37 +86,68 @@ class Gate(unittest.TestCase):
             with self.assertRaises(r.Denied):r.verify_deployment(dict(d,**{k:v}),"https://minka-demo.vercel.app",b)
         with self.assertRaises(r.Denied):r.verify_deployment(d,"https://evil.invalid",b)
     def test_smoke_requires_negative_denial_and_persisted_bytes(self):
-        b={"url":"https://minka-demo.vercel.app","team":r.TEAM,"target":"production","provider_state":"READY","traffic_promoted":False,
-           "project":r.PROJECT,"supabase_ref":r.SUPABASE_REF}
-        state={"name":"","file":b""}
+        assets={"public/index.html":b"<html>catalog</html>","public/app.js":b"main()",
+                "public/theme.css":b"html {color:#111}"}
+        mf=raw(manifest({**FILES,**assets}))
+        b={"url":"https://minka-demo.vercel.app","team":r.TEAM,"target":"production","provider_state":"READY",
+           "traffic_promoted":False,"project":r.PROJECT,"supabase_ref":r.SUPABASE_REF,"deployment_id":"dpl_fixture",
+           "source_sha":SOURCE,"artifact_digest":D,"manifest_digest":r.digest(mf),"spec_digest":D}
+        state={"file":b""}
+        private={"Cache-Control":"private, no-store"}
         def fixture(url,method,headers,body):
             path=urllib.parse.urlsplit(url).path
             user=headers.get("Authorization")
-            if path=="/":return 200,b"<html>catalog</html>",{"Content-Type":"text/html"}
+            if path=="/":return 200,assets["public/index.html"],{"Content-Type":"text/html"}
+            if path=="/app.js":return 200,assets["public/app.js"],{"Content-Type":"text/javascript"}
+            if path=="/theme.css":return 200,assets["public/theme.css"],{"Content-Type":"text/css"}
+            if path=="/login":return 200,b'<form method="post" action="/api/session">',{}
             if path=="/ready":return 200,b'{"status":"ready"}',{}
             if method=="PATCH" and not json.loads(body).get("description"):return 400,b"",{}
             if path=="/api/catalog" and method=="GET" and user=="Bearer owner-b":
-                return 200,b'{"items":[]}',{}
+                return 200,b'{"items":[]}',private
             if user!="Bearer owner-a":return 403,b"",{}
             if path=="/api/catalog":
-                if method=="GET":return 200,b'{"items":[]}',{}
-                state["name"]=json.loads(body)["name"];return 201,b'{"id":"item-a"}',{}
+                if method=="GET":return 200,b'{"items":[]}',private
+                state["row"]={"id":"item-a",**json.loads(body)}
+                return 201,raw(state["row"]),private
             if path=="/api/catalog/item-a/file":
-                if method=="POST":state["file"]=body.split(b"\r\n\r\n",1)[1].split(b"\r\n--",1)[0];return 201,b"",{}
-                return 200,state["file"],{}
-            if method=="PATCH":state["name"]=json.loads(body)["name"]
-            return 200,json.dumps({"id":"item-a","name":state["name"]}).encode(),{}
+                if method=="POST":
+                    state["file"]=body.split(b"\r\n\r\n",1)[1].split(b"\r\n--",1)[0]
+                    return 201,b"",private
+                return 200,state["file"],private
+            if method=="PATCH":state["row"].update(json.loads(body))
+            return 200,raw(state["row"]),private
         users=(("owner-a","a"),("owner-b","b"))
-        self.assertEqual(r.smoke(b,fixture,users)["smoke_state"],"passed")
-        def unauthenticated(url,method,head,body):
-            if head.get("Authorization")=="Bearer owner-b":
-                return 401,b"",{}
-            return fixture(url,method,head,body)
-        with self.assertRaises(r.Denied):r.smoke(b,unauthenticated,users)
-        def vulnerable(url,method,head,body):
-            if head.get("Authorization")=="Bearer owner-b" and method=="GET" and url.endswith("/item-a"):
-                return 200,b'{}',{}
-            return fixture(url,method,head,body)
-        with self.assertRaises(r.Denied):r.smoke(b,vulnerable,users)
+        result=r.smoke(b,mf,fixture,users)
+        self.assertEqual(result["smoke_contract"],"catalog.http.v2")
+        self.assertEqual(result["smoke_state"],"passed")
+        self.assertEqual(len(result["checks"]),25)
+        self.assertNotIn(b"Bearer",raw(result))
+        for c in result["checks"]:
+            self.assertEqual(set(c),{"id","body_digest","at","status"})
+        def broken(mode):
+            def call(url,method,headers,body):
+                user=headers.get("Authorization")
+                if mode=="frontend" and url.endswith("/app.js"):
+                    return 200,b"stale bytes",{"Content-Type":"text/javascript"}
+                if mode=="login" and user=="Bearer owner-b":return 401,b"",{}
+                if mode=="read" and user=="Bearer owner-b" and method=="GET" and url.endswith("/item-a"):
+                    return 200,b'{}',private
+                if mode=="cache" and user=="Bearer owner-a":return 200,b'{"items":[]}',{}
+                if mode=="anonymous" and user is None and url.endswith("/api/catalog"):return 200,b'[]',{}
+                if mode=="field" and user=="Bearer owner-a" and method=="PATCH":
+                    state["row"].update(json.loads(body));state["row"]["description"]="other"
+                    return 200,raw(state["row"]),private
+                if method=="POST" and url.endswith("/file") and user!="Bearer owner-a":
+                    if mode=="overwrite": return 201,b"",private
+                    if mode=="altered": state["file"]=b"file changed despite denial"
+                return fixture(url,method,headers,body)
+            return call
+        for mode in ("frontend","login","read","cache","anonymous","field","overwrite","altered"):
+            with self.subTest(mode=mode),self.assertRaises(r.Denied):
+                r.smoke(b,mf,broken(mode),users)
+        # No credentials or requests before the inventory matches.
+        def forbidden(*args):self.fail("network request before review")
+        with self.assertRaises(r.Denied):r.smoke(b,mf+b"\n",forbidden,users)
 
 if __name__=="__main__":unittest.main()

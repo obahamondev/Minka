@@ -274,7 +274,7 @@ jobs:
 
   authenticated-smoke:
     if: github.run_attempt == 1 && github.event_name == 'workflow_dispatch' && github.ref_protected
-    needs: stage
+    needs: [stage, candidate-ci]
     runs-on: ubuntu-24.04
     environment: minka-catalog-smoke
     timeout-minutes: 10
@@ -288,8 +288,22 @@ jobs:
         with:
           name: catalog-stage-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/staged
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Build the trusted offline receipt checker before loading user secrets
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          go build -buildvcs=true -trimpath -mod=readonly -o "$RUNNER_TEMP/check-smoke" ./cmd/minka-catalog
+          "$RUNNER_TEMP/check-smoke" contract | jq -e --arg sha "$GITHUB_SHA" '.controller_sha == $sha'
       - name: Exercise exact hosted URL as two dedicated users
         env:
+          APPROVED_MANIFEST: ${{ inputs.reviewed_manifest }}
           EXPECTED_RECEIPT: ${{ needs.stage.outputs.receipt_digest }}
           CATALOG_VERCEL_BYPASS: ${{ secrets.CATALOG_VERCEL_BYPASS }}
           CATALOG_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.CATALOG_SUPABASE_PUBLISHABLE_KEY }}
@@ -301,7 +315,19 @@ jobs:
           set -euo pipefail
           test "$EXPECTED_RECEIPT" = "sha256:$(sha256sum "$RUNNER_TEMP/staged/deployment.json" | cut -d' ' -f1)"
           mkdir "$RUNNER_TEMP/smoke"
-          python3 ci/catalog-release.py smoke --receipt "$RUNNER_TEMP/staged/deployment.json" --out "$RUNNER_TEMP/smoke/receipt.json"
+          printf '%s' "$APPROVED_MANIFEST" > "$RUNNER_TEMP/review.json"
+          python3 ci/catalog-release.py smoke --manifest "$RUNNER_TEMP/review.json" \
+            --receipt "$RUNNER_TEMP/staged/deployment.json" --out "$RUNNER_TEMP/smoke/receipt.json"
+      - name: Check the ordered HTTP evidence against the reviewed inventory
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+          DIGEST: ${{ inputs.manifest_digest }}
+          ARTIFACT: ${{ needs.candidate-ci.outputs.artifact_digest }}
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/check-smoke" check-smoke -sha "$SOURCE" -digest "$DIGEST" \
+            -inventory "$RUNNER_TEMP/review.json" -artifact "$ARTIFACT" -run "$GITHUB_RUN_ID" \
+            < "$RUNNER_TEMP/smoke/receipt.json"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: catalog-smoke-${{ github.run_id }}-${{ github.run_attempt }}

@@ -55,8 +55,22 @@ Reviewed Vercel CLI version
 
 The release job restores the sealed bytes and uses `--prebuilt --prod --skip-domain`. No custom domain, promotion, other application or general CD is in scope. The Vercel API must confirm the precise deployment ID, project, deployment host, READY state, staged substate, no assigned alias and matching metadata. Missing evidence stops the path before the authenticated smoke. Inspect the actual provider after any ambiguous upload. Never retry a write blindly.
 
-The independent HTTP smoke records status, body digest and time, without tokens or response bodies. It checks the HTML, readiness, owner list/create/read/update/reload, valid second-owner list without the item, denied anonymous writes, denied second-owner reads and updates, persistence after denial, a bounded private upload and byte-identical read, and forbidden anonymous or cross-owner file reads. A failed login cannot count as proof of ownership isolation. The synthetic item is identified for reviewed cleanup. Interactive browser checks and direct database and Storage checks are separate.
+The `catalog.http.v2` smoke records 25 ordered checks. Each contains only its label, status, SHA-256 of the response body and observation time. Before test-user login it checks the actual HTML, JavaScript and CSS against the three reviewed source digests, the login form, readiness and anonymous list denial. A stale bundle stops the check before a write.
 
-`ImportCatalogBuild` requires an authenticated provenance verifier. `ValidateCatalogSmoke` validates structure and ordering. Authenticate the actual provider and CI evidence before release decisions. The initial project has no known-good rollback mapping. A later rollback requires a separately approved verified historical mapping.
+The smoke uses two dedicated owners. It checks complete item values on create, read, update and reload. A second valid account must see its own list without the new item. Direct reads and edits by other users must fail. It checks that denied edits preserve the original record, then uploads and reads a bounded private file. Both anonymous and cross-owner reads and uploads must fail. A final authorized read must return the original bytes. Successful authenticated responses must specify `no-store`. The receipt identifies the synthetic item for reviewed cleanup. Login through the interactive browser, direct RLS and Storage verification, and persistence across a subsequent release each require separate evidence.
+
+### Check a receipt offline
+
+Use the stamped controller from the approved base, the exact inventory bytes and the previously authenticated build coordinates. `RELEASE_RUN` identifies the release workflow. The independent QA run in the inventory has a separate ID.
+
+```sh
+"$C" check-smoke -sha "$CANDIDATE_SHA" -inventory "$REVIEW_FILE" \
+  -digest "$RELEASE_INVENTORY" -artifact "$PREBUILT_DIGEST" -run "$RELEASE_RUN" \
+  < "$SMOKE_RECEIPT"
+```
+
+`consistent` means the receipt structure, order and recorded file digests agree with the supplied pins. The command reads local files only. Authenticate the provider record, operator decision and hosted job separately. The protected workflow performs this check in a separate step without provider secrets. `ValidateCatalogSmoke` also reads historical structural records. `ValidateCatalogReleaseSmoke` requires the current profile and approved inventory. `ImportCatalogBuild` continues to require a provenance verifier.
+
+The initial project has no known-good rollback mapping. A later rollback requires a separately approved verified historical mapping.
 
 See the official [Go runtime](https://vercel.com/docs/functions/runtimes/go), [CLI deployment options](https://vercel.com/docs/cli/deploy), [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) and [Storage access policies](https://supabase.com/docs/guides/storage/security/access-control).
