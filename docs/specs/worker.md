@@ -8,9 +8,12 @@ Run the controller on a dedicated, pre-authorized Linux worker. Keep the control
 go build -trimpath -o minka ./cmd/minka
 ./minka doctor -json
 ./minka doctor -json -worker "$PROFILE"
+./minka doctor -json -worker "$PROFILE" -app
 ```
 
 A nonzero exit status indicates a missing requirement. The JSON separates the OS namespace probe, the operating system peer, the model worker's isolation, the model connection, the account authorization and the independent checker. On a machine without a profile only the OS check can run. A successful probe does not send a ticket, execute a turn or prove a live model receipt.
+
+With a profile, the basic diagnosis reports the supervisor's attestations. Add `-app` for a dedicated, non-turn connection to the official [Codex App Server](https://developers.openai.com/codex/app-server/). This requires the other checks to pass. It initializes the protocol, reads account type without refreshing tokens, finds the approved OpenAI model and reasoning effort, and requires an explicit positive `ordinaryUsageAllowed` response. Unsupported or missing fields, paid API credentials, exhausted usage and spend controls stop admission. Every live role repeats these checks before its thread. An account alias must already be bound to an approved identity at the supervisor. No command logs in on the operator's behalf.
 
 | Requirement | Operator preparation |
 | --- | --- |
@@ -50,7 +53,7 @@ TICKET=testdata/health.json
 ./minka show -state "$STATE" -id "$RUN" -node spec -file architecture.json
 ```
 
-Read `RUN` and `SUBJECT` from `run_id` and `wait.Subject`. Obtain the matching decision ID from the operator's approval process. Use `reject` for a denial. A later `run` reads the pinned state and resumes the approved step.
+Read `RUN` and `SUBJECT` from `run_id` and `wait.Subject`. Obtain the matching decision ID from the operator's approval process. Use `reject` for a denial. For a revision request use `codex request-changes` with the same arguments and `-feedback sha256:...` bound to the external review. The supervisor must check this exact disposition and digest. A later `run` reads the pinned state and resumes the approved step.
 
 ```sh
 ./minka codex approve -worker "$PROFILE" -ticket "$TICKET" -state "$STATE" \
@@ -62,15 +65,33 @@ Read `RUN` and `SUBJECT` from `run_id` and `wait.Subject`. Obtain the matching d
 
 ## Supervisor protocol v1
 
-[Go wire types](../../internal/worker/supervisor.go) are authoritative. One connection carries one request, framed as a single UTF-8 JSON line of at most 16 KiB. Each request has a fresh nonce. The response is a single line up to 8 KiB within five seconds. Use `Protocol` equal to `minka.supervisor.v1`, `RequestDigest` equal to SHA-256 of the exact request bytes excluding the newline, prefixed with `sha256:`, and `Expires` as a Unix timestamp at most 60 seconds ahead. The digest correlates requests. Socket ownership and the OS peer check establish local identity. The authority must return explicit booleans for `Authorized`, `WorkerIsolated`, `ModelTransport`, `AccountAuthorized` and `CheckerReady`.
+[Go wire types](../../internal/worker/supervisor.go) are authoritative. One connection carries one request, framed as a single UTF-8 JSON line of at most 16 KiB. Each request has a fresh nonce and an `Issued` Unix timestamp. The reference server permits at most 10 seconds of age and two seconds of forward clock skew. The response is a single line up to 8 KiB within five seconds. Use `Protocol` equal to `minka.supervisor.v1`, `RequestDigest` equal to SHA-256 of the exact request bytes excluding the newline, prefixed with `sha256:`, and `Expires` as a Unix timestamp at most 60 seconds ahead. The digest correlates requests. Socket ownership and the OS peer check establish local identity. The authority must return explicit booleans for `Authorized`, `WorkerIsolated`, `ModelTransport`, `AccountAuthorized` and `CheckerReady`.
 
 | Action | Trusted supervisor responsibility |
 | --- | --- |
 | `probe` | Report independent capability checks. No model invocation or ticket payload. |
+| `preflight` | Start a fresh isolated App Server and bridge only the capability methods above. No thread, login, prompt or turn is permitted. |
 | `admit` | Validate the exact project, ticket digest, policy, account, model, effort, image pins and usage authorization. |
 | `decide` | Validate the existing external human decision against all supplied fields. Reject expiry, mismatched delivery and revoked authority. |
 | `open` | Validate current run, role, policy, input, lease epoch and scope. Derive the local checkout from the configured private work directory and the workspace digest without its prefix. Start one official `codex app-server` in an isolated worker. After acknowledging, bridge its JSON-lines stream on that socket. Wait for the controller's initialize message first. Disconnect must stop the entire worker before its checkout can be inspected. |
 | `seal` | Stop all processes for the exact scope and revoke writes. Acknowledge only after the checkout is quiescent. The controller refuses to inspect a live checkout. |
 | `check` | Authorize only the exact current build or test identity, file hashes, epoch and separate toolchain digest. The controller starts the isolated checker. |
 
-The supervisor is a deployment trust dependency. This repository supplies the client, gate checks and offline launcher. A compatible installation and live credentials were unavailable for the reported development run. The development workflow does not receive a worker profile.
+## Embed the Linux supervisor
+
+A dedicated operator can import [the supervisor package](../../supervisor/server.go). It handles the peer UID check, request framing, replay window, profile identity, admission of a single model channel and bounded connection lifetimes. A [protocol filter](../../supervisor/guard.go) limits each channel to the approved methods, strips account identity fields from account reads, enforces the role's sandbox settings and denies a second turn. The preflight connection cannot enter a thread.
+
+```go
+func serve(ctx context.Context, profile string, backend supervisor.Backend) error {
+    srv, err := supervisor.Listen(profile, backend)
+    if err != nil {
+        return err
+    }
+    defer srv.Close()
+    return srv.Serve(ctx)
+}
+```
+
+Provide the implementation of `Backend` in the trusted installation. `Authorize` checks current run, policy, input, epoch, membership, quota, attestation and human decisions against independent records. Its deadline must fit within the remaining lease and three minutes. Make acceptance idempotent across service restarts. `Start` provides an isolated, authenticated App Server stream whose close terminates the owned process tree. `Seal` verifies termination and revocation of writes. Never provide a general shell, raw credential endpoint, host login or unconditional approval callback. The sample tests use synthetic channels only.
+
+The repository contains no installation-specific authority or credential. The hosted development job intentionally receives no worker profile. Its offline checker probe cannot establish access to an authorized agent.

@@ -15,7 +15,24 @@ minka serve -binding binding.json -base "$BASE_SHA" -state .minka/intake
 
 For public GitHub Issues, `minka poll -public-read -binding testdata/github-public.json -base "$BASE_SHA" -state .minka/public` uses a credential-free GET. Anonymous mode rejects writes, credentials and other providers. An empty page indicates no matching issue data and does not prove normalization of a real ticket.
 
-The listener binds to loopback only and accepts POST /events. Exposing it requires separate TLS, request controls and an authorized provider. Poll returns an opaque next cursor. Persist it after success and periodically overlap the newest page. Replay is deduplicated. A live tracker being unavailable never means that a ticket is closed. A verified not-found result cancels dispatch.
+The listener binds to loopback only and accepts POST /events. Exposing it requires separate TLS, request controls and an authorized provider. Each poll processes one page with an exclusive binding lease. The controller persists the cursor after accepting the entire page and retains the previous cursor on failure. Repeat the command with the same binding and state directory while `more` is true. Error responses with a retry time postpone another poll. Replay is deduplicated. A live tracker being unavailable never means that a ticket is closed. A verified not-found result cancels dispatch. A GitHub 404 triggers an additional scope read before cancellation. Use `minka refresh -binding binding.json -state "$STATE" -id "$RUN"` to recheck the current revision. Add `-public-read` for anonymous GitHub reads.
+
+## Reviews and final commits
+
+```sh
+minka review -binding binding.json -policy review.json -pr "$PR" \
+  -sha "$HEAD" -base "$BASE" -spec "$SPEC_DIGEST" -public-read
+```
+
+A trusted review file specifies the base branch, numeric reviewer IDs, required GitHub App check identities and, for observing a protected merge, allowed merger IDs. The following numbers are illustrative. Use the real project policy and keep it outside ticket control.
+
+```json
+{"Base":"main","Reviewers":[101],"Mergers":[102],"Checks":[{"Name":"verify / checks","AppID":103}]}
+```
+
+Review reads the PR and its reviews twice, requires an allowed independent human approval for the exact head and verifies the latest required check runs. Signed pull, review, check, status and deployment notifications only queue fresh reads. A missed notice becomes eligible for inspection after 60 seconds in a recovery pass. The [read-only merge observer](../../internal/tracker/merge.go) accepts an independent protected squash or two-parent merge during the recorded approval window. It compares the original base, approved tree, actors and evidence, then checks the protected branch tip again after final checks. It has no merge endpoint. A new tree or later commit requires a new review. A configured controller and an operator performing the merge remain external requirements. The intake CLI never starts these actions.
+
+## Provider boundaries
 
 | Provider | Scope and readiness | Dependency limits |
 | --- | --- | --- |

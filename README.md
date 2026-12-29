@@ -2,7 +2,17 @@
 
 Minka is a Go controller for ticket-driven software delivery. Start with one local ticket. No cloud credentials, containers, model calls or remote repositories are needed to run the example.
 
-[Guía en español](docs/demo.es.md) · [Acceptance and evidence for all 17 inputs](docs/acceptance.md)
+[Guía en español](docs/demo.es.md) · [Instalación, operación y recuperación](docs/operations.es.md) · [Acceptance and evidence for all 17 inputs](docs/acceptance.md)
+
+## Development evidence
+
+The [development run for 95a3c56](https://github.com/obahamondev/Minka/actions/runs/52429312090) passed the root Go suite, SQLite and TLS PostgreSQL checks, an offline CDK synthesis, the operator image and a separate Go containment probe. The [caller](.github/workflows/development.yml) has read-only repository access. A successful CI check provides no deployment approval or model authorization.
+
+```sh
+go build -trimpath -o minka ./cmd/minka
+./minka version
+./minka ci -full -repo obahamondev/Minka -run 52429312090 -sha 95a3c5670ccdd283283b90f556d233a1a4f1a10a
+```
 
 ## Run the four-step pilot
 
@@ -30,6 +40,16 @@ The example accepts a bounded requirement of the form `GET /ready returns 200 wi
 
 [Example specification](docs/sample/spec.md) · [Generated source](docs/sample/main.go.txt) · [Local receipt](docs/sample/receipt.json) · [Verification map](docs/acceptance.md)
 
+## Review an architecture without executing it
+
+```sh
+./minka plan -design testdata/catalog-design.json -policy testdata/catalog-policy.json -out catalog-plan
+cat catalog-plan/spec.md
+cat catalog-plan/delivery-plan.json
+```
+
+The catalog example validates a proposed Go service, a managed PostgreSQL migration and explicit criteria. It writes a specification, architecture, acceptance matrix and ordered delivery plan. Missing cost data and database changes require manual review. The result cannot authorize a release.
+
 ## Codex readiness
 
 ```sh
@@ -42,7 +62,7 @@ The first command checks the two-turn graph. The second probes Linux namespace s
 
 ## Architecture
 
-Codex is the initial agent target. GitHub Issues, GitHub pull requests and Actions are the default collaboration path. For AWS projects, prefer Docker and ECR, with infrastructure reviewed in CDK. Vercel and Supabase are alternatives when selected in the project architecture. The core uses typed interfaces. It keeps local state in SQLite with a PostgreSQL storage contract.
+Codex is the initial agent target. GitHub Issues, GitHub pull requests and Actions are the default collaboration path. For AWS projects, prefer Docker and ECR, with infrastructure reviewed in CDK. Vercel and Supabase are alternatives when selected in the project architecture. The core uses typed interfaces. SQLite is the local default. A verified, quiescent snapshot can be moved to a dedicated TLS PostgreSQL database. Both backends use a single controller slot and local immutable files.
 
 For hosted installations, prefer GitHub OIDC and AWS Secrets Manager, immutable S3 artifacts, and OpenTelemetry signals for CloudWatch. These are design choices. They do not enable paid services or create infrastructure. See [architecture decisions](docs/specs/decisions.md) for scope and trust boundaries.
 
@@ -79,6 +99,6 @@ Use a separate state directory per scenario. The first accepted revision pins th
 | `-scenario smoke-fail -auto` | Failed simulated health blocks completion. |
 | `-scenario investigate`, `split`, `needs_input`, `reject`, `duplicate`, `quota` | Alternate routing without a feature release. |
 
-Use `list` to find run IDs, `tick` to advance at most one eligible fixture node and `trace -id "$RUN"` to export sanitized OpenTelemetry JSON. `backup -out NEW_DIR` copies local state and artifacts. Supply the same `-state DIR` to each command. For the split example, resume the `handler` child, then the dependent `verify` child, and finally the parent with `-auto`. The parent requires both verified outputs.
+Use `list` to find run IDs, `tick` to advance at most one eligible fixture node, `report` for timing and attempts and `trace` for OpenTelemetry JSON. `audit` verifies manifests and durable records. `recover` performs one bounded pass without starting an agent. `backup -out NEW_DIR` produces a sealed snapshot. Verify its trusted receipt and restore it to a new operational directory. Supply the same `-state DIR` to each command. For the split example, resume the `handler` child, then the dependent `verify` child, and finally the parent with `-auto`. The parent requires both verified outputs.
 
 Run `go test ./...` for the local suite. PostgreSQL integration is opt-in and requires an isolated, empty test database with TLS verification. Never point test configuration at a production store.

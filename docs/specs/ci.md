@@ -10,11 +10,19 @@ minka ci -repo obahamondev/Minka -run 52421600045 -sha 30a7dc384849c9db60254764e
 
 The command verifies the repository, push event, branch, workflow file, head SHA, attempt number, job, successful steps and final run status. A skipped job, a new attempt during verification or an unrelated commit cannot supply this receipt. Public requests use no credential and ask HTTP caches to revalidate. The receipt is diagnostic evidence for that commit only. It does not authorize a merge or a release.
 
+The [expanded check for 95a3c56](https://github.com/obahamondev/Minka/actions/runs/52429312090) verified the Go controller, disposable TLS PostgreSQL and migration, offline AWS adapters, CDK template synthesis and a static operator image. It also compiled and tested a [dedicated containment probe](../../ci/testdata/containment) in non-root, read-only, network-disabled containers without host mounts. The job took 184 seconds. This duration measures elapsed job time. It supplies no billing information.
+
+```sh
+minka ci -full -repo obahamondev/Minka -run 52429312090 -sha 95a3c5670ccdd283283b90f556d233a1a4f1a10a
+```
+
+The full verifier requires all seven named steps and reports start, end and duration. The basic verifier also accepts historical development runs before the extra checks were added. The v2 receipt includes the validated steps. Use the verifier version associated with a receipt when comparing saved proof hashes.
+
 The release workflow remains callable only. No development job invokes it.
 
 The CI job compares the checkout to the invoking SHA, verifies pinned module content and runs Go checks with a read-only token. Use the exact merge SHA for the final job. A different candidate or pull request head invalidates earlier review and check evidence.
 
-The experimental release job requires a protected main branch and either a protected push or manual dispatch from a reviewed caller. Configure a release environment with required reviewers, branch restrictions, approved account, registry, region and a short-lived publishing role. Its OIDC policy must restrict the caller repository and environment. Never inherit unrelated secrets. Review the caller's Dockerfile, lockfiles, ignore rules and any referenced actions before enabling it. This controller repository intentionally supplies no production application image or caller.
+The experimental release job requires a protected main branch and either a protected push or manual dispatch from a reviewed caller. Configure a release environment with required reviewers, branch restrictions, approved account, registry, region and a short-lived publishing role. Its OIDC policy must restrict the caller repository and environment. Never inherit unrelated secrets. Review the caller's Dockerfile, lockfiles, ignore rules and any referenced actions before enabling it. The root scratch Dockerfile accepts only the static operator from `bash ci/prepare-operator.sh`. A future reviewed release caller for that operator must explicitly select `operator_image: true`. No release caller is included.
 
 Package and scan run before the credentialed job. The publisher checks archive and image configuration identity, requires an immutable ECR repository, inspects before upload and rechecks after success or uncertain completion. A registry collision with different contents stops the workflow. The release evidence includes the image digest, provenance attestation and SBOM. Do not treat a workflow event alone as a promotion grant. Resolve the run, verify the attestation, final checks and protected branch policy, then bind staging and production decisions separately.
 

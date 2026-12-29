@@ -53,8 +53,12 @@ Si apruebas la especificación del ejemplo, usa el identificador exacto y detén
 ./minka show -state "$STATE" -id "$RUN" -node implement -file candidate.json
 ./minka events -state "$STATE" -id "$RUN"
 ./minka trace -state "$STATE" -id "$RUN"
-./minka backup -state "$STATE" -out .minka/backup-01
-./minka status -state .minka/backup-01 -id "$RUN"
+./minka report -state "$STATE" -id "$RUN"
+RECEIPT=$(./minka backup -state "$STATE" -out .minka/backup-01)
+PROOF=$(printf '%s' "$RECEIPT" | jq -er .ID)
+./minka verify-backup -from .minka/backup-01 -digest "$PROOF"
+./minka restore -from .minka/backup-01 -digest "$PROOF" -out .minka/restored-01
+./minka audit -state .minka/restored-01 -id "$RUN"
 ```
 
 `resume` sin `-until` continúa hasta la siguiente espera. La aprobación de integración usa otro identificador. `-auto` está reservado al ejemplo simulado. En el flujo de siete fases, CI, integración y staging se representan mediante datos de prueba. Los resultados de esos pasos no acreditan un despliegue.
@@ -67,6 +71,10 @@ Si apruebas la especificación del ejemplo, usa el identificador exacto y detén
 ```
 
 La validación comprueba el grafo. El diagnóstico prueba si Linux permite crear los espacios de nombres necesarios. Si falla, el proceso termina con código distinto de cero. No se debe desactivar el aislamiento ni compartir el directorio personal de credenciales.
+
+La [guía de operación](operations.es.md) cubre la instalación, la revisión de arquitectura, el historial por intento y la copia portátil de PostgreSQL. Guarda el recibo del respaldo fuera del archivo. Reanuda únicamente una copia.
+
+La CLI ofrece `minka codex run` con un [supervisor de Linux](specs/worker.md) autorizado. El comando `minka doctor -worker "$PROFILE" -app -json` comprueba el transporte, la cuenta, el modelo y la disponibilidad de uso incluido antes de enviar un ticket. El éxito de la sonda de contenedor en Actions solo acredita ese entorno de prueba.
 
 La integración programática en [internal/codexpilot](../internal/codexpilot) requiere un entorno de ejecución aprobado, acceso autorizado a un modelo, aprobación humana de la especificación y un verificador separado. El comando `demo` sigue usando una plantilla. Puedes inspeccionar el intercambio entre roles con `go test -v ./internal/codexpilot -run TestTwoRoleProtocol`. Ese test usa un servidor en memoria e impide que se ejecute el código del candidato sin un verificador autorizado.
 

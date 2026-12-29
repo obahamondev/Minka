@@ -8,3 +8,4 @@
 .env.*
 coverage.out
 /demo-output/
+/catalog-plan/
