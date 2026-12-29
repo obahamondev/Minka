@@ -160,6 +160,9 @@ func (s *session) Open(ctx context.Context, scope agent.Scope) (io.ReadWriteClos
 	}
 	s.checkout = c
 	s.scope = scope
+	if e = s.p.control.State.ValidateLease(ctx, s.step.Lease); e != nil {
+		return nil, e
+	}
 	return s.p.cfg.Authority.Open(ctx, scope, c)
 }
 func (s *session) changes(ctx context.Context) (map[string][]byte, error) {

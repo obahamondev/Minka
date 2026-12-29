@@ -20,6 +20,13 @@ func (s *DB) SaveSession(ctx context.Context, l Lease, v agent.Session) error {
 		return domain.ErrDenied
 	}
 	return s.write(ctx, func(t *transaction) error {
+		// thread/start is acknowledged before the prompt is sent. A canceled
+		// or expired grant cannot authorize turn/start after a slow handshake.
+		if v.Turn == "" {
+			if e := t.validateLease(l); e != nil {
+				return e
+			}
+		}
 		r, e := t.check(l.Run.ID, l.Node.ID, l.Epoch)
 		if e != nil {
 			return e

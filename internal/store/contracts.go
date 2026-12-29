@@ -17,6 +17,7 @@ type State interface {
 	Queue(context.Context, int64, int) ([]string, error)
 	DispatchQueue(context.Context, int64, int, bool) ([]string, error)
 	Claim(context.Context, string, time.Duration) (*Lease, error)
+	ValidateLease(context.Context, Lease) error
 	Renew(context.Context, Lease, time.Duration) error
 	Complete(context.Context, Lease, Outcome) error
 	Cancel(context.Context, string) error

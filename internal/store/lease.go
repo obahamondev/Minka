@@ -209,6 +209,48 @@ func (s *DB) Claim(ctx context.Context, id string, duration time.Duration) (*Lea
 	}
 	return l, nil
 }
+
+// ValidateLease rechecks the exact reservation after a potentially slow
+// authorization or handshake. It neither extends the lease nor emits an event.
+func (s *DB) ValidateLease(ctx context.Context, l Lease) error {
+	return s.write(ctx, func(t *transaction) error { return t.validateLease(l) })
+}
+
+func (t *transaction) validateLease(l Lease) error {
+	if l.Run == nil || l.Epoch < 1 || !domain.Digest(l.Input) {
+		return domain.ErrInvalid
+	}
+	r, e := t.check(l.Run.ID, l.Node.ID, l.Epoch)
+	if e != nil {
+		return e
+	}
+	n, e := r.Next()
+	if e != nil || domain.Key(n) != domain.Key(l.Node) || r.Input(n) != l.Input || r.Pin != l.Run.Pin || r.Profile != l.Run.Profile {
+		return domain.ErrStale
+	}
+	var valid int
+	e = t.row(`SELECT COUNT(*) FROM slots s JOIN work_items w ON w.current_run=s.run_id
+ WHERE s.resource='controller' AND s.run_id=? AND s.epoch=? AND s.expires=? AND w.item_id=?
+ AND NOT EXISTS(SELECT 1 FROM revocations WHERE policy_hash=?)`, r.ID, l.Epoch, r.LeaseUntil, r.Item.Ref.Key(), r.Profile.Policy).Scan(&valid)
+	if e != nil {
+		return e
+	}
+	if valid != 1 {
+		return domain.ErrStale
+	}
+	if ok, e := t.dependencies(r); e != nil {
+		return e
+	} else if !ok {
+		return domain.ErrStale
+	}
+	if ok, e := t.granted(r, n.ID); e != nil {
+		return e
+	} else if !ok {
+		return domain.ErrStale
+	}
+	return nil
+}
+
 func (s *DB) Renew(ctx context.Context, l Lease, d time.Duration) error {
 	if d < time.Second || d > time.Hour {
 		return domain.ErrInvalid
