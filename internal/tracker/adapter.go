@@ -52,6 +52,7 @@ type Binding struct {
 	Tenant, TitleProperty, BodyProperty, StatusProperty, DependencyProperty string
 	AllowComments, InternalDependencies                                     bool
 	Actors                                                                  []string
+	PublisherID                                                             int64 `json:",omitempty"`
 }
 type Client struct {
 	PublicRead  bool
@@ -266,12 +267,13 @@ func (c Client) Update(ctx context.Context, i domain.Item, p Patch, key string) 
 	if !c.Binding.AllowComments || !c.scoped(i) || !domain.Digest(key) || !domain.Digest(p.Run) {
 		return "", Denied
 	}
-	switch p.State {
-	case "waiting", "blocked", "staging_verified", "prod_verified", "rolled_back", "incident", "canceled", "report_delivered":
-	default:
+	text, e := message(p, key)
+	if e != nil {
+		return "", e
+	}
+	if c.Binding.Provider == "github" && c.Binding.PublisherID <= 0 {
 		return "", Denied
 	}
-	text := "Minka · " + p.State + " · " + p.Run + " · operation " + key
 	if c.Binding.Provider == "slack" {
 		return c.replySlack(ctx, i, text)
 	}
@@ -279,7 +281,7 @@ func (c Client) Update(ctx context.Context, i domain.Item, p Patch, key string) 
 	if e != nil {
 		return "", e
 	}
-	if fresh.Revision != i.Revision {
+	if fresh.Revision != i.Revision || fresh.ContentRevision() != i.ContentRevision() {
 		return "", domain.ErrStale
 	}
 	var body any
@@ -298,6 +300,16 @@ func (c Client) Update(ctx context.Context, i domain.Item, p Patch, key string) 
 		body = object{"parent": object{"page_id": i.Native}, "rich_text": []object{{"text": object{"content": text}}}}
 	default:
 		return "", Unsupported
+	}
+	if c.Binding.Provider == "github" {
+		var posted githubComment
+		if e = c.call(ctx, "POST", path, body, &posted, true); e != nil {
+			return "", e
+		}
+		if !c.validComment(i, text, posted) {
+			return "", domain.ErrUnknown
+		}
+		return strconv.FormatInt(posted.ID, 10), nil
 	}
 	var result struct {
 		ID   json.RawMessage

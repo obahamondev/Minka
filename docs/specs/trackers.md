@@ -32,6 +32,14 @@ A trusted review file specifies the base branch, numeric reviewer IDs, required 
 
 Review reads the PR and its reviews twice, requires an allowed independent human approval for the exact head and verifies the latest required check runs. Signed pull, review, check, status and deployment notifications only queue fresh reads. A missed notice becomes eligible for inspection after 60 seconds in a recovery pass. The [read-only merge observer](../../internal/tracker/merge.go) accepts an independent protected squash or two-parent merge during the recorded approval window. It compares the original base, approved tree, actors and evidence, then checks the protected branch tip again after final checks. It has no merge endpoint. A new tree or later commit requires a new review. A configured controller and an operator performing the merge remain external requirements. The intake CLI never starts these actions.
 
+## Status receipts
+
+GitHub issue revisions hash the normalized work fields. Activity that only changes the issue timestamp advances the stored time watermark without creating a new run. A changed requirement, readiness label or dependency still invalidates downstream work.
+
+`Intake.SyncOne` is an operator action. For GitHub, enable a separate write binding with `AllowComments` and the numeric `PublisherID` of the authorized integration. Keep polling, PR checks and agents read-only. Only the status, run identity and operation key appear in a comment. The response must match the exact issue, publisher and payload. A lost reply stays uncertain. `Intake.ReconcileUpdate` reads at most five pages and accepts a single unedited match. Ambiguous or incomplete results require inspection. It has no path to submit a second comment. Other adapters require their own reconciliation readers.
+
+The [receipt transaction](../../internal/store/sync.go) records the confirmation and closes the current production ticket together. Accounting events stay in the audit channel. A late cost measurement cannot create another status comment. Live comment publication requires explicit authorization and remains untested.
+
 ## Provider boundaries
 
 | Provider | Scope and readiness | Dependency limits |

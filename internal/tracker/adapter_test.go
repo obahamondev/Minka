@@ -148,6 +148,7 @@ func TestNoBlindWrite(t *testing.T) {
 		t.Fatal(e)
 	}
 	c.Binding.AllowComments = true
+	c.Binding.PublisherID = 42
 	writes := 0
 	c.Transport = transport(func(r *http.Request) (*http.Response, error) {
 		if r.Method == "POST" {
