@@ -85,12 +85,23 @@ export async function checkPilot(browser, bin, root, out) {
       )
     await expect(viewer.locator('button:not([aria-label]):empty')).toHaveCount(0)
     await capture('pilot-ticket')
+    await page.setViewportSize({ width: 1280, height: 720 })
+    const first = page.locator('[data-step="ticket"]')
+    await first.press('End')
+    await expect(page.locator('[data-step="evidence"]')).toBeFocused()
+    await expect(first).toHaveAttribute('aria-current', 'step')
+    await page.keyboard.press('Home')
+    await expect(first).toBeFocused()
+    await expect(page.locator('[data-pilot-next]')).toBeInViewport({ ratio: 1 })
+    await capture('pilot-laptop')
+    await page.setViewportSize({ width: 1440, height: 980 })
     await page.locator('[data-pilot-next]').press('Enter')
     await expect(page.locator('article h2')).toBeFocused()
     const tabs = page.getByRole('tab')
     await tabs.first().press('ArrowRight')
     await expect(tabs.nth(1)).toBeFocused()
     await expect(page.getByRole('tabpanel')).toContainText('127.0.0.1:8080')
+    await expect(page.getByRole('img', { name: /probe sends a GET/ })).toBeVisible()
     await capture('pilot-design')
     await tabs.nth(1).press('ArrowRight')
     await expect(page.getByRole('tabpanel')).toContainText('Stateless')
@@ -105,7 +116,22 @@ export async function checkPilot(browser, bin, root, out) {
     for (const job of [h.BuildJob, h.QAJob])
       await expect(viewer.locator('a[href$="/job/' + job + '"]')).toHaveCount(1)
     await capture('pilot-qa')
+    await page.locator('[data-offline-tests] summary').press('Space')
+    const testBody = await page.locator('[data-offline-tests] pre code').textContent()
+    assert.equal(testBody, await read('../pilots/PILOT-42/main_test.go'))
+    assert.equal(digest(testBody), '36668047fc41166469242b3e1f3eddb12607378605ff2391e86f753d9d44f090')
+    await page.locator('[data-offline-tests] summary').press('Space')
     await page.locator('[data-pilot-next]').click()
+    await page.locator('[data-pilot-times] summary').press('Enter')
+    for (const point of [
+      h.Spec.Started,
+      h.Spec.Completed,
+      h.Development.Started,
+      h.Development.Completed,
+      h.Completed,
+    ])
+      await expect(page.locator('[data-pilot-times] time[datetime="' + point + '"]')).toBeVisible()
+    await page.locator('[data-pilot-times] summary').press('Enter')
     await page.locator('[data-pilot-tamper]').press('Space')
     await expect(page.locator('[data-integrity]')).toHaveAttribute('data-integrity', 'rejected')
     await expect(viewer).toContainText('Release stays closed')
@@ -116,6 +142,7 @@ export async function checkPilot(browser, bin, root, out) {
     await page.locator('[data-pilot-theme]').click()
     await expect(viewer).toHaveAttribute('data-tone', 'light')
     await expect(viewer).toHaveAttribute('lang', 'es')
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es')
     await page.setViewportSize({ width: 390, height: 850 })
     await page.locator('[data-step="qa"]').click()
     await expect(viewer).toContainText('Sin medir')
@@ -125,12 +152,42 @@ export async function checkPilot(browser, bin, root, out) {
       await page.locator('[data-step="' + name + '"]').click()
       await noOverflow()
     }
-    await page.locator('details').nth(1).locator('summary').click()
+    await page.locator('[data-pilot-artifacts] summary').click()
     await expect(viewer.locator('.pj-hash')).toHaveCount(18)
     await noOverflow()
     await page.goto(url + '#design/architecture')
     await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true')
     await noOverflow()
+    const plainContext = await browser.newContext({
+      offline: true,
+      javaScriptEnabled: false,
+      viewport: { width: 390, height: 844 },
+    })
+    try {
+      const fallback = await plainContext.newPage()
+      fallback.on('request', (r) => {
+        if (!/^(data:|file:)/.test(r.url())) externals.push(r.resourceType())
+      })
+      fallback.on('pageerror', (e) => errors.push(e.name))
+      await fallback.goto(url)
+      const summary = fallback.locator('[data-offline-fallback]')
+      await expect(summary).toBeVisible()
+      for (const expected of [
+        h.Manifest,
+        h.SHA,
+        h.Proof,
+        '3/3 passed',
+        'Release remains closed',
+        'Resumen en español',
+      ])
+        await expect(summary).toContainText(expected)
+      await expect(summary.locator('li')).toHaveCount(3)
+      await expect(summary.locator('button,a,form')).toHaveCount(0)
+      const png = await fallback.screenshot({ path: join(out, 'pilot-fallback.png'), fullPage: true })
+      images['pilot-fallback.png'] = digest(png)
+    } finally {
+      await plainContext.close()
+    }
     assert.deepEqual(externals, [])
     assert.deepEqual(errors, [])
   } finally {
@@ -163,6 +220,12 @@ export async function checkPilot(browser, bin, root, out) {
       'Spanish and light mode',
       '320px',
       'fragment navigation',
+      'laptop navigation above fold',
+      'keyboard review shortcuts',
+      'two directions in the design',
+      'exact offline test source',
+      'receipt intervals',
+      'inert fallback with JavaScript disabled',
     ],
     screenshots: images,
     provider_calls: 0,

@@ -11,8 +11,9 @@ function arc(a: number, b: number) {
     return (i === 0 ? 'M' : 'L') + x.toFixed(2) + ' ' + y.toFixed(2)
   }).join(' ')
 }
-const curve = arc(-0.5, 6.5)
-const front = arc(0.65, 1.87)
+// Close the seam underneath node 01. Draw the foreground only over the crossing.
+const curve = arc(0, 7) + ' Z'
+const front = arc(1, 2)
 const names = [
   ['Intake', 'Ingreso'],
   ['Triage', 'Triaje'],
@@ -31,17 +32,12 @@ const nodes = computed(() =>
   <div class="weave">
     <svg class="weave-art" viewBox="0 0 672 202" aria-hidden="true" focusable="false">
       <defs>
-        <linearGradient id="weave-ink" x1="0%" x2="100%" y1="0%" y2="12%">
+        <linearGradient id="weave-ink" gradientUnits="userSpaceOnUse" x1="94" x2="578" y1="35" y2="52">
           <stop offset="0" stop-color="#0cbcac" />
           <stop offset=".29" stop-color="#41dec7" />
           <stop offset=".54" stop-color="#228ae6" />
           <stop offset=".78" stop-color="#6651eb" />
           <stop offset="1" stop-color="#ad82ff" />
-        </linearGradient>
-        <linearGradient id="weave-front">
-          <stop stop-color="#37d5c7" />
-          <stop offset=".5" stop-color="#289fe5" />
-          <stop offset="1" stop-color="#5161e8" />
         </linearGradient>
         <path id="weave-path" :d="curve" />
         <path id="weave-bridge" :d="front" />
@@ -77,7 +73,7 @@ const nodes = computed(() =>
           stroke-opacity=".45"
           stroke-width="28"
         />
-        <use href="#weave-bridge" stroke="url(#weave-front)" stroke-width="26" />
+        <use href="#weave-bridge" stroke="url(#weave-ink)" stroke-width="26" />
         <use
           href="#weave-bridge"
           transform="translate(0 -4)"
@@ -167,6 +163,22 @@ const nodes = computed(() =>
 }
 .weave li.proof {
   color: var(--pj-positive);
+}
+@media (min-width: 961px) and (max-height: 999px) {
+  .weave-art {
+    max-height: 184px;
+  }
+}
+@media (min-width: 961px) and (max-height: 795px) {
+  .weave {
+    margin-top: 10px;
+  }
+  .weave-art {
+    max-height: 148px;
+  }
+  .weave ol {
+    padding: 6px 4px;
+  }
 }
 @media (max-width: 630px) {
   .weave ol {

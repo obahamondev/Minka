@@ -23,6 +23,8 @@ For a source build, prepare Go 1.26.12, the local C toolchain, Node 24 and the l
 | 55–70 s | Build & QA | [Two independent jobs](https://github.com/obahamondev/Minka/actions/runs/52530045557/attempts/1) used the same SHA. The approved path, wrong method and unknown route passed. |
 | 70–90 s | Evidence → Test integrity | Locally change one token in a copy. The original must match and the altered copy must fail. Build and QA provide no release grant. A reviewed target and a separate decision are required. |
 
+**Offline controls.** Use the arrow keys or Home and End within the step list, then Enter to open a step. In Design, the arrows select a view. In Build & QA, **Inspect the original tests offline** shows the exact Go checks as text. Under Evidence, **Recorded times** separates each turn from the period with no attributable actor. GitHub links are optional and require a connection. With JavaScript disabled the same file displays the requirement, manifest, commit, job IDs, three cases, proof and closed release gate.
+
 **Fallback without a browser.** Run `./bin/minka evidence` for the pinned public projection. [Review the receipt index and raw-file verification procedure](pilot-evidence.md). The marker `JournalVerified=false` means that the private decision journal is outside this report. The monetary price is unknown. Only the strict operator transfer can populate a tenant's execution archive.
 
 ## Two-minute console extension
@@ -39,5 +41,7 @@ For the historical integration reference, revision [129ffa1](https://github.com/
 ## Recorrido en español
 
 Abre **PILOT-42.html** y elige **ES**. En 90 segundos presenta la necesidad, el diseño, la aprobación exacta, el código de la segunda sesión, los dos trabajos de GitHub y la barrera de entrega. En **Evidencia** pulsa **Probar integridad**. La interfaz altera una copia local y demuestra el rechazo sin cambiar el original.
+
+En **Build y QA** puedes consultar el código original de las pruebas sin conexión. En **Evidencia**, abre **Horarios registrados**. Los dos intervalos medidos excluyen la pausa. Si el navegador bloquea JavaScript, el archivo conserva una lectura estática con las huellas y el resultado.
 
 Con un minuto adicional, abre el recorrido independiente **Minka.html**. Los tickets de la consola son sintéticos. Muestra el tablero, revisa el impacto de una solicitud y explica por qué la persona que la propone necesita otro revisor. El piloto real no concede acceso al worker Linux ni autoriza un despliegue. El costo monetario sigue sin medirse.

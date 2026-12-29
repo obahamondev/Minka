@@ -17,6 +17,14 @@ const pin = /historyDigest\s*=\s*['"]sha256:([0-9a-f]{64})['"]/.exec(
 assert.equal(sha(history), pin?.[1])
 const receipt = JSON.parse(history)
 assert.equal(receipt.Candidate, 'sha256:' + sha(await readFile('pilot/main.go.txt')))
+const testFile = 'pilots/PILOT-42/main_test.go'
+const testSHA = sha(await readFile('../' + testFile))
+assert.equal(testSHA, '36668047fc41166469242b3e1f3eddb12607378605ff2391e86f753d9d44f090')
+assert.ok(
+  (await readFile('../.github/workflows/pilot-portable.yml', 'utf8'))
+    .split('\n')
+    .some((line) => line.trim() === testSHA + '  ' + testFile),
+)
 assert.equal(receipt.ExecutionAuthorized, false)
 assert.equal(receipt.JournalVerified, false)
 assert.equal(receipt.CostUSD, null)
@@ -99,7 +107,25 @@ try {
 }
 assert.ok(revision === '' || /^[0-9a-f]{40}$/.test(revision))
 if (process.env.GITHUB_ACTIONS === 'true') assert.equal(revision, process.env.GITHUB_SHA)
-const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Minka · PILOT-42 · Execution review</title><style>${style}</style></head><body><div id="pilot" data-revision="${revision}"><noscript>PILOT-42 · 612 + 761 tokens · 3/3 checks passed on ${receipt.SHA}. No release. Enable JavaScript for the interactive review.</noscript></div><details id="notices"><summary>Open source licenses · Licencias</summary><pre>${quote(notices)}</pre></details><script>${script}</script></body></html>`
+// A readable, inert version travels with the same verified file. It does not
+// depend on a downloaded script, the network, or an authenticated account.
+const plain = `<main class="pj" data-offline-fallback><div class="pj-wrap pj-nojs">
+<div class="pj-kicker">Minka · PILOT-42 · ${quote(receipt.Revision)} · macOS</div>
+<h1>One local service, two recorded model turns</h1>
+<p>A synthetic request ran with a real model. Read only. No account or network required.</p>
+<h2>1 · Need</h2><p>${quote(receipt.Requirement)}. Listen only on loopback.</p>
+<h2>2 · Reviewed design</h2><p>${quote(receipt.Design.Summary)} A human decision was recorded against this exact manifest. This copy grants no permissions.</p>
+<code>${quote(receipt.Manifest)}</code>
+<h2>3 · Implementation</h2><p>${receipt.Spec.Tokens} SPEC tokens + ${receipt.Development.Tokens} development tokens. Price unmeasured. Candidate commit</p>
+<code>${quote(receipt.SHA)}</code>
+<h2>4 · Independent build and QA</h2><p>GitHub Actions ${receipt.Run}, attempt ${receipt.Attempt}. Build ${receipt.BuildJob} and QA ${receipt.QAJob}. ${receipt.Passed}/${receipt.Criteria.length} passed.</p>
+<ol>${receipt.Criteria.map((c) => `<li>${quote(c.Check)} · ${quote(c.Input)} → ${quote(c.Expected)}</li>`).join('')}</ol>
+<h2>5 · Release remains closed</h2><p>A target and a separate release decision are required. No deployment was performed. Receipt proof</p>
+<code>${quote(receipt.Proof)}</code>
+${revision ? `<p>Viewer commit</p><code>${revision}</code>` : ''}
+<section lang="es"><h2>Resumen en español</h2><p>Un ticket sintético recorrió dos sesiones reales. Se registró la decisión humana sobre el diseño y se verificaron el build y las tres pruebas sobre el mismo commit. No hay un precio medido ni autorización de despliegue.</p></section>
+</div></main>`
+const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Minka · PILOT-42 · Execution review</title><style>${style}</style></head><body><div id="pilot" data-revision="${revision}"><noscript>${plain}</noscript></div><details id="notices"><summary>Open source licenses · Licencias</summary><pre>${quote(notices)}</pre></details><script>${script}</script></body></html>`
 assert.ok(Buffer.byteLength(html) < 800_000)
 await mkdir('bundle', { recursive: true })
 await writeFile('bundle/pilot-42.html', html)

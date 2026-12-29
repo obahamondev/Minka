@@ -454,9 +454,8 @@
 .pj-graph div:nth-child(2) {
   color: var(--pj-brand);
 }
-.pj-graph span {
-  font-size: 32px;
-  line-height: 1;
+.pj #pilot-heading {
+  scroll-margin-top: 40px;
 }
 .pj-pair,
 .pj-jobs {
@@ -739,4 +738,197 @@
 .pj .pj-rejection [data-integrity='blocked'] {
   margin-top: 10px;
   color: var(--pj-muted);
+}
+/* Keep the signal and progression in view on laptop and projector screens. */
+@media (min-width: 961px) and (max-height: 999px) {
+  .pj-bar {
+    min-height: 58px;
+  }
+  .pj-body {
+    padding-top: 18px;
+  }
+  .pj-head {
+    margin: 6px 0 4px;
+  }
+  .pj h1 {
+    font-size: clamp(29px, 2.6vw, 37px);
+    line-height: 1.2;
+  }
+  .pj-metrics {
+    padding: 12px 0;
+    margin: 17px 0;
+  }
+  .pj-metrics strong {
+    font-size: 24px;
+    line-height: 1.35;
+  }
+  .pj-inner {
+    padding: 21px 25px 18px;
+  }
+  .pj-footer {
+    padding: 11px 25px;
+  }
+  .pj h2 {
+    font-size: 25px;
+  }
+  .pj-content {
+    min-height: 450px;
+  }
+}
+@media (min-width: 961px) and (max-height: 795px) {
+  .pj-body {
+    padding-top: 11px;
+  }
+  .pj-bar {
+    min-height: 52px;
+  }
+  .pj h1 {
+    font-size: 29px;
+  }
+  .pj .pj-lead {
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .pj-metrics {
+    padding: 8px 0;
+    margin: 12px 0;
+  }
+  .pj-metrics strong {
+    font-size: 21px;
+  }
+  .pj-metrics > div:last-child strong {
+    font-size: 19px;
+  }
+  .pj-work {
+    gap: 16px;
+    scroll-margin-top: 10px;
+  }
+  .pj .pj-steps button {
+    padding: 9px 10px;
+  }
+  .pj-content {
+    min-height: 401px;
+  }
+  .pj-inner {
+    padding: 15px 22px;
+  }
+  .pj h2 {
+    font-size: 23px;
+    margin: 3px 0 8px;
+  }
+  .pj p {
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .pj .pj-note {
+    font-size: 13px;
+    margin-top: 9px;
+  }
+  .pj-wire {
+    margin-top: 10px;
+  }
+  .pj-footer {
+    padding: 9px 22px;
+  }
+}
+@media (min-width: 961px) and (max-height: 510px) {
+  .pj-steps {
+    position: static;
+  }
+}
+@media (max-width: 640px) {
+  .pj-body {
+    padding-top: 14px;
+  }
+  .pj h1 {
+    font-size: 25px;
+    line-height: 1.2;
+  }
+  .pj-head {
+    margin: 9px 0 6px;
+    gap: 7px;
+  }
+  .pj-metrics {
+    margin: 12px 0;
+  }
+  .pj-metrics > div {
+    padding: 8px 10px;
+  }
+  .pj-metrics strong {
+    line-height: 1.28;
+  }
+  .pj .pj-lead {
+    line-height: 1.45;
+  }
+  .pj .pj-steps button {
+    min-height: 44px;
+  }
+  .pj .pj-glyph {
+    flex-shrink: 0;
+  }
+  .pj .pj-steps button {
+    font-size: 12px;
+  }
+  .pj .pj-metrics small {
+    line-height: 1.4;
+  }
+  .pj .pj-steps button strong {
+    hyphens: auto;
+  }
+}
+.pj .pj-controls button:focus-visible,
+.pj .pj-steps button:focus-visible {
+  outline: 3px solid var(--pj-link);
+  outline-offset: 2px;
+}
+.pj-graph .pj-path {
+  display: block;
+  width: min(100%, 151px);
+  height: auto;
+}
+.pj-graph .pj-path path {
+  fill: none;
+  stroke-width: 2;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.pj-graph .pj-path .response {
+  stroke: var(--pj-link);
+}
+.pj-graph code:last-child {
+  color: var(--pj-link);
+}
+.pj-event-summary {
+  margin: 10px 0 4px;
+  padding: 11px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.pj-event-summary > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  padding: 5px 0;
+}
+.pj-event-summary dt {
+  font-weight: 630;
+}
+.pj-event-summary dd {
+  margin: 0;
+  color: var(--pj-muted);
+  font: 500 13px/1.7 var(--pj-mono);
+}
+.pj .pj-nojs {
+  padding: 32px 0;
+}
+.pj .pj-nojs h2 {
+  margin-top: 26px;
+}
+.pj .pj-nojs code {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.pj .pj-nojs li + li {
+  margin-top: 8px;
 }

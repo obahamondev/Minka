@@ -45,7 +45,7 @@ These checks clarify how to inspect the existing gates. [Current observations an
 
 | Gate | Pass condition for review | What remains outside that proof |
 | --- | --- | --- |
-| R1 | From one English starting point, trace the need, revision, manifest, decision digest, child SHA and two distinct job IDs in 90 seconds. The recorded candidate must pass three independent cases. Change one token in a local copy and observe rejection. | No original operator grant is recoverable from a public report. |
+| R1 | From one English starting point, trace the need, revision, manifest, recorded decision, child SHA and two distinct job IDs in 90 seconds. The recorded candidate must pass three independent cases. Change one token in a local copy and observe rejection. | No original operator grant is recoverable from a public report. |
 | R2 | Open the recorded walk-through with networking disabled and no account. Present the separate synthetic console in English and Spanish. Check keyboard return, narrow screens, event catch-up and unknown billing labels. | A captured console is not evidence of a running agent. |
 | R3 | Exercise a scoped first ticket and a lost acknowledgement, revoke access and verify the stream and reads stop. | Hosted SSO and external write permissions require explicit operator connections. |
 | R4 | Verify stale claims, altered bytes, expired approvals, scoped replay and restart with focused negative tests. Reuse only validated, matching projections. Compare 20 samples per interval using the unchanged 1,000-ticket profile. | The [catalog extension](../catalog-renewal-review.md) is pending owner review. No acceptance window changes. |

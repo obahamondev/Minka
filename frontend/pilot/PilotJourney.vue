@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -28,6 +28,7 @@ import { historyDigest, verifyReport } from './integrity'
 import report from '../../internal/portable/history/pilot-42.json'
 import projection from '../../internal/portable/history/pilot-42.json?raw'
 import candidate from './main.go.txt?raw'
+import checks from '../../pilots/PILOT-42/main_test.go?raw'
 import mark from '../../assets/brand/svg/mark-dark.svg?inline'
 import DeliveryLoop from './DeliveryLoop.vue'
 
@@ -112,6 +113,13 @@ const tabs = computed(() => [
 const keys = ['ticket', 'design', 'approval', 'development', 'qa', 'evidence'] as const
 const sections = ['functional', 'architecture', 'data', 'spec'] as const
 const design = report.Design
+const timings = computed(
+  () =>
+    [
+      [tr('Design', 'Diseño'), report.Spec],
+      [tr('Development', 'Desarrollo'), report.Development],
+    ] as const,
+)
 const hashes = computed(() => [
   [tr('Public report', 'Informe público'), historyDigest],
   [tr('Receipt file', 'Archivo del recibo'), report.ReceiptSHA256],
@@ -159,10 +167,36 @@ function go(i: number, focus = true, write = true) {
         (top.value.getBoundingClientRect().top < 0 ||
           (heading.value?.getBoundingClientRect().top ?? 0) > window.innerHeight * 0.55)
       ) {
-        top.value.scrollIntoView({ block: 'start', behavior: 'instant' })
+        const start = window.innerWidth <= 640 ? heading.value : top.value
+        start?.scrollIntoView({ block: 'start', behavior: 'instant' })
       }
     })
 }
+function focusStep(e: KeyboardEvent) {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
+  const buttons = Array.from(
+    (e.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>('[data-step]'),
+  )
+  const pos = buttons.indexOf(e.target as HTMLButtonElement)
+  if (pos < 0) return
+  const target = {
+    Home: 0,
+    End: buttons.length - 1,
+    ArrowRight: pos + 1,
+    ArrowDown: pos + 1,
+    ArrowLeft: pos - 1,
+    ArrowUp: pos - 1,
+  }[e.key]
+  if (target === undefined) return
+  e.preventDefault()
+  buttons[(target + buttons.length) % buttons.length]?.focus()
+}
+watchEffect(() => {
+  if (!props.modal && typeof document !== 'undefined') {
+    document.documentElement.lang = lang.value
+    document.title = report.Ticket + ' · ' + steps.value[active.value]?.name + ' · Minka'
+  }
+})
 function route() {
   const [name, section] = location.hash.slice(1).split('/')
   const step = keys.findIndex((k) => k === name)
@@ -260,7 +294,7 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
         </div>
       </div>
       <div ref="top" class="pj-work">
-        <nav class="pj-steps" :aria-label="tr('Review steps', 'Pasos de revisión')">
+        <nav class="pj-steps" @keydown="focusStep" :aria-label="tr('Review steps', 'Pasos de revisión')">
           <button
             v-for="(s, i) in steps"
             :key="i"
@@ -276,19 +310,19 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
             ><ChevronRight class="pj-next" :size="16" />
           </button>
         </nav>
-        <article class="pj-content">
+        <article class="pj-content" aria-labelledby="pilot-heading">
           <div class="pj-inner" :key="active">
             <div class="pj-kicker">
               {{ String(active + 1).padStart(2, '0') }} / 06 <span class="pj-dash"></span>
               {{ steps[active]?.name }}
             </div>
-            <h2 tabindex="-1" ref="heading">{{ titles[active] }}</h2>
+            <h2 id="pilot-heading" tabindex="-1" ref="heading">{{ titles[active] }}</h2>
             <template v-if="active === 0">
               <p>
                 {{
                   tr(
-                    'A local probe needs to know if the service can take requests. The endpoint must return a JSON response on loopback only.',
-                    'Una sonda local necesita saber si el servicio acepta solicitudes. El endpoint debe devolver JSON solo en la interfaz local.',
+                    'Can the service accept requests? Answer a local probe with JSON on loopback only.',
+                    '¿El servicio acepta solicitudes? Responde en JSON a una sonda en la interfaz local.',
                   )
                 }}
               </p>
@@ -299,8 +333,8 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
               <p class="pj-note">
                 {{
                   tr(
-                    'The ticket defines the request. The receipt starts at SPEC. Intake and triage have no recorded timings. Deployment was outside the pilot.',
-                    'El ticket define la solicitud. El recibo empieza en SPEC. No hay tiempos de ingreso o triaje. El despliegue quedó fuera del piloto.',
+                    'The receipt starts at SPEC. Intake and triage have no timings. Deployment was outside this run.',
+                    'El recibo empieza en SPEC. No hay tiempos de ingreso ni de triaje. El piloto excluyó el despliegue.',
                   )
                 }}
               </p>
@@ -367,7 +401,24 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
                       <ScanLine :size="26" /><b>{{ tr('Local probe', 'Sonda local') }}</b
                       ><small>{{ tr('Actor', 'Actor') }}</small>
                     </div>
-                    <div><code>GET /ready</code><span aria-hidden="true">⟶</span><code>200 · JSON</code></div>
+                    <div>
+                      <code>GET /ready</code>
+                      <svg
+                        class="pj-path"
+                        viewBox="0 0 148 33"
+                        role="img"
+                        :aria-label="
+                          tr(
+                            'The probe sends a GET request to Go. Go returns a JSON response to the probe.',
+                            'La sonda envía una solicitud GET a Go. Go devuelve una respuesta JSON a la sonda.',
+                          )
+                        "
+                      >
+                        <path d="M3 8H144m-7 -6 7 6 -7 6" />
+                        <path class="response" d="M145 25H4m7 -6 -7 6 7 6" />
+                      </svg>
+                      <code>200 · JSON</code>
+                    </div>
                     <div><Box :size="26" /><b>Go · net/http</b><small>127.0.0.1:8080</small></div>
                   </div>
                   <p :lang="exact ? 'en' : lang">
@@ -567,9 +618,20 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
                 </div>
                 <code>{{ ac.Expected }}</code>
               </div>
+              <details data-offline-tests>
+                <summary>
+                  {{
+                    tr('Inspect the original tests offline', 'Examinar las pruebas originales sin conexión')
+                  }}
+                </summary>
+                <div class="pj-code">
+                  <span><Braces :size="15" />pilots/PILOT-42/main_test.go</span>
+                  <pre tabindex="0" aria-label="main_test.go"><code>{{checks}}</code></pre>
+                </div>
+              </details>
               <div class="pj-row">
                 <a :href="testURL" target="_blank" rel="noreferrer"
-                  >{{ tr('Read the tests', 'Ver las pruebas') }}<ArrowUpRight :size="15"
+                  >{{ tr('Tests on GitHub', 'Pruebas en GitHub') }}<ArrowUpRight :size="15"
                 /></a>
                 <a :href="report.URL" target="_blank" rel="noreferrer"
                   >GitHub Actions · {{ report.Run }} / {{ report.Attempt }}<ArrowUpRight :size="15"
@@ -593,6 +655,33 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
                   >{{ tr('Candidate', 'Candidato') }} · {{ short(report.SHA) }} <ArrowUpRight :size="15"
                 /></a>
               </div>
+              <details data-pilot-times>
+                <summary>{{ tr('Recorded times · UTC', 'Horarios registrados · UTC') }}</summary>
+                <dl class="pj-event-summary">
+                  <div v-for="[label, interval] of timings" :key="label">
+                    <dt>{{ label }}</dt>
+                    <dd>
+                      <time :datetime="interval.Started">{{ utc(interval.Started).slice(0, 8) }}</time> –
+                      <time :datetime="interval.Completed">{{ utc(interval.Completed).slice(0, 8) }}</time> ·
+                      {{ duration(elapsed(interval)) }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{{ tr('Checks complete', 'Fin de los controles') }}</dt>
+                    <dd>
+                      <time :datetime="report.Completed">{{ utc(report.Completed) }}</time>
+                    </dd>
+                  </div>
+                </dl>
+                <p class="pj-note">
+                  {{
+                    tr(
+                      'The receipt omits the decision time. The interval between turns cannot be attributed to the reviewer.',
+                      'El recibo omite la hora de la decisión. El intervalo entre turnos no se puede atribuir al revisor.',
+                    )
+                  }}
+                </p>
+              </details>
               <div class="pj-rejection">
                 <h3>{{ tr('Would an altered report pass?', '¿Pasaría un informe alterado?') }}</h3>
                 <p>
@@ -640,14 +729,14 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
                   </p>
                 </div>
               </div>
-              <details>
+              <details data-pilot-hashes>
                 <summary>{{ tr('Receipt and source hashes', 'Huellas del recibo y del código') }}</summary>
                 <div v-for="[name, value] in hashes" :key="name" class="pj-hash">
                   <b>{{ name }}</b
                   ><code>{{ value }}</code>
                 </div>
               </details>
-              <details>
+              <details data-pilot-artifacts>
                 <summary>
                   {{ tr('Design artifacts', 'Artefactos del diseño') }} ·
                   {{ Object.keys(report.Files).length }}
