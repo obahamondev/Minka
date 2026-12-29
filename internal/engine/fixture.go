@@ -304,7 +304,7 @@ func (f *Fixture) stage(ctx context.Context, s *Step, c pilot.Candidate) error {
 			return e
 		}
 		if receipt == "" {
-			v := release.Receipt{ID: s.Key(), Release: plan.Release, Environment: "staging", Source: c.Head, Digest: a.Digest, Profile: plan.Profile.Hash(), Revision: c.Head, At: s.Run.Created}
+			v := release.Receipt{ID: s.Key(), Release: plan.Release, Environment: "staging", Source: c.Head, Digest: a.Digest, Profile: plan.Profile.Hash(), Revision: c.Head, At: time.Now().Unix()}
 			raw, e := json.Marshal(v)
 			if e != nil {
 				return e

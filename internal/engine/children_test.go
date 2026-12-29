@@ -22,8 +22,11 @@ func TestSplitDependencies(t *testing.T) {
 	}
 	for _, k := range []string{"handler", "verify"} {
 		ch, e := c.Advance(ctx, r.Children[k], true, "")
-		if e != nil || ch.State != "fixture_verified" {
+		if e != nil {
 			t.Fatal(e)
+		}
+		if ch.State != "fixture_verified" {
+			t.Fatalf("%s ended in %s (%s)", k, ch.State, ch.Reason)
 		}
 	}
 	parent, e := c.Advance(ctx, id, true, "")

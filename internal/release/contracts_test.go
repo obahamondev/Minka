@@ -22,6 +22,14 @@ func setup() (Plan, Plan, Evidence, Grant) {
 	g := Grant{"operator", prod.Release, h, profile.Hash(), "production", h, domain.Key(v), 4}
 	return stage, prod, v, g
 }
+func TestEvidenceChronology(t *testing.T) {
+	stage, _, proof, _ := setup()
+	stage.Artifact.Checks[0].At = proof.Receipt.At + 1
+	if proof.Valid(stage) {
+		t.Fatal("a later check cannot authorize an earlier deployment")
+	}
+}
+
 func TestExactPromotion(t *testing.T) {
 	stage, prod, v, g := setup()
 	now := time.Unix(3, 0)
