@@ -1,5 +1,14 @@
 # Reusable delivery jobs
 
+## Production closure checks on the review branch
+
+The additional `qualification` suite binds its workflow and check scripts to the submitted SHA. Run `minka ci -suite qualification -branch codex/readiness-review -repo obahamondev/Minka -sha "$SHA" -run "$RUN"` from the matching clean build. Require successful, ordered steps on one push attempt. This receipt alone cannot approve release, worker access, topology changes or a migration.
+
+* Race detection covers the root Go module. Go 1.26.12 and Node 24 build the static operator with the embedded frontend. Compare two Nuxt file lists, separate Go build caches, binary bytes and the Docker configuration including its root filesystem digest. Fixed source times apply only to generated files. Transport tar headers and per-invocation provenance are outside the reproducibility assertion. The check runs the entry point in a read-only container without a network, registry login, capabilities or host mounts.
+* The image gate uses the [immutable Trivy 0.77.0 release](https://github.com/aquasecurity/trivy/releases/tag/v0.77.0) with a pinned archive digest. Check database freshness before offline analysis. Require a recognized Go binary, no HIGH or CRITICAL vulnerabilities and no secret findings. Retain the CycloneDX image inventory, counts and SHA-256s for seven days. The inventory does not cover every JavaScript source transformed by the bundler. Keep the npm lock and bundled license notices for that separate review.
+* Compare the offline CloudFormation output of the reviewed `7bd95fb` source and the candidate. Compile each pinned CDK module with the same harness. Run JSII in an unprivileged, network-disabled container. A mismatch blocks the check until reviewed. This comparison does not access AWS, inspect drift in a deployed stack or estimate a bill.
+
+
 The development caller runs the reusable Go checks on pushes to `codex/core-fixture` in a public repository. It passes the push SHA and grants only read access to repository contents. It uses a standard GitHub-hosted Ubuntu runner, does not pass secrets, and has no OpenID Connect or deployment permission. Check the exact run's head SHA and conclusion before using it as evidence. Superseded runs may be canceled.
 
 The [first hosted run](https://github.com/obahamondev/Minka/actions/runs/52421600045) passed on [30a7dc3](https://github.com/obahamondev/Minka/commit/30a7dc384849c9db60254764e090dc190b5cbc99). The job log shows Linux amd64, Go 1.26.12, verified modules and successful tests for 14 root-module packages. Recheck the public evidence from the CLI without a GitHub credential.

@@ -36,7 +36,7 @@ minka plan -design FILE -policy FILE [-workspace ID -ticket FILE] [-out NEW_DIR]
 minka evidence [-out NEW.html | -verify-viewer-stdin | -receipt-stdin [-check-actions] [-review-out NEW.zip]]
 minka verify-design -manifest DIGEST < review.zip
 minka review -binding FILE -policy FILE -pr NUMBER -sha HEAD -base BASE -spec DIGEST [-public-read]
-minka ci -repo OWNER/REPO -run ID -sha COMMIT [-branch BRANCH] [-full | -protocol | -suite integration|browser|macos]
+minka ci -repo OWNER/REPO -run ID -sha COMMIT [-branch BRANCH] [-full | -protocol | -suite integration|browser|macos|qualification]
 minka poll -binding FILE -base SHA [-state DIR] [-public-read]
 minka refresh -binding FILE -id RUN [-state DIR] [-public-read]
 minka import-pilot -workspace ID -project ID -owner ID -policy DIGEST -request DIGEST -manifest DIGEST

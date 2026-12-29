@@ -39,6 +39,15 @@ var suites = map[string]suiteContract{
 			{"Verify private catalog policies on disposable PostgreSQL", []string{"Exercise owner and cross-user database and file policy boundaries", "Verify controller storage parity and round trip over local TLS"}},
 		},
 	},
+	"qualification": {
+		".github/workflows/minka-qualification.yml",
+		[]string{"ci/qualify-image.sh", "ci/qualify-cdk.sh", "ci/qualify-template.go.txt", "ci/qualify-scan.sh", "ci/prepare-operator.sh", "ci/check-console.go", "Dockerfile", ".dockerignore", "frontend/scripts/bundle.mjs", "frontend/scripts/pilot.mjs", "ci/qualify-cdk.sha256"},
+		[]requiredJob{
+			{"race", []string{"Pin the revision and verify locked Go modules", "Verify the controller under the Go race detector"}},
+			{"template", []string{"Synthesize and compare CDK templates without network or account"}},
+			{"image", []string{"Rebuild console, static executable and offline image twice", "Scan only the local archive and produce the software inventory", "Preserve the inventory and aggregate results"}},
+		},
+	},
 	"browser": {
 		".github/workflows/minka-ui-check.yml",
 		[]string{"frontend/scripts/smoke.mjs", "frontend/scripts/pilot.mjs", "frontend/scripts/verify-pilot.mjs", "frontend/pilot/fallback.css", "frontend/scripts/verify-entry.mjs", "frontend/scripts/accessibility.mjs", "frontend/quality/package.json", "frontend/quality/package-lock.json", "internal/portable/history/pilot-42.json", "frontend/scripts/guide/export.mjs", "frontend/scripts/scale.mjs", "internal/console/scale_test.go", "ci/check-console.go"},

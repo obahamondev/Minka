@@ -12,7 +12,7 @@ import (
 
 func developmentCI(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("ci", flag.ContinueOnError)
-	suite := f.String("suite", "", "integration, browser or macos on the public product branch")
+	suite := f.String("suite", "", "integration, browser, macos or qualification on a public product or review branch")
 	protocol := f.Bool("protocol", false, "require full checks plus the signed-out, offline Codex App Server handshake")
 	full := f.Bool("full", false, "require PostgreSQL, CDK, offline images, sandbox and worker diagnostics")
 	repo := f.String("repo", "", "public GitHub repository (owner/name)")
