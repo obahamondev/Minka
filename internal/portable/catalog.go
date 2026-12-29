@@ -153,6 +153,9 @@ func (x CatalogRun) open(pin string) (catalogState, error) {
 	if s.load("request.json", &s.request) != nil || s.request.digest() != pin || s.request.Base != x.ControllerSHA || !s.request.valid() {
 		return zero, domain.ErrStale
 	}
+	if err := s.journalOrder(); err != nil {
+		return zero, err
+	}
 	g := s.request.Pilot
 	p, e := x.Pilot.open(g.Request)
 	if e != nil {

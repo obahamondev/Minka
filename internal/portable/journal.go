@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/obahamondev/Minka/internal/agent"
@@ -170,7 +171,61 @@ func (x Run) open(pin string) (state, error) {
 		root.Close()
 		return state{}, domain.ErrStale
 	}
+	if err := s.journalOrder(); err != nil {
+		root.Close()
+		return state{}, err
+	}
 	return s, nil
+}
+
+var receiptName = regexp.MustCompile(`^(portable|catalog|review)-[1-9][0-9]*-[1-9][0-9]*\.json$`)
+
+// journalOrder detects evidence left behind by a missing claim. A missing
+// projection can be regenerated from its answer. A missing claim must never
+// cause another model call just because the corresponding marker vanished.
+// This check supplements exclusive writes under trusted operator custody.
+func (s state) journalOrder() error {
+	dir, err := s.Open(".")
+	if err != nil {
+		return domain.ErrCorrupt
+	}
+	defer dir.Close()
+	var spec, answer, review, approval, dev, result, delivery bool
+	for {
+		names, err := dir.Readdirnames(64)
+		for _, name := range names {
+			switch name {
+			case "spec.started":
+				spec = true
+			case "spec.json":
+				answer = true
+			case "review":
+				review = true
+			case "approval.json":
+				approval = true
+			case "implement.started":
+				dev = true
+			case "implement.json":
+				result = true
+			case "candidate", "main.go", "cat18.binding":
+				delivery = true
+			default:
+				if receiptName.MatchString(name) {
+					delivery = true
+				}
+			}
+		}
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return domain.ErrCorrupt
+		}
+	}
+	if answer && !spec || (review || approval) && !answer || dev && !approval || result && !dev || delivery && !result {
+		return domain.ErrCorrupt
+	}
+	return nil
 }
 
 func (s state) checkRecord(role, input string) (record, error) {

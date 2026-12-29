@@ -138,3 +138,44 @@ func TestCandidateShape(t *testing.T) {
 		}
 	}
 }
+
+func TestMissingClaimNeverReopensTurn(t *testing.T) {
+	for _, file := range []string{"spec.json", "review", "approval.json", "implement.started", "implement.json", "main.go", "candidate", "cat18.binding", "review-42-1.json", "portable-42-1.json", "catalog-42-1.json"} {
+		t.Run(file, func(t *testing.T) {
+			x, s := syntheticState(t)
+			x.Worker = forbidCatalogWorker{t}
+			if err := s.write(file, []byte("interrupted")); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := x.Step(t.Context(), s.req.Digest(), "spec"); !errors.Is(err, domain.ErrCorrupt) {
+				t.Fatal(err)
+			}
+			if _, err := s.Lstat("spec.started"); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("new claim created")
+			}
+		})
+	}
+	x, s := syntheticState(t)
+	x.Worker = forbidCatalogWorker{t}
+	pin := s.req.Digest()
+	savedAnswer(t, s, "spec", pin, narrative, time.Now().UTC().Add(-time.Minute))
+	cp, _, e := x.Step(t.Context(), pin, "spec")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = x.Approve(pin, cp.Subject, cp.Manifest, "local-review"); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.write("implement.json", []byte("interrupted")); e != nil {
+		t.Fatal(e)
+	}
+	if _, _, e = x.Step(t.Context(), pin, "implement"); !errors.Is(e, domain.ErrCorrupt) {
+		t.Fatal(e)
+	}
+	if _, e = x.Status(pin, "en"); !errors.Is(e, domain.ErrCorrupt) {
+		t.Fatal("inconsistent status", e)
+	}
+	if _, e = s.Lstat("implement.started"); !errors.Is(e, os.ErrNotExist) {
+		t.Fatal("second turn admitted")
+	}
+}

@@ -87,6 +87,15 @@ func (s state) measuredTurn(ctx context.Context, w Worker, req agent.Request, no
 		!domain.Digest(s.req.CLI) || !domain.Digest(s.req.Account) || !domain.Digest(s.req.Salt) {
 		return empty, Report{}, domain.ErrDenied
 	}
+	// The profile check can take time. Recheck the journal just before the
+	// exclusive claim, even if the original open saw a consistent directory.
+	checkpoint := req.Checkpoint
+	req.Checkpoint = func(session agent.Session) error {
+		if err := s.journalOrder(); err != nil {
+			return err
+		}
+		return checkpoint(session)
+	}
 	ctx, stop := context.WithDeadline(ctx, deadline)
 	defer stop()
 	result, rep, e := call(ctx, w, s.req.CLI, agent.ScopedCall{Request: req, Salt: s.req.Salt, Binding: s.req.Account})
