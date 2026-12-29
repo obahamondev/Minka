@@ -56,6 +56,8 @@ func (c *Server) routes() {
 	c.mux.HandleFunc("GET "+ticket+"/proposals/{request}/{revision}/{digest}/{file}", c.exportDesign)
 	c.mux.HandleFunc("GET "+ticket+"/designs/{revision}/{digest}/{file}", c.exportDesign)
 	c.route("GET "+project+"/inbox", "viewer", inbox)
+	c.route("GET "+project+"/inbox/index", "viewer", reviewIndex)
+	c.route("GET "+project+"/inbox/{id}", "viewer", reviewDetail)
 	c.route("POST "+project+"/inbox/{id}/decision", "editor", decide)
 }
 

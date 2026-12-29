@@ -150,6 +150,37 @@ type reviewView struct {
 	Allowed []string `json:"allowed_decisions"`
 }
 
+func (q *request) projectReview(t Ticket, p Plan, x ReviewRequest, active bool, budget reviewBudget) (reviewView, error) {
+	if x.Subject != x.subject(t, p) || x.Author != t.Creator {
+		return reviewView{}, domain.ErrCorrupt
+	}
+	if x.Status == "pending" && x.Expires <= q.now {
+		x.Status = "expired"
+	}
+	allowed := []string{}
+	if active && x.Status == "pending" {
+		switch {
+		case x.Kind == guidance.NeedsInput && x.Author == q.who.User.ID && ranks[q.role] >= ranks["editor"]:
+			allowed = append(allowed, "answer")
+		case slices.Contains([]string{"design", guidance.Change}, x.Kind) && x.Author != q.who.User.ID && ranks[q.role] >= ranks["admin"]:
+			allowed = append(allowed, "reject")
+			if x.Kind == "design" || len(budget.Blockers) == 0 {
+				allowed = append(allowed, "approve")
+			}
+		}
+	}
+
+	return reviewView{x, allowed}, nil
+}
+
+func (q *request) reviewCurrent(t Ticket, p Plan) (bool, error) {
+	var current int
+	e := q.tx.QueryRow(`SELECT t.revision=? AND p.version=? FROM tickets t JOIN projects p ON p.workspace=t.workspace AND p.id=t.project
+        WHERE t.workspace=? AND t.project=? AND t.id=?`, t.Scope.Revision, p.Version, q.w, q.p, q.t).Scan(&current)
+
+	return current == 1, e
+}
+
 func (q *request) ticketReviews(t Ticket, p Plan, active bool, budget reviewBudget) ([]reviewView, error) {
 	rows, e := q.tx.Query("SELECT "+inboxFields+` FROM inbox WHERE workspace=? AND project=? AND ticket=? AND revision=?
       ORDER BY CASE WHEN status='pending' AND expires>? THEN 0 ELSE 1 END,rowid DESC LIMIT 100`, q.w, q.p, q.t, t.Scope.Revision, q.now)
@@ -163,25 +194,11 @@ func (q *request) ticketReviews(t Ticket, p Plan, active bool, budget reviewBudg
 		if e != nil {
 			return nil, e
 		}
-		if x.Subject != x.subject(t, p) || x.Author != t.Creator {
-			return nil, domain.ErrCorrupt
+		v, e := q.projectReview(t, p, x, active, budget)
+		if e != nil {
+			return nil, e
 		}
-		if x.Status == "pending" && x.Expires <= q.now {
-			x.Status = "expired"
-		}
-		allowed := []string{}
-		if active && x.Status == "pending" {
-			switch {
-			case x.Kind == guidance.NeedsInput && x.Author == q.who.User.ID && ranks[q.role] >= ranks["editor"]:
-				allowed = append(allowed, "answer")
-			case slices.Contains([]string{"design", guidance.Change}, x.Kind) && x.Author != q.who.User.ID && ranks[q.role] >= ranks["admin"]:
-				allowed = append(allowed, "reject")
-				if x.Kind == "design" || len(budget.Blockers) == 0 {
-					allowed = append(allowed, "approve")
-				}
-			}
-		}
-		out = append(out, reviewView{x, allowed})
+		out = append(out, v)
 	}
 	return out, rows.Err()
 }
@@ -195,9 +212,7 @@ func governance(q *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	var current int
-	e = q.tx.QueryRow(`SELECT t.revision=? AND p.version=? FROM tickets t JOIN projects p ON p.workspace=t.workspace AND p.id=t.project
-        WHERE t.workspace=? AND t.project=? AND t.id=?`, t.Scope.Revision, p.Version, q.w, q.p, q.t).Scan(&current)
+	current, e := q.reviewCurrent(t, p)
 	if e != nil {
 		return nil, e
 	}
@@ -205,20 +220,20 @@ func governance(q *request) (any, error) {
 	if e != nil {
 		return nil, e
 	}
-	if current != 1 {
+	if !current {
 		ctx.Warnings = append(ctx.Warnings, "stale_revision_or_policy")
 	}
 	summary, e := q.summary(t)
 	if e != nil {
 		return nil, e
 	}
-	requests, e := q.ticketReviews(t, p, current == 1 && !observedTicket(q.t), ctx.Budget)
+	requests, e := q.ticketReviews(t, p, current && !observedTicket(q.t), ctx.Budget)
 	if e != nil {
 		return nil, e
 	}
 	return object{"scope": t.Scope, "revision_digest": t.Digest, "policy_digest": p.Digest, "timeline": summary,
 		"budget": ctx.Budget, "warnings": ctx.Warnings, "requests": requests, "remaining_checks": ctx.Remaining, "execution_authorized": false,
-		"can_request_change": current == 1 && ranks[q.role] >= ranks["editor"] && q.who.User.ID == t.Creator && len(ctx.Budget.Blockers) == 0}, nil
+		"can_request_change": current && ranks[q.role] >= ranks["editor"] && q.who.User.ID == t.Creator && len(ctx.Budget.Blockers) == 0}, nil
 }
 
 func previewGuidance(q *request) (any, error) {
