@@ -55,11 +55,11 @@ func version() error {
 	}
 	return printJSON(result)
 }
-func openState(ctx context.Context, dir string, create bool) (*store.DB, error) {
+func openState(ctx context.Context, dir string, create bool, profile string) (*store.DB, error) {
 	if dir == "" {
 		return nil, domain.ErrInvalid
 	}
-	if create {
+	if create && profile == "" {
 		if e := os.MkdirAll(dir, 0700); e != nil {
 			return nil, e
 		}
@@ -72,6 +72,18 @@ func openState(ctx context.Context, dir string, create bool) (*store.DB, error) 
 		return nil, fmt.Errorf("restore the sealed backup to a new directory first: %w", domain.ErrDenied)
 	}
 	path := filepath.Join(dir, "state.sqlite")
+	if _, e = os.Lstat(filepath.Join(dir, "POSTGRES")); !os.IsNotExist(e) {
+		if profile == "" {
+			return nil, fmt.Errorf("supply -postgres with the private TLS profile for this state directory: %w", domain.ErrDenied)
+		}
+		if _, e = os.Lstat(path); !os.IsNotExist(e) {
+			return nil, domain.ErrConflict
+		}
+		return store.OpenMigrated(ctx, dir, profile)
+	}
+	if profile != "" {
+		return nil, domain.ErrDenied
+	}
 	if !create {
 		st, e := os.Lstat(path)
 		if e != nil || !st.Mode().IsRegular() || st.Size() == 0 {

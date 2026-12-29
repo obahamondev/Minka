@@ -62,6 +62,7 @@ func codex(ctx context.Context, args []string) error {
 	}
 	action := args[0]
 	f := flag.NewFlagSet("codex "+action, flag.ContinueOnError)
+	pg := f.String("postgres", "", "private TLS connection profile for migrated state")
 	file := f.String("worker", "", "private Linux worker profile")
 	ticket := f.String("ticket", "", "trusted local spool path")
 	root := f.String("state", ".minka/codex", "private state directory")
@@ -104,7 +105,7 @@ func codex(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	db, e := openState(ctx, *root, action == "run")
+	db, e := openState(ctx, *root, action == "run", *pg)
 	if e != nil {
 		return e
 	}

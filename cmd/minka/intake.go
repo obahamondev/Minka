@@ -33,6 +33,7 @@ func (c envCredentials) Resolve(_ context.Context, id, purpose string) ([]byte, 
 // template runner and this command has no tracker-write credentials.
 func intake(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	pg := f.String("postgres", "", "private TLS connection profile for migrated state")
 	runID := f.String("id", "", "run to revalidate")
 	public := f.Bool("public-read", false, "anonymous read-only GitHub request")
 	binding := f.String("binding", "", "trusted binding JSON")
@@ -61,7 +62,7 @@ func intake(ctx context.Context, args []string) error {
 	if domain.Strict(raw, &b) != nil || b.AllowComments || !domain.ID(b.ID) || !domain.ID(b.Project) {
 		return domain.ErrDenied
 	}
-	db, e := openState(ctx, *dir, args[0] != "refresh")
+	db, e := openState(ctx, *dir, args[0] != "refresh", *pg)
 	if e != nil {
 		return e
 	}

@@ -50,7 +50,7 @@ func SQLite(ctx context.Context, path string) (*DB, error) {
 }
 func Postgres(ctx context.Context, dsn string) (*DB, error) {
 	u, e := url.Parse(dsn)
-	if e != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.Hostname() == "" || u.Query().Get("sslmode") != "verify-full" {
+	if e != nil || !validPostgres(u) {
 		return nil, domain.ErrDenied
 	}
 	return open(ctx, "postgres", dsn)
@@ -75,7 +75,7 @@ func open(ctx context.Context, driver, dsn string) (*DB, error) {
 	if e == nil {
 		var v int
 		e = tx.QueryRowContext(ctx, "SELECT MAX(version) FROM schema_version").Scan(&v)
-		if v != 4 {
+		if v != 5 {
 			e = domain.ErrInvalid
 		}
 	}

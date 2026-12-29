@@ -24,6 +24,7 @@ minka audit -id RUN [-state DIR]
 minka backup -out NEW_DIR [-state DIR]
 minka verify-backup -from DIR [-digest SHA256]
 minka restore -from DIR -out NEW_DIR -digest SHA256
+minka migrate-postgres -from DIR -out NEW_DIR -digest SHA256 -postgres PRIVATE_FILE
 minka doctor [-worker PRIVATE_PROFILE] [-json]
 minka codex run -worker PROFILE -ticket FILE [-state DIR]
 minka codex approve|reject -worker PROFILE -ticket FILE -id RUN -subject DIGEST -actor ALIAS -decision ID [-state DIR]
@@ -39,6 +40,7 @@ minka status|events|trace|resume|cancel|inspect -id RUN [-state DIR]
 minka approve|reject -id RUN -subject WAIT_DIGEST [-state DIR]
 minka wake -id RUN -subject WAIT_DIGEST -source fixture-ci [-state DIR]
 minka show -id RUN -node NODE -file FILE [-state DIR]
+For migrated state, pass -postgres PRIVATE_FILE with -state DIR.
 -auto grants only fixture gates. The default state directory is .minka.`
 
 func printJSON(v any) error {
@@ -47,10 +49,11 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 func control(ctx context.Context, args []string) error {
-	if !slices.Contains([]string{"run", "tick", "recover", "list", "backup", "verify-backup", "restore", "audit", "resume", "status", "trace", "events", "cancel", "inspect", "show", "approve", "reject", "wake"}, args[0]) {
+	if !slices.Contains([]string{"run", "tick", "recover", "list", "backup", "verify-backup", "restore", "migrate-postgres", "audit", "resume", "status", "trace", "events", "cancel", "inspect", "show", "approve", "reject", "wake"}, args[0]) {
 		return fmt.Errorf("unknown command, see minka help")
 	}
 	f := flag.NewFlagSet(args[0], flag.ContinueOnError)
+	pg := f.String("postgres", "", "private TLS connection profile for migrated state")
 	from := f.String("from", "", "source backup directory")
 	digest := f.String("digest", "", "trusted backup receipt ID")
 	dest := f.String("out", "", "new backup directory")
@@ -70,6 +73,16 @@ func control(ctx context.Context, args []string) error {
 	}
 	if f.NArg() != 0 {
 		return domain.ErrInvalid
+	}
+	if args[0] == "migrate-postgres" {
+		if *from == "" || *dest == "" || *pg == "" || !domain.Digest(*digest) {
+			return domain.ErrInvalid
+		}
+		result, err := store.MigratePostgres(ctx, *from, *dest, *digest, *pg)
+		if err != nil {
+			return err
+		}
+		return printJSON(result)
 	}
 	if args[0] == "verify-backup" || args[0] == "restore" {
 		if *from == "" {
@@ -93,7 +106,7 @@ func control(ctx context.Context, args []string) error {
 	if args[0] == "run" && !slices.Contains(engine.Scenarios, *scenario) {
 		return domain.ErrInvalid
 	}
-	db, e := openState(ctx, *dir, args[0] == "run")
+	db, e := openState(ctx, *dir, args[0] == "run", *pg)
 	if e != nil {
 		return e
 	}
