@@ -74,6 +74,19 @@ func (s state) generate(ctx context.Context, w Worker, previous *record, d decis
 			}{input, now})
 		},
 	}
+	return s.measuredTurn(ctx, w, req, now, previous)
+}
+
+// measuredTurn is shared by the portable tickets. The caller supplies a
+// ticket-specific review check and a durable, single-use pre-turn claim.
+// Scope, CLI, account, usage and completion checks stay on the trusted path.
+func (s state) measuredTurn(ctx context.Context, w Worker, req agent.Request, now time.Time, previous *record) (record, Report, error) {
+	var empty record
+	role, input, deadline := req.Scope.Role, req.Scope.Input, req.Deadline
+	if w == nil || req.Checkpoint == nil || req.MaxTokens == nil || *req.MaxTokens < 1 || *req.MaxTokens > MaxTokens ||
+		!domain.Digest(s.req.CLI) || !domain.Digest(s.req.Account) || !domain.Digest(s.req.Salt) {
+		return empty, Report{}, domain.ErrDenied
+	}
 	ctx, stop := context.WithDeadline(ctx, deadline)
 	defer stop()
 	result, rep, e := call(ctx, w, s.req.CLI, agent.ScopedCall{Request: req, Salt: s.req.Salt, Binding: s.req.Account})
@@ -82,7 +95,7 @@ func (s state) generate(ctx context.Context, w Worker, previous *record, d decis
 	}
 	finished := time.Now().UTC()
 	a := result.Session
-	if a.Metrics == nil || result.Tokens == nil || !finished.Before(deadline) {
+	if a.Metrics == nil || result.Tokens == nil || *result.Tokens < 1 || *result.Tokens > *req.MaxTokens || !finished.Before(deadline) {
 		return empty, rep, domain.ErrUnknown
 	}
 	proof := Turn{Role: role, Input: input, Thread: domain.Key("thread", a.Thread), Turn: domain.Key("turn", a.Turn), Server: a.Metrics.Server, Output: a.Metrics.Output, Tokens: *result.Tokens, Started: now, Completed: finished}
