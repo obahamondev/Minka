@@ -107,3 +107,32 @@ Centralizar transiciones, cambios de spec y política, desbloqueos y despliegues
 | P2 alojado | OIDC/SSO, roles y aislamiento entre organizaciones, auditoría avanzada, políticas administradas, conexiones gestionadas, alertas externas, entrega y recuperación por destino aprobado, métricas DORA con evidencia real | Cada capacidad exige autorización y soporte efectivo del backend. Un destino experimental permanece deshabilitado. |
 
 Estas etapas distribuyen el alcance final. Ninguna fase permite sustituir datos faltantes por actividad simulada ni omitir controles del núcleo.
+
+## Recorrido de acceso y operación
+
+Esta revisión de UI-01 amplía el contrato de [los 17 documentos](../acceptance.md#ux-and-control-plane-revision--29-december-2026). Autoriza la base de identidad, configuración y API antes del piloto. La condición de inicio sigue vigente para construir e integrar la interfaz.
+
+1. **Entrar.** Ofrecer Google y Microsoft por OpenID Connect, GitHub por OAuth de usuario o una cuenta local con contraseña. El servidor valida la identidad y conserva un ID propio. La sesión de la aplicación no concede acceso al tracker, al proveedor de modelos ni a la nube. El primer propietario se crea explícitamente. No existen credenciales por defecto.
+2. **Elegir el ámbito.** Reanudar el último paso autorizado o crear y seleccionar un workspace y un proyecto. Guardar el avance en el servidor. Mostrar el rol efectivo. Cada enlace, búsqueda, hilo, exportación y evento se vuelve a autorizar al cambiar de ámbito.
+3. **Conectar.** Elegir ticket local, GitHub Issues, Jira, Linear u otro adaptador. Para un proveedor mostrar permisos solicitados y comprobados, organización y destino exactos, prueba de lectura, último evento verificado, sincronización, errores y reconexión. Pedir permiso de escritura por separado. Una referencia a credenciales nunca constituye prueba de acceso.
+4. **Configurar.** Definir repositorio, rama, versión del workflow, política, presupuesto, modelo, destino y aprobaciones. Los límites por defecto bloquean llamadas al modelo, escrituras externas y promoción hasta la verificación correspondiente.
+5. **Crear el primer ticket.** Recoger título, contexto, requisitos y criterios. Mostrar una vista previa ligada al proyecto, versión e identidad. Al confirmar, un reintento devuelve el mismo ticket. Si se pierde la respuesta del proveedor, inspeccionar antes de repetir. Mostrar el enlace externo solo con recibo. Local permanece explícitamente local.
+6. **Seguir el trabajo.** Cuando coinciden proyecto, política, presupuesto y worker autorizado, encolar una vez para el DAG. Si falta una condición, mostrar motivo y siguiente paso. Una sesión web o el asistente nunca equivalen a una aprobación. Los estados de conexión, admisión, ejecución y entrega son independientes.
+
+### Datos del inspector y de los asistentes
+
+En cada etapa, distinguir creador, responsable, agente y rol, sesiones, intentos, mensajes públicos, arquitectura, entradas, salidas, hashes, criterios y riesgos. Mostrar tiempos activos, cola, espera, tokens, costo con fuente y ETA en intervalo con procedencia o N/D. Los enlaces a commits, PR, pruebas, Actions, Docker, digest de ECR, destino y comprobación HTTP requieren evidencia. El resumen enlaza a los eventos de origen. No mostrar razonamiento privado. El infinito 3D, Kanban y alternativa 2D consumen la misma proyección de Go.
+
+Una duda se aclara sin cambiar el plan. Un cambio material genera una propuesta con alternativas, pregunta concreta, motivos, alcance, diff, criterios nuevos o modificados, tiempo perdido, deuda, riesgos, tokens y costo marginales, dependencias y primer nodo afectado. El motor exige versión vigente, presupuesto, controles obligatorios y aprobación antes de una revisión nueva. Conserva el historial y solo invalida el cierre de dependientes afectados. Una pregunta de entrada admite texto u opciones, muestra motivo y vencimiento, y se responde una vez en Inbox. Retomar exige el mismo contexto válido.
+
+El guía de incorporación y alcance solo recomienda. El resumidor asíncrono de estado solo lee hechos públicos autorizados. Ambos se limitan por ámbito, tiempo y tokens. Una actualización de cantidades, una reconexión o una espera nunca necesitan inferencia. Desactivar el modelo conserva el resumen determinista.
+
+### Aceptación adicional
+
+| ID | Prueba requerida |
+|---|---|
+| A11 | Primera entrada, retorno con sesión válida, selección persistente y revocación. Sin permisos no se revela otro workspace por API ni eventos |
+| A12 | Refrescar durante alta, vista previa y confirmación conserva un único proyecto y ticket. Una conexión denegada sigue bloqueada |
+| A13 | Una respuesta tardía, otro creador o un cambio de política no mueve el ticket. Un cambio material conserva la revisión anterior |
+| A14 | Reconectar SSE recupera el cursor correcto. Se mantienen los valores desconocidos y las referencias del resumen al cambiar de revisión |
+| A15 | El binario arranca sin servidor Node. Los activos estáticos se prueban tras la integración autorizada. La ausencia de worker o proveedor es visible y no habilita acciones |

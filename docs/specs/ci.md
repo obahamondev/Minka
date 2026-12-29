@@ -31,3 +31,7 @@ The experimental release job requires a protected main branch and either a prote
 Package and scan run before the credentialed job. The publisher checks archive and image configuration identity, requires an immutable ECR repository, inspects before upload and rechecks after success or uncertain completion. A registry collision with different contents stops the workflow. The release evidence includes the image digest, provenance attestation and SBOM. Do not treat a workflow event alone as a promotion grant. Resolve the run, verify the attestation, final checks and protected branch policy, then bind staging and production decisions separately.
 
 Required release environment variables are MINKA_AWS_ACCOUNT, MINKA_REGION, MINKA_ECR_REPOSITORY and MINKA_PUBLISH_ROLE. The configuration template is untested on hosted runners. The release path can incur charges and is outside the local pilot.
+
+## Console packaging
+
+The release target is one Go control-plane binary. After the two-session pilot, build Nuxt, Vue, TypeScript and shadcn-vue into static assets, embed the reviewed output with Go embed and serve the SPA, REST API and SSE on one origin. Run a binary smoke check from an empty working directory. Local startup remains loopback-only. Hosted access requires an explicitly configured HTTPS identity boundary. Never bundle credentials, model sessions or the independent worker image. A successful binary check cannot authorize deployment.

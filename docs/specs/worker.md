@@ -107,3 +107,7 @@ func serve(ctx context.Context, profile string, backend supervisor.Backend) erro
 Provide the implementation of `Backend` in the trusted installation. `Authorize` checks current run, policy, input, epoch, membership, quota, attestation and human decisions against independent records. Its deadline must fit within the remaining lease and three minutes. Make acceptance idempotent across service restarts. `Start` provides an isolated, authenticated App Server stream whose close terminates the owned process tree. `Seal` verifies termination and revocation of writes. Never provide a general shell, raw credential endpoint, host login or unconditional approval callback. The sample tests use synthetic channels only.
 
 The repository contains no installation-specific authority or credential. The hosted development job intentionally receives no worker profile. Its offline checker probe cannot establish access to an authorized agent.
+
+## Control plane separation
+
+The control plane may run without model access. A completed official CLI sign-in supplies no supervisor endpoint, OS isolation, independent checker or model allowance. Keep the operator runtime and credentials out of the portable web binary. A missing authority must block admission before a turn, including after a successful web login.

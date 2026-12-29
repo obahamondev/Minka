@@ -24,3 +24,9 @@ Use `Poll` for one page or pass the handler to an authenticated ingress at `POST
 A policy change never adopts prior work. The controller fingerprints the source and repository separately, freezes reviewed configuration and checks the profile on every continuation. Modify the approved input and admit a new revision if a new policy is necessary. A workflow wait releases the worker. The ticket report distinguishes turn reservations from observed turns.
 
 `TestBoundProject` uses an in-memory GitHub response and a scripted runtime with real SQLite transitions, an explicit denied role and a changed review policy. It provides no evidence of live model access, human authorization, repository changes or cloud deployment. See the [scope matrix](../acceptance.md).
+
+## Identity and project setup
+
+Use the [acceptance map](../acceptance.md) and [first-session journey](ui.md#recorrido-de-acceso-y-operación) together. The application user ID is stable across sessions. A verified issuer and subject map to that ID only through explicit provisioning. Workspace membership and project scope are checked on every request. Owner and admin can configure, editors may propose work and viewers may read. Manual transitions additionally require the exact ticket creator. No membership overrides an execution gate.
+
+Store onboarding drafts with an optimistic version. A preview binds project, actor, policy, inputs and workflow revision. Confirmation uses a scoped idempotency key. Keep the intent durable while blocked. Never schedule from browser state alone.

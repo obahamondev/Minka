@@ -53,3 +53,7 @@ The [receipt transaction](../../internal/store/sync.go) records the confirmation
 | [Slack](https://docs.slack.dev/authentication/verifying-requests-from-slack/) | Tenant team ID, explicit C-channel, Actors allowlist, Ready command prefix | Event-only channel messages, internal dependencies by explicit policy. No history search, DMs or bot messages |
 
 The conformance tests use signed synthetic events and local HTTP transports. They do not establish OAuth scopes, webhook subscriptions or live API compatibility. Keep write operations disabled until provider-specific receipt reconciliation is configured.
+
+## First ticket and consent
+
+App login and tracker access are independent. Persist only the binding and a private broker alias. A probe must attest the provider, scope, target, capabilities and freshness. GitHub Issues binds an owner and repository, Jira a project and optional board, Linear a team and project. Other adapters must expose equivalent identity. Create requires explicit write authority and a stable delivery key. Reconcile any uncertain response by provider identity before retrying. Signed webhook and poll deliveries converge on the same normalized ticket revision. Show an issue URL only after a verified provider response. A local ticket has no external sync status.

@@ -38,3 +38,29 @@ go test ./internal/agent ./supervisor -run 'TestAccountPreflightNoTurn|TestBound
 ```
 
 Use `go test ./...` for the root suite. The SDK and CDK use [separate Go modules](specs/destinations.md). Hosted SQL checks use a disposable TLS database. A skipped local test supplies no evidence of compatibility. To validate a specific public Actions receipt, follow [the CI guide](specs/ci.md).
+
+## UX and control-plane revision · 29 December 2026
+
+This is the implementation map for the [UI-01 journey](specs/ui.md#recorrido-de-acceso-y-operación). It extends the same 17 inputs above. An acceptance condition below is a requirement, not evidence of a completed feature. Existing workflow identities, receipts and deployment rules remain authoritative.
+
+| Input | Decision | Acceptance evidence required |
+|---|---|---|
+| README | Ship the control plane as one versioned Linux binary | Start outside the checkout, migrate safely, report health, readiness and available capabilities |
+| 00 | Distinguish actor, workspace, project, ticket, workflow revision and agent session | One user can switch projects without cross-project caches, reads, events or grants |
+| 01 | Keep login, tracker consent and repository scope separate | Probe read permissions, bind the exact target, preserve a local-only choice and deduplicate confirmed creates |
+| 02 | Save missing context and typed questions before triage | A retry restores the wizard or pending question and does not create a second ticket |
+| 03 | Keep approved specs immutable | A material change records its base, justification, diff, impact, alternatives and authorized new revision |
+| 04 | Restrict each agent to its pinned checkout and task | A sanitized commit identifies ticket, phase and revision. No user credential reaches the worker |
+| 05 | Keep acceptance evidence independent of the proposer | New candidates invalidate dependent checks and retain historical attempts |
+| 06 | Compile static UI into Go at release build time | Verify the exact binary and embedded assets without a runtime Node process or privileged worker |
+| 07 | Keep environment readiness, approval and observed deployment distinct | A missing destination or credential blocks delivery. Offline synthesis grants no traffic switch |
+| 08 | Track original assets and upstream module provenance | Pin and verify identity libraries. Preserve attribution, license decisions and the public evidence register |
+| 09 | Treat a question, change, rejection and resumption as distinct events | An answer references its current input and version. Only affected dependents are replanned |
+| CROSS-01 | Go alone schedules the pinned DAG | One confirmed ticket creates one admission intent. Waiting releases agent capacity. Stale epochs fail |
+| CROSS-02 | Persist identity and onboarding separately from existing run evidence | Migrations are transactional, retries survive restart and every resource lookup includes its tenant scope |
+| CROSS-03 | Keep the two optional helpers outside execution roles | Scope guidance cannot act. A cached, cited summary can miss without blocking an execution |
+| CROSS-04 | Require explicit bootstrap, sessions, role checks and the isolated supervisor | Reject CSRF, revoked sessions, crossed scopes and unverified worker authority before any action |
+| CROSS-05 | Bind policy, budget, approval and events to revision and intent | SSE resumes without double counting. Costs and ETA without observations stay unknown |
+| WORKFLOW-MVP | Preserve all seven phases and their gates | List, map and board read the same versioned workflow. An incomplete installation cannot claim completion |
+
+The [project contract](specs/project.md), [tracker scopes](specs/trackers.md), [worker boundary](specs/worker.md), [runtime](specs/runtime.md) and [packaging](specs/ci.md) describe the same decisions. The real two-session pilot remains the prerequisite for integrated UI implementation. Identity, onboarding and read APIs may proceed independently.

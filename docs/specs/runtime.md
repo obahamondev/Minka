@@ -33,3 +33,9 @@ On an assertion failure or requested review changes, [the developer input](../..
 The hosted [container containment check](../../ci/check-sandbox.sh) uses reviewed, static probe code without model credentials. It runs a separate offline compiler and test container and checks process restrictions, host isolation, the absence of an external network interface and resource limits. It validates that CI environment only. The unprivileged namespace probe on the development controller was denied. No live model authorization has been verified.
 
 The separate `demo` command runs only controller-generated Go templates with fixed inputs and arguments. Its real compilation and test results belong to the template. A Git checkout separates files but provides no OS isolation.
+
+## Optional guidance and summaries
+
+Scope guidance accepts a bounded structured request and returns a question, clarification or proposed change. Timeline summaries consume typed, sanitized evidence only. Both roles have zero approval, write, deployment and shell capabilities. A budgeted model is optional, never on the critical path. Key summaries by workspace, project, ticket, revision, sequence and source digest. Cite visible event IDs and retain a deterministic fallback. Numeric usage, costs and ETA come only from measurements with provenance.
+
+A material instruction waits for the matching approval. Record actor, policy, revision, criteria delta, restart node, affected dependents, cost and risk. An answer to a blocked request is scoped, versioned, expiring and idempotent. It cannot open an unbounded session. Agent commit messages use validated ticket, stage and revision identifiers only.
