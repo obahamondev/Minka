@@ -41,6 +41,7 @@ type Providers interface {
 type Server struct {
 	s            *Store
 	origin, host string
+	bindings     *TrackerBindings
 	providers    Providers
 	graph        workflow.Workflow
 	mux          *http.ServeMux
@@ -62,6 +63,7 @@ type request struct {
 	who           session
 	w, p, t, role string
 	now           int64
+	after         func(context.Context) error
 	input         []byte
 }
 type handler func(*request) (any, error)
@@ -72,6 +74,10 @@ var errLimit = errors.New("rate limit")
 var errCursor = errors.New("stale cursor")
 
 func New(s *Store, origin string, providers Providers) (*Server, error) {
+	return NewWithBindings(s, origin, providers, nil)
+}
+
+func NewWithBindings(s *Store, origin string, providers Providers, bindings *TrackerBindings) (*Server, error) {
 	u, e := url.Parse(origin)
 	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || origin != "https://"+u.Host || s == nil || providers == nil {
 		return nil, domain.ErrInvalid
@@ -87,7 +93,7 @@ func New(s *Store, origin string, providers Providers) (*Server, error) {
 	if err := g.Validate(); err != nil {
 		return nil, err
 	}
-	c := &Server{s: s, origin: origin, host: u.Host, providers: providers, graph: g, mux: http.NewServeMux(), logins: make(chan struct{}, 2), streams: make(chan struct{}, 64), windows: make(map[string]window)}
+	c := &Server{s: s, bindings: bindings, origin: origin, host: u.Host, providers: providers, graph: g, mux: http.NewServeMux(), logins: make(chan struct{}, 2), streams: make(chan struct{}, 64), windows: make(map[string]window)}
 	c.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { respond(w, 200, object{"status": "ok"}) })
 	c.mux.HandleFunc("GET /readyz", c.ready)
 	c.mux.HandleFunc("GET /{$}", c.capabilities)
@@ -237,6 +243,11 @@ func (c *Server) route(pattern, requires string, h handler) {
 		if e != nil {
 			fail(w, e)
 			return
+		}
+		if q.after != nil {
+			if err := q.after(r.Context()); err != nil {
+				w.Header().Set("X-Minka-Reconciliation", "pending")
+			}
 		}
 		if pattern == "POST "+project+"/tickets/confirm" || pattern == "POST "+project+"/inbox/{id}/decision" {
 			// The admission intent has committed. A retry must replay it, never

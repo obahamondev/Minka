@@ -20,6 +20,9 @@ import (
 //go:embed schema.sql
 var schema string
 
+//go:embed connections.sql
+var connectionSchema string
+
 type Store struct {
 	db   *sql.DB
 	root string
@@ -87,14 +90,31 @@ func (s *Store) migrate(ctx context.Context) error {
 			if _, e := tx.ExecContext(ctx, schema); e != nil {
 				return e
 			}
-			_, e := tx.ExecContext(ctx, "PRAGMA application_id=0x4d4b4350; PRAGMA user_version=1")
-			return e
-		case app == applicationID && version == 1:
+			if _, e := tx.ExecContext(ctx, "PRAGMA application_id=0x4d4b4350"); e != nil {
+				return e
+			}
+			version = 1
+		case app == applicationID && (version == 1 || version == 2):
 			var v int
-			return tx.QueryRowContext(ctx, "SELECT count(*) FROM users").Scan(&v)
+			if e := tx.QueryRowContext(ctx, "SELECT count(*) FROM users").Scan(&v); e != nil {
+				return e
+			}
 		default:
 			return errors.New("unknown control-plane database or newer schema")
 		}
+		if version == 1 {
+			if _, e := tx.ExecContext(ctx, connectionSchema); e != nil {
+				return e
+			}
+			if _, e := tx.ExecContext(ctx, "PRAGMA user_version=2"); e != nil {
+				return e
+			}
+		}
+		var countTables int
+		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('connections','issue_deliveries')").Scan(&countTables); err != nil || countTables != 2 {
+			return domain.ErrCorrupt
+		}
+		return nil
 	})
 }
 func (s *Store) write(ctx context.Context, fn func(*sql.Tx) error) error {

@@ -111,6 +111,7 @@ func serveConsole(ctx context.Context, args []string) error {
 	origin := f.String("origin", "", "exact hosted HTTPS origin, no trailing slash")
 	cert := f.String("tls-cert", "", "operator TLS chain")
 	key := f.String("tls-key", "", "private operator TLS key")
+	bindings := f.String("tracker-bindings", "", "private directory of per-actor tracker grants and references")
 	providers := f.String("login-providers", "", "private operator registration file for OIDC and GitHub login")
 	if e := f.Parse(args); e != nil {
 		return e
@@ -161,7 +162,11 @@ func serveConsole(ctx context.Context, args []string) error {
 	if e != nil {
 		return errors.New("operator login settings unavailable")
 	}
-	service, e := console.New(db, *origin, identities)
+	registered, e := console.OpenTrackerBindings(*bindings)
+	if e != nil {
+		return errors.New("operator tracker settings unavailable")
+	}
+	service, e := console.NewWithBindings(db, *origin, identities, registered)
 	if e != nil {
 		return e
 	}

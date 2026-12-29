@@ -20,6 +20,8 @@ func (c *Server) routes() {
 	c.route("POST "+ws+"/members", "owner", grant)
 	c.route("POST "+project+"/select", "viewer", selectProject)
 	c.route("POST "+project+"/configure", "admin", configure)
+	c.route("GET "+project+"/connection", "editor", connection)
+	c.route("POST "+project+"/connection", "editor", probe)
 	c.route("POST "+project+"/tickets/preview", "editor", preview)
 	c.route("POST "+project+"/tickets/confirm", "editor", confirm)
 	c.route("GET "+project+"/snapshot", "viewer", snapshot)
@@ -164,9 +166,9 @@ func grant(q *request) (any, error) {
 		Name     string   `json:"name"`
 		Role     string   `json:"role"`
 		Projects []string `json:"projects"`
-		Expected int64    `json:"expected_version"`
+		Expected *int64   `json:"expected_version"`
 	}
-	if q.decode(&v) != nil || !userName.MatchString(v.Name) || v.Role == "owner" || (ranks[v.Role] == 0 && v.Role != "remove") || len(v.Projects) > 128 ||
+	if q.decode(&v) != nil || v.Expected == nil || *v.Expected < 0 || !userName.MatchString(v.Name) || v.Role == "owner" || (ranks[v.Role] == 0 && v.Role != "remove") || len(v.Projects) > 128 ||
 		(v.Role == "viewer" || v.Role == "editor") != (len(v.Projects) > 0) {
 		return nil, domain.ErrInvalid
 	}
@@ -178,10 +180,13 @@ func grant(q *request) (any, error) {
 		return nil, domain.ErrDenied
 	}
 	var version int64
-	if e := q.tx.QueryRow("UPDATE workspaces SET version=version+1 WHERE id=? AND version=? RETURNING version", q.w, v.Expected).Scan(&version); errors.Is(e, sql.ErrNoRows) {
+	if e := q.tx.QueryRow("UPDATE workspaces SET version=version+1 WHERE id=? AND version=? RETURNING version", q.w, *v.Expected).Scan(&version); errors.Is(e, sql.ErrNoRows) {
 		return nil, domain.ErrStale
 	} else if e != nil {
 		return nil, e
+	}
+	if _, err := q.tx.Exec("DELETE FROM connections WHERE workspace=? AND actor=?", q.w, uid); err != nil {
+		return nil, err
 	}
 	if _, err := q.tx.Exec("DELETE FROM choices WHERE workspace=? AND user_id=?", q.w, uid); err != nil {
 		return nil, err
@@ -239,12 +244,13 @@ func onboarding(q *request) (any, error) {
 		out["next"] = "view_project"
 		return out, nil
 	}
-	out["next"] = "preview_ticket"
-	if plan.Config.Tracker != "local" {
-		out["next"] = "connect_tracker"
+	link, e := q.connection(plan)
+	if e != nil {
+		return nil, e
 	}
+	out["connection"], out["next"] = link, link.Next
 	var t string
-	e = q.tx.QueryRow("SELECT id FROM tickets WHERE workspace=? AND project=? AND creator=? ORDER BY created DESC,rowid DESC LIMIT 1", q.w, q.p, q.who.User.ID).Scan(&t)
+	e = q.tx.QueryRow("SELECT id FROM tickets WHERE workspace=? AND project=? AND creator=? AND version=? ORDER BY created DESC,rowid DESC LIMIT 1", q.w, q.p, q.who.User.ID, plan.Version).Scan(&t)
 	if e == nil {
 		out["last_ticket"] = t
 		out["next"] = "inspect_ticket"
@@ -262,7 +268,9 @@ func onboarding(q *request) (any, error) {
 		}
 		out["draft"] = d
 		out["next"] = "refresh_preview"
-		if expires > q.now {
+		if plan.Config.Tracker != "local" && !link.MayRequest {
+			out["next"] = link.Next
+		} else if expires > q.now {
 			out["preview"] = digest
 			out["expires"] = expires
 			out["next"] = "confirm_ticket"
