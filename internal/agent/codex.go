@@ -129,7 +129,10 @@ func (w *wire) receive(ctx context.Context) (frame, error) {
 		if w.portable != nil && !allowedScopedEvent(m) {
 			return frame{}, domain.ErrDenied
 		}
-		if m.Method == "model/rerouted" || m.Method == "account/updated" {
+		if m.Method == "account/updated" {
+			return m, w.accountUpdate(m)
+		}
+		if m.Method == "model/rerouted" {
 			return frame{}, domain.ErrDenied
 		}
 		if m.Method == "account/rateLimits/updated" {
@@ -161,7 +164,11 @@ func (w *wire) rpc(ctx context.Context, id int, method string, params fields, ou
 	if w.portable != nil {
 		w.portable.Step = method
 	}
-	if e := w.send(ctx, fields{"id": id, "method": method, "params": params}); e != nil {
+	msg := fields{"id": id, "method": method}
+	if params != nil {
+		msg["params"] = params
+	}
+	if e := w.send(ctx, msg); e != nil {
 		return e
 	}
 	for {
@@ -171,7 +178,7 @@ func (w *wire) rpc(ctx context.Context, id int, method string, params fields, ou
 		}
 		if m.Method != "" {
 			switch m.Method {
-			case "thread/started", "thread/status/changed", "account/rateLimits/updated", "turn/started":
+			case "thread/started", "thread/status/changed", "account/rateLimits/updated", "account/updated", "turn/started":
 				continue
 			}
 			if strings.HasPrefix(m.Method, "item/") || m.Method == "turn/completed" {

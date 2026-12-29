@@ -15,6 +15,10 @@ import (
 // Linux supervisor attestation. AccountBinding is local and salted per run.
 type ScopedReport struct {
 	Preflight
+	RoutingReady         bool     `json:"workspace_routing_ready"`
+	RequirementsChecked  bool     `json:"requirements_checked"`
+	RoutingRechecked     bool     `json:"routing_rechecked"`
+	Blocked              string   `json:"blocked_reason,omitempty"`
 	Step                 string   `json:"step"`
 	ProfileAllowed       bool     `json:"profile_allowed"`
 	NoMCP                bool     `json:"no_mcp"`
@@ -89,6 +93,7 @@ func ScopedTurn(ctx context.Context, conn io.ReadWriteCloser, c ScopedCall) (Res
 	go w.read()
 	rep.Step = "account-model-allowance"
 	if e := w.inspect(ctx, r.Scope.Model, r.Scope.Effort, &rep.Preflight); e != nil {
+		w.explain(e)
 		return Result{}, rep, e
 	}
 	if c.Catalog {
@@ -102,6 +107,7 @@ func ScopedTurn(ctx context.Context, conn io.ReadWriteCloser, c ScopedCall) (Res
 		return Result{}, rep, domain.ErrStale
 	}
 	if e := w.restrictedThread(ctx, c.Directory); e != nil {
+		w.explain(e)
 		return Result{}, rep, e
 	}
 	if c.Probe {

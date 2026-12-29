@@ -21,6 +21,23 @@ The client requests a restricted, named read-only permission profile, with netwo
 
 Success is `checked-without-turn`. This verifies the channel for a subsequent decision. Inference still requires its own approval and a fresh check. Report the failing `stage` and redacted flags only. Avoid sending CLI logs, full configuration or private identifiers.
 
+## Account routing and safe diagnostics
+
+The [App Server contract for the bundled CLI](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/app-server/README.md#selected-workspace-routing) distinguishes initial routing from identity changes. The [wire types](https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/app-server-protocol/src/protocol/v2/account.rs) define the optional account and workspace fields. Login status alone cannot verify App Server access or included usage.
+
+During portable admission, only one `account/updated` with `authMode=chatgpt` and `reason=workspaceRoutingReady` can trigger a recheck. Minka reads `configRequirements/read` without parameters, then `account/read` with `refreshToken=false`. It compares the previous user and workspace in memory. Neither the notification nor a success from the CLI grants access. A missing or changed owner, an incompatible managed policy, any other update or a late notification during a thread blocks the pilot. The strict Linux path continues to reject all such notifications.
+
+| Redacted result | Operator action |
+| --- | --- |
+| `workspace_routing_ready` and `routing_rechecked` | The initial notification was observed and reconciled. Require the remaining checks independently. |
+| `signed_out` | Confirm the signed executable's `login status` under the same approved default or explicitly selected profile. If that profile is signed out, only the operator can complete official interactive ChatGPT sign-in. Never transfer credentials. |
+| `account_changed`, `identity_changed` or `usage_owner_mismatch` | Stop and resolve the account and workspace selection with the operator. |
+| `managed_policy` | Have the authorized administrator verify the permitted local profile. Do not bypass policy. |
+| `server_error` at `account/read` | Account or workspace discovery failed. Check the official client and managed workspace status. A fresh login is not established as necessary. |
+| `allowance_unknown` or `allowance_denied` | Stop. Require an explicit positive included-usage response and valid usage windows before any turn. No paid fallback. |
+
+Only share stages, fixed reason labels and boolean results. Do not send raw RPC output, account data, private profile paths or credentials.
+
 ## Pilot boundaries
 
 - One synthetic `PILOT-42` revision, two independent ephemeral App Server sessions, one turn each. The trusted CLI transports model requests. The checkout contains no repository, login, controller, host tools or test source. Both model responses are structured data with no attached execution environment. There is no terminal access for the model.

@@ -99,23 +99,56 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 
 	w.meter.Server = domain.Hash([]byte(hello.UserAgent))
 	report.Initialized = true
-	var identity struct {
-		Account            *struct{ Type string }
-		UserID             string
-		RequiresOpenAIAuth *bool
+	identity, err := w.readIdentity(ctx, 10, report)
+	if err != nil {
+		return err
 	}
-	if e := w.rpc(ctx, 10, "account/read", fields{"refreshToken": false}, &identity); e != nil {
-		return e
+	p := w.portable
+	for offset := 0; offset <= 20; offset += 20 {
+		if p != nil && p.RoutingReady && !p.RoutingRechecked {
+			report.ChatGPT = false
+			identity, err = w.recheckRouting(ctx, identity, report)
+			if err != nil {
+				return err
+			}
+		}
+		report.ChatGPT = true
+		var state admissionUsage
+		if err := w.catalogAndLimits(ctx, model, effort, report, &state, offset); err != nil {
+			return err
+		}
+		if p != nil {
+			if p.RoutingReady && !p.RoutingRechecked {
+				// The startup event overtook model/list or usage. Discard those
+				// observations and reacquire them once under the checked owner.
+				p.Models = nil
+				report.ModelAndEffort = false
+				continue
+			}
+			if identity.UserID == "" && state.AccountID == "" {
+				return w.blocked("missing_identity", domain.ErrDenied)
+			}
+			if id := identity.workspaceID(); id != "" && state.AccountID != "" && id != state.AccountID {
+				return w.blocked("usage_owner_mismatch", domain.ErrDenied)
+			}
+			p.AccountBinding = domain.Key("minka.portable.account.v1", p.Salt, identity.UserID, state.AccountID)
+		}
+		report.IncludedUsage = true
+		return nil
 	}
-	report.SignedOut = identity.Account == nil && identity.RequiresOpenAIAuth != nil && *identity.RequiresOpenAIAuth
-	if identity.Account == nil || identity.Account.Type != "chatgpt" || identity.RequiresOpenAIAuth == nil || !*identity.RequiresOpenAIAuth {
-		return domain.ErrDenied
-	}
-	report.ChatGPT = true
+	return domain.ErrDenied
+}
+
+type admissionUsage struct {
+	AccountLimits
+	AccountID string
+}
+
+func (w *wire) catalogAndLimits(ctx context.Context, model, effort string, report *Preflight, state *admissionUsage, offset int) error {
 	params := fields{"limit": 100, "includeHidden": false, "modelProvider": "openai"}
 	for i := 0; i < 4; i++ {
 		var page CatalogPage
-		if e := w.rpc(ctx, 11+i, "model/list", params, &page); e != nil {
+		if e := w.rpc(ctx, offset+11+i, "model/list", params, &page); e != nil {
 			return e
 		}
 		if w.portable != nil {
@@ -139,26 +172,18 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 	if !report.ModelAndEffort && (w.portable == nil || model != "") {
 		return domain.ErrDenied
 	}
-	var state struct {
-		AccountLimits
-		AccountID string
-	}
-	if e := w.rpc(ctx, 15, "account/rateLimits/read", fields{}, &state); e != nil {
+	if e := w.rpc(ctx, offset+15, "account/rateLimits/read", fields{}, state); e != nil {
 		return e
 	}
-	if state.OrdinaryUsageAllowed == nil || !*state.OrdinaryUsageAllowed || state.RateLimits == nil {
-		return ErrQuota
+	if state.OrdinaryUsageAllowed == nil || state.RateLimits == nil {
+		return w.blocked("allowance_unknown", ErrQuota)
+	}
+	if !*state.OrdinaryUsageAllowed {
+		return w.blocked("allowance_denied", ErrQuota)
 	}
 	if e := w.limits(*state.RateLimits); e != nil {
 		return e
 	}
-	if w.portable != nil {
-		if identity.UserID == "" && state.AccountID == "" {
-			return domain.ErrDenied
-		}
-		w.portable.AccountBinding = domain.Key("minka.portable.account.v1", w.portable.Salt, identity.UserID, state.AccountID)
-	}
-	report.IncludedUsage = true
 	return nil
 }
 
