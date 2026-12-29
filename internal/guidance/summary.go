@@ -103,6 +103,31 @@ func copyValue[T any](src *T) *T {
 	return &v
 }
 
+// Suggested reads follow from the observation only. A pending request may
+// have expired by the time the viewer opens Inbox. Decisions always require
+// a fresh lookup of the subject, permissions and expiry.
+func suggestedRead(e Event) string {
+	if e.Next != "" {
+		return e.Next
+	}
+	switch e.Kind {
+	case "review_requested", "manual_design_imported":
+		return "inspect_inbox"
+	case "review_decided":
+		if e.State == "answered" {
+			return "review_answer"
+		}
+		return "inspect_decision"
+	case "review_superseded", "revision_recorded":
+		return "inspect_revision"
+	case "design_change_approved":
+		return "inspect_design"
+	case "issue_delivery":
+		return "inspect_delivery"
+	}
+	return ""
+}
+
 // Summarize consumes one bounded window, in any order. A repeated sequence
 // must describe exactly the same observation. Sequence gaps may belong to
 // other tickets, so the source must reconcile missing records before use.
@@ -138,7 +163,7 @@ func Summarize(scope Scope, events []Event) (Summary, error) {
 		e := distinct[id]
 		p := Progress{
 			Seq: e.Seq, Phase: e.Phase, State: e.State, Action: e.Kind,
-			Blocker: e.Blocker, Next: e.Next, Evidence: e.Evidence,
+			Blocker: e.Blocker, Next: suggestedRead(e), Evidence: e.Evidence,
 		}
 		if pos, ok := positions[e.Phase]; ok {
 			s.Phases[pos] = p
@@ -155,6 +180,6 @@ func Summarize(scope Scope, events []Event) (Summary, error) {
 			s.Usage = &Usage{u.Source, u.Tariff, copyValue(u.Tokens), copyValue(u.SettledMicros), copyValue(u.EstimatedMicros)}
 		}
 	}
-	s.CacheKey = domain.Key("guidance.summary.v1", scope, s.Sequence, distinct)
+	s.CacheKey = domain.Key("guidance.summary.v2", scope, s.Sequence, distinct)
 	return s, nil
 }

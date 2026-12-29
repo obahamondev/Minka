@@ -1,0 +1,247 @@
+package console
+
+import (
+	"database/sql"
+	"errors"
+	"slices"
+
+	"github.com/obahamondev/Minka/internal/design"
+	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/guidance"
+	"github.com/obahamondev/Minka/internal/phase"
+)
+
+const previewLifetime int64 = 900
+
+type guidanceInput struct {
+	Revision  int64         `json:"revision"`
+	Digest    string        `json:"revision_digest"`
+	Message   string        `json:"message"`
+	Reason    string        `json:"justification"`
+	Restart   string        `json:"restart_node"`
+	After     []string      `json:"after"`
+	Candidate *phase.Design `json:"proposed_design"`
+	Preview   string        `json:"preview_digest"`
+	Accepted  bool          `json:"accepted"`
+}
+
+func (q *request) planGuidance(t Ticket, p Plan, v guidanceInput) (proposal, error) {
+	g, e := p.Config.graph(q.c.graph)
+	if e != nil {
+		return proposal{}, e
+	}
+	req := guidance.Request{Message: v.Message, Justification: v.Reason, RestartNode: v.Restart, Before: t.Draft.Criteria, After: v.After}
+	impact, e := guidance.Plan(t.Scope, req, g)
+	if e != nil {
+		return proposal{}, e
+	}
+	prop := proposal{Message: v.Message, Justification: v.Reason, Impact: impact, RequestedNode: v.Restart, RequestedCriteria: v.After}
+	if impact.Kind != guidance.Change {
+		if v.Candidate != nil {
+			return proposal{}, domain.ErrInvalid
+		}
+		return prop, nil
+	}
+	if p.Config.Tracker != "local" {
+		return proposal{}, domain.ErrWait
+	}
+	next := t.Draft
+	if v.After != nil && !slices.Equal(v.After, t.Draft.Criteria) {
+		next.Criteria = v.After
+	} else {
+		next.Context += "\n" + v.Message
+	}
+	if !next.valid() {
+		return proposal{}, domain.ErrInvalid
+	}
+	prop.Next = &next
+	prior, e := q.priorDesign(t)
+	if e != nil {
+		return proposal{}, e
+	}
+	if prior != "" {
+		if !slices.Contains([]string{"intake", "triage", "spec"}, impact.RestartNode) {
+			req.RestartNode = "spec"
+			prop.Impact, e = guidance.Plan(t.Scope, req, g)
+			if e != nil {
+				return proposal{}, e
+			}
+		}
+		prop.Candidate = v.Candidate
+	} else if v.Candidate != nil {
+		return proposal{}, domain.ErrStale
+	}
+	return prop, nil
+}
+
+// The command receipt is committed by once() in the same transaction as the
+// preview. Include the current membership generation so a later re-grant
+// cannot revive a previously issued confirmation.
+func (q *request) previewBinding(t Ticket, p Plan, prop proposal, key string, created int64) (string, error) {
+	var membership int64
+	if e := q.tx.QueryRow("SELECT version FROM workspaces WHERE id=?", q.w).Scan(&membership); e != nil {
+		return "", e
+	}
+	return domain.Key("console.guidance.preview.v1", t.Scope, t.Creator, membership, t.Digest, p.Digest, prop, key, created), nil
+}
+
+func (q *request) requirePreview(t Ticket, p Plan, prop proposal, v guidanceInput) error {
+	if !v.Accepted || !domain.Digest(v.Preview) {
+		return domain.ErrDenied
+	}
+	var key string
+	var created int64
+	// Scope and user use the same dimensions as request.once. Only the
+	// authenticated creator's recent previews at this exact ticket qualify.
+	scope := domain.Key("POST "+ticket+"/guidance/preview", q.r.URL.Path+"/preview")
+	e := q.tx.QueryRow(`SELECT request_key,created FROM commands WHERE user_id=? AND scope=?
+        AND created>? AND created<=? AND json_extract(CAST(result AS TEXT),'$.preview_digest')=? LIMIT 1`,
+		t.Creator, scope, q.now-previewLifetime, q.now, v.Preview).Scan(&key, &created)
+	if errors.Is(e, sql.ErrNoRows) {
+		return domain.ErrStale
+	}
+	if e != nil {
+		return e
+	}
+	digest, e := q.previewBinding(t, p, prop, key, created)
+	if e != nil {
+		return e
+	}
+	if digest != v.Preview {
+		return domain.ErrStale
+	}
+	// A transport retry uses the same Idempotency-Key and replays the result
+	// before entering this function. Reusing the preview under a new key fails.
+	var used int
+	e = q.tx.QueryRow(`SELECT EXISTS(SELECT 1 FROM inbox WHERE workspace=? AND project=? AND ticket=? AND revision=?
+        AND kind='change' AND json_extract(CAST(proposal AS TEXT),'$.preview_digest')=?)`,
+		q.w, q.p, q.t, t.Scope.Revision, digest).Scan(&used)
+	if e != nil {
+		return e
+	}
+	if used != 0 {
+		return domain.ErrConflict
+	}
+	return nil
+}
+
+func processGuidance(q *request, preview bool) (any, error) {
+	var v guidanceInput
+	if q.decode(&v) != nil || !design.Text(v.Message, 2048) || v.Reason != "" && !design.Text(v.Reason, 2048) ||
+		preview && (v.Preview != "" || v.Accepted) {
+		return nil, domain.ErrInvalid
+	}
+	t, p, e := q.current(0)
+	if e != nil {
+		return nil, e
+	}
+	if v.Revision != t.Scope.Revision || v.Digest != t.Digest {
+		return nil, domain.ErrStale
+	}
+	if e = q.active(t, p); e != nil {
+		return nil, e
+	}
+	prop, e := q.planGuidance(t, p, v)
+	if e != nil {
+		return nil, e
+	}
+	kind := prop.Impact.Kind
+	if kind != guidance.Clarification && t.Creator != q.who.User.ID {
+		return nil, domain.ErrDenied
+	}
+	if kind != guidance.Change && (v.Accepted || v.Preview != "") {
+		return nil, domain.ErrStale
+	}
+	out := object{"impact": prop.Impact, "current_criteria": t.Draft.Criteria, "continued": false, "execution_authorized": false}
+	if preview || kind == guidance.Change {
+		ctx, e := q.reviewContext(t, p, prop.Impact.Affected)
+		if e != nil {
+			return nil, e
+		}
+		out["budget"], out["warnings"], out["affected_outputs"] = ctx.Budget, ctx.Warnings, ctx.Outputs
+		out["remaining_checks"] = ctx.Remaining
+		if kind == guidance.Change {
+			prop.Context = &ctx
+			out["proposed_draft"] = prop.Next
+			if ctx.Prior != "" {
+				out["before"] = ctx.Prior
+				if prop.Candidate == nil {
+					if v.Accepted || v.Preview != "" {
+						return nil, domain.ErrStale
+					}
+					out["next"] = "provide_design"
+					return out, nil
+				}
+				// Compile for validation and preview only. Candidate links are
+				// issued once a pending Inbox record exists.
+				staged, e := q.candidate(t, p, prop, "preview")
+				if e != nil {
+					return nil, e
+				}
+				ctx.Manifest, ctx.Delta = staged.review.Digest, domain.Key(staged.review.Diff)
+				out["delta"], out["manifest_digest"] = staged.review.Diff, ctx.Manifest
+			}
+			if len(ctx.Budget.Blockers) > 0 {
+				if !preview {
+					return nil, domain.ErrWait
+				}
+				out["next"] = "resolve_blockers"
+				return out, nil
+			}
+			if preview {
+				digest, e := q.previewBinding(t, p, prop, q.r.Header.Get("Idempotency-Key"), q.now)
+				if e != nil {
+					return nil, e
+				}
+				out["preview_digest"], out["expires"], out["next"] = digest, q.now+previewLifetime, "confirm_change"
+				return out, nil
+			}
+			if e = q.requirePreview(t, p, prop, v); e != nil {
+				return nil, e
+			}
+			prop.PreviewDigest, prop.Accepted = v.Preview, true
+		}
+	}
+	if kind == guidance.Clarification {
+		out["next"] = "clarify"
+		return out, nil
+	}
+	if preview {
+		out["next"] = "answer_question"
+		return out, nil
+	}
+	x, e := q.requestReview(t, p, kind, prop)
+	if e != nil {
+		return nil, e
+	}
+	out["request"], out["next"] = x, "review_inbox"
+	return out, nil
+}
+
+// Recompute the impact from pinned inputs and fresh accounting, independently
+// of the actor making the decision. The staged design is verified separately.
+func (q *request) verifyChange(t Ticket, p Plan, prop proposal) error {
+	if !prop.Accepted || !domain.Digest(prop.PreviewDigest) || prop.Context == nil {
+		return domain.ErrStale
+	}
+	v := guidanceInput{Message: prop.Message, Reason: prop.Justification, Restart: prop.RequestedNode, After: prop.RequestedCriteria, Candidate: prop.Candidate}
+	rebuilt, e := q.planGuidance(t, p, v)
+	if e != nil {
+		return e
+	}
+	context, e := q.reviewContext(t, p, rebuilt.Impact.Affected)
+	if e != nil {
+		return e
+	}
+	if len(context.Budget.Blockers) > 0 {
+		return domain.ErrWait
+	}
+	if prop.Package != nil {
+		context.Manifest, context.Delta = prop.Package.Digest, domain.Key(prop.Package.Diff)
+	}
+	rebuilt.Context, rebuilt.Package, rebuilt.Accepted, rebuilt.PreviewDigest = &context, prop.Package, true, prop.PreviewDigest
+	if domain.Key(rebuilt) != domain.Key(prop) {
+		return domain.ErrStale
+	}
+	return nil
+}

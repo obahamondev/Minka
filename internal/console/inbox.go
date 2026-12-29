@@ -27,15 +27,23 @@ type ReviewRequest struct {
 	Responder string          `json:"responder,omitempty"`
 }
 type proposal struct {
-	Candidate     *phase.Design     `json:"proposed_design,omitempty"`
-	Package       *designRequest    `json:"package,omitempty"`
-	Message       string            `json:"message"`
-	Justification string            `json:"justification"`
-	Impact        guidance.Proposal `json:"impact"`
-	Next          *Draft            `json:"proposed_draft,omitempty"`
+	RequestedNode     string            `json:"requested_node,omitempty"`
+	RequestedCriteria []string          `json:"requested_criteria,omitempty"`
+	PreviewDigest     string            `json:"preview_digest,omitempty"`
+	Accepted          bool              `json:"accepted,omitempty"`
+	Context           *reviewContext    `json:"review_context,omitempty"`
+	Candidate         *phase.Design     `json:"proposed_design,omitempty"`
+	Package           *designRequest    `json:"package,omitempty"`
+	Message           string            `json:"message"`
+	Justification     string            `json:"justification"`
+	Impact            guidance.Proposal `json:"impact"`
+	Next              *Draft            `json:"proposed_draft,omitempty"`
 }
 
 func (q *request) active(t Ticket, p Plan) error {
+	if q.t == portableTicket || t.Scope.Ticket == portableTicket {
+		return domain.ErrDenied
+	}
 	latest, e := q.plan(0)
 	if e != nil {
 		return e
@@ -71,85 +79,7 @@ func (q *request) requestReview(t Ticket, p Plan, kind string, data any) (Review
 	}
 	return x, q.emit(x.Revision, "review_requested", "spec", "pending", x.Subject)
 }
-func guide(q *request) (any, error) {
-	var v struct {
-		Revision  int64         `json:"revision"`
-		Digest    string        `json:"revision_digest"`
-		Message   string        `json:"message"`
-		Reason    string        `json:"justification"`
-		Restart   string        `json:"restart_node"`
-		After     []string      `json:"after"`
-		Candidate *phase.Design `json:"proposed_design"`
-	}
-	if q.decode(&v) != nil || !design.Text(v.Message, 2048) || v.Reason != "" && !design.Text(v.Reason, 2048) {
-		return nil, domain.ErrInvalid
-	}
-	t, p, e := q.current(0)
-	if e != nil {
-		return nil, e
-	}
-	if v.Revision != t.Scope.Revision || v.Digest != t.Digest {
-		return nil, domain.ErrStale
-	}
-	if e = q.active(t, p); e != nil {
-		return nil, e
-	}
-	g, e := p.Config.graph(q.c.graph)
-	if e != nil {
-		return nil, e
-	}
-	req := guidance.Request{Message: v.Message, Justification: v.Reason, RestartNode: v.Restart, Before: t.Draft.Criteria, After: v.After}
-	impact, e := guidance.Plan(t.Scope, req, g)
-	if e != nil {
-		return nil, e
-	}
-	if v.Candidate != nil && impact.Kind != guidance.Change {
-		return nil, domain.ErrInvalid
-	}
-	if impact.Kind == guidance.Clarification {
-		return object{"impact": impact, "current_criteria": t.Draft.Criteria, "continued": false}, nil
-	}
-	if t.Creator != q.who.User.ID {
-		return nil, domain.ErrDenied
-	}
-	data := proposal{Message: v.Message, Justification: v.Reason, Impact: impact}
-	if impact.Kind == guidance.Change && p.Config.Tracker != "local" {
-		return nil, domain.ErrWait
-	}
-	if impact.Kind == guidance.Change {
-		next := t.Draft
-		if v.After != nil && !slices.Equal(v.After, t.Draft.Criteria) {
-			next.Criteria = v.After
-		} else {
-			next.Context += "\n" + v.Message
-		}
-		if !next.valid() {
-			return nil, domain.ErrInvalid
-		}
-		data.Next = &next
-		prior, e := q.priorDesign(t)
-		if e != nil {
-			return nil, e
-		}
-		if prior != "" {
-			if impact.RestartNode != "triage" && impact.RestartNode != "intake" && impact.RestartNode != "spec" {
-				req.RestartNode = "spec"
-				data.Impact, e = guidance.Plan(t.Scope, req, g)
-				if e != nil {
-					return nil, e
-				}
-			}
-			if v.Candidate == nil {
-				return object{"next": "provide_design", "before": prior, "impact": data.Impact, "proposed_draft": next, "continued": false}, nil
-			}
-			data.Candidate = v.Candidate
-		} else if v.Candidate != nil {
-			return nil, domain.ErrStale
-		}
-	}
-	reqID, e := q.requestReview(t, p, impact.Kind, data)
-	return object{"request": reqID, "continued": false}, e
-}
+func guide(q *request) (any, error) { return processGuidance(q, false) }
 
 const inboxFields = `id,ticket,revision,author,subject,kind,proposal,status,expires,answer,COALESCE(responder,'')`
 
@@ -207,11 +137,24 @@ func decide(q *request) (any, error) {
 	if x.Status != "pending" || x.Subject != v.Subject || x.Expires <= q.now || t.Scope.Revision != v.Revision || x.Revision != v.Revision || x.Subject != x.subject(t, p) {
 		return nil, domain.ErrStale
 	}
+	// The reviewer and the request author are independent principals.
+	// Reauthorize both at decision time, including project-specific grants.
+	var authorRole string
+	if x.Author != t.Creator {
+		return nil, domain.ErrDenied
+	}
+	e = q.tx.QueryRow("SELECT COALESCE("+projectRole+",'')"+projectJoins+"WHERE p.workspace=? AND p.id=? AND m.user_id=?", q.w, q.p, x.Author).Scan(&authorRole)
+	if errors.Is(e, sql.ErrNoRows) || e == nil && ranks[authorRole] < ranks["editor"] {
+		return nil, domain.ErrStale
+	}
+	if e != nil {
+		return nil, e
+	}
 	if v.Manifest != "" && (v.Decision != "approve" || x.Kind != guidance.Change && x.Kind != "design") {
 		return nil, domain.ErrInvalid
 	}
+	var ask proposal
 	if x.Kind == guidance.NeedsInput {
-		var ask proposal
 		if x.Author != q.who.User.ID || v.Decision != "answer" || domain.Strict(x.Payload, &ask) != nil || len(ask.Impact.Questions) != 1 {
 			return nil, domain.ErrDenied
 		}
@@ -226,7 +169,13 @@ func decide(q *request) (any, error) {
 	state := map[string]string{"approve": "approved", "reject": "rejected", "answer": "answered"}[v.Decision]
 	next["status"] = state
 	raw, _ := json.Marshal(v)
-	if _, e = q.tx.Exec("UPDATE inbox SET status=?,answer=?,responder=? WHERE workspace=? AND project=? AND id=?", state, raw, q.who.User.ID, q.w, q.p, x.ID); e != nil {
+	var applied string
+	e = q.tx.QueryRow(`UPDATE inbox SET status=?,answer=?,responder=? WHERE workspace=? AND project=? AND ticket=? AND revision=? AND id=?
+       AND status='pending' AND subject=? AND expires>? RETURNING subject`, state, raw, q.who.User.ID, q.w, q.p, q.t, x.Revision, x.ID, x.Subject, q.now).Scan(&applied)
+	if errors.Is(e, sql.ErrNoRows) {
+		return nil, domain.ErrStale
+	}
+	if e != nil {
 		return nil, e
 	}
 	if e = q.emit(x.Revision, "review_decided", "spec", state, x.Subject); e != nil {
@@ -235,6 +184,24 @@ func decide(q *request) (any, error) {
 	switch x.Kind {
 	case guidance.NeedsInput:
 		next["next"] = "review_answer"
+		next["revision_digest"] = t.Digest
+		next["answer_digest"] = domain.Key("console.input.v1", x.Subject, raw)
+		next["continued"] = false
+		// Preserve the original intent and criteria. The creator may edit
+		// this draft and must explicitly preview any resulting change.
+		follow := object{"revision": x.Revision, "revision_digest": t.Digest, "message": ask.Message}
+		if ask.RequestedCriteria != nil {
+			follow["after"] = ask.RequestedCriteria
+		}
+		if ask.RequestedNode != "" {
+			follow["restart_node"] = ask.RequestedNode
+		}
+		if ask.Impact.Questions[0].ID == "justification" {
+			follow["justification"] = v.Answer
+		} else if ask.Justification != "" {
+			follow["justification"] = ask.Justification
+		}
+		next["draft_guidance"] = follow
 	case "design":
 		if state == "approved" {
 			var mid string
@@ -278,8 +245,14 @@ func decide(q *request) (any, error) {
 				if e != nil {
 					return nil, e
 				}
+				// Diff values are typed at render time. JSON decoding would turn
+				// them into maps and change their canonical field order.
+				prop.Package = &staged.review
 			} else if prop.Candidate != nil || prop.Package != nil || v.Manifest != "" {
 				return nil, domain.ErrStale
+			}
+			if e = q.verifyChange(t, p, prop); e != nil {
+				return nil, e
 			}
 			var rev int64
 			e = q.tx.QueryRow("UPDATE tickets SET revision=revision+1 WHERE workspace=? AND project=? AND id=? AND revision=? RETURNING revision", q.w, q.p, q.t, x.Revision).Scan(&rev)
@@ -289,7 +262,12 @@ func decide(q *request) (any, error) {
 			if e != nil {
 				return nil, e
 			}
-			if _, e = q.tx.Exec("UPDATE inbox SET status='superseded' WHERE workspace=? AND project=? AND ticket=? AND revision=? AND status='pending'", q.w, q.p, q.t, x.Revision); e != nil {
+			rows, e := q.tx.Query(`UPDATE inbox SET status='superseded' WHERE workspace=? AND project=? AND ticket=? AND revision=? AND status='pending'
+                    RETURNING project,ticket,revision,subject`, q.w, q.p, q.t, x.Revision)
+			if e != nil {
+				return nil, e
+			}
+			if e = q.reportSuperseded(rows, "revision_advanced"); e != nil {
 				return nil, e
 			}
 			if e = q.addRevision(p, rev, *prop.Next, x.Subject); e != nil {
@@ -321,6 +299,10 @@ func (q *request) expireRequests(uid string) error {
 	if e != nil {
 		return e
 	}
+	return q.reportSuperseded(rows, "author_revoked")
+}
+
+func (q *request) reportSuperseded(rows *sql.Rows, reason string) error {
 	type removed struct {
 		project, ticket, subject string
 		rev                      int64
@@ -328,23 +310,23 @@ func (q *request) expireRequests(uid string) error {
 	var affected []removed
 	for rows.Next() {
 		var r removed
-		if e = rows.Scan(&r.project, &r.ticket, &r.rev, &r.subject); e != nil {
+		if e := rows.Scan(&r.project, &r.ticket, &r.rev, &r.subject); e != nil {
 			rows.Close()
 			return e
 		}
 		affected = append(affected, r)
 	}
-	if e = rows.Err(); e != nil {
+	if e := rows.Err(); e != nil {
 		rows.Close()
 		return e
 	}
-	if e = rows.Close(); e != nil {
+	if e := rows.Close(); e != nil {
 		return e
 	}
 	for _, r := range affected {
 		event := *q
 		event.p, event.t = r.project, r.ticket
-		if e = event.emit(r.rev, "review_superseded", "spec", "author_revoked", r.subject); e != nil {
+		if e := event.emit(r.rev, "review_superseded", "spec", reason, r.subject); e != nil {
 			return e
 		}
 	}

@@ -370,7 +370,7 @@ func TestScopedJourney(t *testing.T) {
 	d.Review.Architecture.Edges[0].Purpose = "Return a uniform missing-item response."
 	d.Review.Stores[0].Entities[0].Fields[0].Constraint = "Retain a stable catalog identifier."
 	clarify["proposed_design"] = d
-	change := owner.call(200, path+"/guidance", clarify)["request"].(map[string]any)
+	change := owner.call(200, path+"/guidance", owner.acceptChange(path, clarify))["request"].(map[string]any)
 	staged := change["proposal"].(map[string]any)["package"].(map[string]any)
 	diff := staged["diff"].(map[string]any)
 	impact := diff["impact"].(map[string]any)
@@ -521,7 +521,7 @@ func TestRevocationCancelsPendingReview(t *testing.T) {
 	scope := editor.call(200, url, nil)["ticket"].(map[string]any)
 	body := object{"revision": 1, "revision_digest": scope["revision_digest"], "message": "Use error codes", "restart_node": "spec", "justification": "Readability"}
 	ask := func() (string, object) {
-		req := editor.call(200, url+"/guidance", body)["request"].(map[string]any)
+		req := editor.call(200, url+"/guidance", editor.acceptChange(url, body))["request"].(map[string]any)
 		return base + "/inbox/" + req["id"].(string) + "/decision", object{"subject": req["subject"], "decision": "approve", "revision": 1, "reason": "Reviewed the request"}
 	}
 	route, decision := ask()

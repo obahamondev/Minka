@@ -3,6 +3,7 @@
 package guidance
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"unicode"
@@ -47,24 +48,34 @@ const (
 	Change        = "change"
 )
 
+// Acceptance IDs are positional in the design contract. Show a change in
+// order even when the set of strings stayed the same.
+type CriterionEdit struct {
+	ID     string `json:"id"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
+}
+
 type Proposal struct {
-	Scope               Scope      `json:"scope"`
-	Kind                string     `json:"kind"`
-	WorkflowDigest      string     `json:"workflow_digest"`
-	Digest              string     `json:"digest"`
-	RequiresApproval    bool       `json:"requires_approval"`
-	RestartNode         string     `json:"restart_node,omitempty"`
-	Affected            []string   `json:"affected,omitempty"`
-	Gates               []string   `json:"gates,omitempty"`
-	Added               []string   `json:"added,omitempty"`
-	Removed             []string   `json:"removed,omitempty"`
-	Questions           []Question `json:"questions,omitempty"`
-	Alternatives        []string   `json:"alternatives"`
-	Risks               []string   `json:"risks,omitempty"`
-	AdditionalTokens    *int64     `json:"additional_tokens"`
-	AdditionalUSDMicros *int64     `json:"additional_usd_micros"`
-	LostSeconds         *int64     `json:"lost_seconds"`
-	ETA                 *Range     `json:"eta"`
+	CriteriaDiff        []CriterionEdit `json:"criteria_diff,omitempty"`
+	IncrementalDebt     *string         `json:"incremental_debt"`
+	Scope               Scope           `json:"scope"`
+	Kind                string          `json:"kind"`
+	WorkflowDigest      string          `json:"workflow_digest"`
+	Digest              string          `json:"digest"`
+	RequiresApproval    bool            `json:"requires_approval"`
+	RestartNode         string          `json:"restart_node,omitempty"`
+	Affected            []string        `json:"affected,omitempty"`
+	Gates               []string        `json:"gates,omitempty"`
+	Added               []string        `json:"added,omitempty"`
+	Removed             []string        `json:"removed,omitempty"`
+	Questions           []Question      `json:"questions,omitempty"`
+	Alternatives        []string        `json:"alternatives"`
+	Risks               []string        `json:"risks,omitempty"`
+	AdditionalTokens    *int64          `json:"additional_tokens"`
+	AdditionalUSDMicros *int64          `json:"additional_usd_micros"`
+	LostSeconds         *int64          `json:"lost_seconds"`
+	ETA                 *Range          `json:"eta"`
 }
 
 func clean(v string, limit int) bool {
@@ -117,6 +128,18 @@ func Plan(scope Scope, r Request, w workflow.Workflow) (Proposal, error) {
 	}
 	p := Proposal{Scope: scope, WorkflowDigest: w.Hash(), Alternatives: []string{"keep_current_revision", "propose_new_revision"}}
 	if r.After != nil {
+		for i := 0; i < max(len(r.Before), len(r.After)); i++ {
+			edit := CriterionEdit{ID: fmt.Sprintf("AC-%02d", i+1)}
+			if i < len(r.Before) {
+				edit.Before = r.Before[i]
+			}
+			if i < len(r.After) {
+				edit.After = r.After[i]
+			}
+			if edit.Before != edit.After {
+				p.CriteriaDiff = append(p.CriteriaDiff, edit)
+			}
+		}
 		for _, s := range r.Before {
 			if !slices.Contains(r.After, s) {
 				p.Removed = append(p.Removed, s)
@@ -156,13 +179,16 @@ func Plan(scope Scope, r Request, w workflow.Workflow) (Proposal, error) {
 	default:
 		p.Kind = Change
 		p.RequiresApproval = true
+		p.Questions = []Question{{ID: "confirm_scope", Prompt: "Keep the current revision or request independent review of this change?", Options: slices.Clone(p.Alternatives)}}
 		p.RestartNode = root
 		p.Affected, p.Gates = impact(w.Nodes, root)
 		p.Risks = []string{"prior_evidence_may_expire", "review_security_and_qa", "assess_debt_and_budget"}
 		if len(p.Removed) > 0 {
 			p.Risks = append(p.Risks, "acceptance_removed")
+		} else if changed && len(p.Added) == 0 {
+			p.Risks = append(p.Risks, "acceptance_reordered")
 		}
 	}
-	p.Digest = domain.Key("guidance.proposal.v1", r, p)
+	p.Digest = domain.Key("guidance.proposal.v2", r, p)
 	return p, nil
 }

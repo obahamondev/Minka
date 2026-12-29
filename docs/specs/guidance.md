@@ -127,3 +127,72 @@ evidence replay, cross-workspace rejection and advisory limits.
 
 ## Release acceptance revision 03
 [R4](production-readiness.md#r4--governance-and-recovery) requires real actor/revision approval, risk and cost provenance, persisted change proposals, deterministic event summaries and safe recovery. Scope Guardian remains advisory. No approval or policy grant can be inferred from model output.
+
+### Console review protocol
+
+Use the authenticated, same-origin API. Let `P` denote
+`/api/v1/workspaces/{workspace}/projects/{project}` and `T` denote
+`P/tickets/{ticket}`. Each JSON POST needs the session's CSRF header, exact
+origin and a fresh `Idempotency-Key`. On a transport retry reuse that key and
+the exact body. Reusing a key with different input produces a conflict.
+
+1. Read `GET T/governance`. It returns the current scope, revision and policy
+   digests, `timeline`, `budget`, `warnings`, `remaining_checks`,
+   `can_request_change` and up to 100 requests with actor-specific
+   `allowed_decisions`. Use `?revision=N` to read history. After a disconnect,
+   reconcile from the project snapshot and read this view again.
+2. The creator with at least editor access posts the proposed material change to
+   `T/guidance/preview`. Copy the revision and digest from the current ticket.
+   Send `message`, `justification`, optional `restart_node` and the full new
+   `after` criteria list if changing acceptance. The current list comes from
+   storage. A preview records a command receipt without opening a request or
+   moving a stage.
+3. Read `next`. For `provide_design`, supply `proposed_design` for the next
+   revision and preview again. Inspect `before`, `manifest_digest` and
+   `delta`. For `resolve_blockers`, address `budget.blockers` first. For
+   `confirm_change`, show the impact and obtain explicit acceptance before
+   posting the same fields plus `preview_digest` and `accepted: true` to
+   `T/guidance`. This creates a pending request for independent review.
+4. A different project admin or owner posts `revision`, exact `subject`,
+   `decision` (`approve` or `reject`) and `reason` to
+   `P/inbox/{id}/decision`. To approve a staged design, include the reviewed
+   `proposal.package.manifest_digest` as `manifest_digest`. Approval verifies
+   the rendered package, actor, policy, DAG impact and ledger snapshot again.
+   The response and old revision remain available for audit.
+
+A simple question can go directly to `T/guidance` for clarification.
+A preview with `next: answer_question` offers a structured prompt. Posting
+the incomplete request to `T/guidance` creates the corresponding Inbox entry.
+Only its author can submit `decision: answer` with a reason and answer.
+The response includes the recorded answer digest and a `draft_guidance` object
+to review or refine. Reuse it as input to a fresh preview. An answer never
+grants permission to execute.
+
+### Limits and evidence
+
+- The preview lasts 15 minutes. Its digest binds the creator, membership version,
+  scope, policy, revision, proposed content, observed budget and affected outputs.
+  One preview can create one request. A request has its own 15-minute lifetime.
+  A stale or already consumed preview requires a fresh review. A new revision or
+  loss of author access supersedes conflicting pending requests with audit events.
+- `impact.criteria_diff` preserves positional acceptance IDs, including reorders.
+  `impact.affected` and `impact.gates` follow the pinned graph. A restart point
+  is advisory. `remaining_checks` includes unmet upstream gates even if a later
+  node was selected. `affected_outputs` lists observed output digests only.
+- `budget.usage` comes from the cumulative ticket ledger. A portable observation
+  instead cites its read-only journal. Reservations and settled USD micros stay
+  separate. Unmeasured amounts, future spend, lost time, technical debt and ETA
+  remain null. A saturated quota, unresolved usage or in-flight work blocks
+  material confirmation. The review cannot grant worker access or cloud spend.
+- Local changes create a new immutable revision and admission intent. The
+  projection describes affected work. Dispatch, reuse of execution results and
+  promotion still require independent runtime checks and evidence. External
+  tracker revisions and imported pilot evidence remain read-only here.
+
+Run the focused checks from the Go module root.
+
+```sh
+go test ./internal/console -run '^(TestGovernance.*|TestReviewBudgetLimits|TestScopedJourney|TestRevocationCancelsPendingReview)$'
+go test ./internal/guidance ./internal/store -run '^(TestGovernanceProjection|TestSafeChangePlan|TestScopedSummary|TestRevisionBudget|TestInterruptedUsageCarried|TestExpiredTurn|TestExpiredWaitAndEffect|TestHumanMergeWait)$'
+go test ./internal/engine -run '^TestCheckOutcomes$'
+```
