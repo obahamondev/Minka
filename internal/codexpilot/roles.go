@@ -19,54 +19,6 @@ import (
 
 type object = map[string]any
 
-// Closed schemas for the two controller-owned result structs. Keep
-// required keys in declaration order and represent nil numbers explicitly.
-func schema(t reflect.Type) (object, error) {
-	switch t.Kind() {
-	case reflect.Struct:
-		props := object{}
-		keys := make([]string, 0, t.NumField())
-		for i := 0; i < t.NumField(); i++ {
-			f := t.Field(i)
-			if !f.IsExported() || f.Anonymous || f.Tag.Get("json") != "" {
-				return nil, domain.ErrInvalid
-			}
-			sub, e := schema(f.Type)
-			if e != nil {
-				return nil, e
-			}
-			keys = append(keys, f.Name)
-			props[f.Name] = sub
-		}
-		return object{"type": "object", "required": keys, "properties": props, "additionalProperties": false}, nil
-	case reflect.Slice:
-		sub, e := schema(t.Elem())
-		if e != nil {
-			return nil, e
-		}
-		return object{"type": "array", "items": sub}, nil
-	case reflect.String:
-		return object{"type": "string"}, nil
-	case reflect.Bool:
-		return object{"type": "boolean"}, nil
-	case reflect.Int, reflect.Int64:
-		return object{"type": "integer"}, nil
-	case reflect.Pointer:
-		if t.Elem().Kind() == reflect.Int64 {
-			return object{"type": []string{"integer", "null"}}, nil
-		}
-	}
-	return nil, domain.ErrInvalid
-}
-func role(instruction string, result any) (engine.Role, error) {
-	shape, e := schema(reflect.TypeOf(result))
-	if e != nil {
-		return engine.Role{}, e
-	}
-	data, e := json.Marshal(shape)
-	return engine.Role{Instruction: instruction, Schema: data}, e
-}
-
 func criteria(checks []pilot.Criterion) []phase.Criterion {
 	var result []phase.Criterion
 	for _, check := range checks {
@@ -92,11 +44,11 @@ func policy(item domain.Item, b domain.Budget, cfg Config) (engine.AgentPolicy, 
 	if e != nil {
 		return engine.AgentPolicy{}, e
 	}
-	spec, e := role("Design a small Go HTTP service for this ticket. Read only. Do not invoke tools or change files. Explain the outcome, non-goals, alternatives, security and rollback. Use one implementation task with ID implement, no dependencies, Files [\"main.go\"] and all three criterion IDs. Require routes() http.Handler and a loopback-only server at 127.0.0.1:8080. No database, deployment or third-party modules. Keep these exact policy fields: "+string(fixed), phase.Design{})
+	spec, e := engine.NewRole("Design a small Go HTTP service for this ticket. Read only. Do not invoke tools or change files. Explain the outcome, non-goals, alternatives, security and rollback. Use one implementation task with ID implement, no dependencies, Files [\"main.go\"] and all three criterion IDs. Require routes() http.Handler and a loopback-only server at 127.0.0.1:8080. No database, deployment or third-party modules. Keep these exact policy fields: "+string(fixed), phase.Design{})
 	if e != nil {
 		return engine.AgentPolicy{}, e
 	}
-	dev, e := role("Implement the approved design in /work/main.go only. Use package main, routes() http.Handler, a loopback listener at 127.0.0.1:8080 and Go standard library. Do not run commands, alter go.mod, write tests, commit, access secrets, use the network or deploy. Return a factual summary and file references in Evidence. A separate worker owns build and test.", engine.Fact{})
+	dev, e := engine.NewRole("Implement the approved design in /work/main.go only. Use package main, routes() http.Handler, a loopback listener at 127.0.0.1:8080 and Go standard library. Do not run commands, alter go.mod, write tests, commit, access secrets, use the network or deploy. Return a factual summary and file references in Evidence. A separate worker owns build and test.", engine.Fact{})
 	if e != nil {
 		return engine.AgentPolicy{}, e
 	}

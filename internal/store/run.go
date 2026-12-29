@@ -81,7 +81,7 @@ func (r *Run) Nodes() []workflow.Node {
 	}
 	switch r.Route {
 	case "investigate":
-		return []workflow.Node{{ID: "investigate", Kind: "agent", Needs: []string{"triage"}, Emits: "investigation.v1", Context: "fresh", Provider: "codex"}}
+		return []workflow.Node{{ID: "investigate", Kind: "agent", Needs: []string{"triage"}, Emits: "investigation.v1", Context: "fresh", Provider: r.Workflow.Provider}}
 	case "split":
 		return []workflow.Node{{ID: "split_gate", Kind: "wait", Needs: []string{"triage"}}, {ID: "split", Kind: "broker", Needs: []string{"split_gate"}, Emits: "children.v1"}, {ID: "children", Kind: "wait", Needs: []string{"split"}}}
 	case "rollback":

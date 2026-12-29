@@ -146,7 +146,7 @@ func (w Workflow) Validate() error {
 			return domain.ErrDenied
 		}
 	}
-	if w.Version != 1 || !domain.ID(w.ID) || w.Provider != "codex" || !slices.Contains([]string{"fixture", "preview", "production", "pilot"}, w.Mode) || !d.Budget.Valid() || len(w.Nodes) != len(required) {
+	if w.Version != 1 || !domain.ID(w.ID) || !domain.ID(w.Provider) || (w.Mode == "fixture" || w.Mode == "pilot") && w.Provider != "codex" || !slices.Contains([]string{"fixture", "preview", "production", "pilot"}, w.Mode) || !d.Budget.Valid() || len(w.Nodes) != len(required) {
 		return domain.ErrInvalid
 	}
 	if d.Concurrency.Tickets != 1 || d.Concurrency.Agents != 1 || d.Concurrency.Writers != 1 || d.Gates.Spec != "manual" || d.Gates.Merge != "manual" || d.Gates.Production != "manual" || d.Production.Enabled != (w.Mode == "production") {

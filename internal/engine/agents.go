@@ -25,6 +25,7 @@ type AgentPolicy struct {
 	Model, Effort, Account string
 	Worker                 string `json:",omitempty"`
 	RunnerDigest           string `json:",omitempty"`
+	Integration            string `json:",omitempty"`
 	Roles                  map[string]Role
 	Project                phase.Policy
 }
@@ -56,7 +57,7 @@ func (a *AgentExecutor) Execute(ctx context.Context, s *Step) error {
 	// Explicit upstream allowlist. QA receives the criteria and the actual
 	// candidate, never the developer's assertions about tests.
 	upstream := map[string][]string{
-		"triage": {"intake/work-item.json"}, "investigate": {"triage/triage.json"},
+		"triage": {"intake/work-item.json"}, "investigate": {"intake/work-item.json", "triage/triage.json"},
 		"spec":      {"intake/work-item.json", "triage/triage.json"},
 		"implement": {"spec/spec.md", "spec/architecture.json", "spec/acceptance.json", "spec/delivery-plan.json"},
 		"qa_plan":   {"spec/acceptance.json", "implement/candidate.json"},
@@ -189,7 +190,11 @@ func (a *AgentExecutor) Execute(ctx context.Context, s *Step) error {
 	case "investigate":
 		s.Output["report.json"] = result.Output
 	case "qa_plan":
-		s.Output["qa_plan.json"] = result.Output
+		var planned QAPlan
+		if e = domain.Strict(result.Output, &planned); e != nil {
+			return e
+		}
+		return s.Output.JSON("qa_plan.json", planned.Criteria)
 	case "review":
 		var review phase.Review
 		if e = domain.Strict(result.Output, &review); e != nil {
@@ -257,8 +262,9 @@ func (a *AgentExecutor) validate(s *Step, raw []byte) error {
 		_, e := v.Assess(a.Policy.Project)
 		return e
 	case "qa_plan":
-		var expected, proposed []phase.Criterion
-		if s.Inputs["spec"].Decode("acceptance.json", &expected) != nil || domain.Strict(raw, &proposed) != nil || len(expected) == 0 || !slices.Equal(expected, proposed) {
+		var expected []phase.Criterion
+		var proposed QAPlan
+		if s.Inputs["spec"].Decode("acceptance.json", &expected) != nil || domain.Strict(raw, &proposed) != nil || len(expected) == 0 || !slices.Equal(expected, proposed.Criteria) {
 			return domain.ErrInvalid
 		}
 	case "review":

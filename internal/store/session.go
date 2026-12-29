@@ -12,7 +12,7 @@ import (
 // SaveSession stores identifiers only. Provider-side history and credentials
 // are never copied into the controller.
 func (s *DB) SaveSession(ctx context.Context, l Lease, v agent.Session) error {
-	if !v.Scope.Valid() || v.Scope.Run != l.Run.ID || v.Scope.Epoch != l.Epoch || v.Scope.Role != l.Node.ID || v.Scope.Input != l.Input || v.Scope.Policy != l.Run.Profile.Policy || !domain.ID(v.Thread) || !domain.ID(v.Provider) || v.Turn != "" && !domain.ID(v.Turn) {
+	if l.Run == nil || l.Node.Kind != "agent" || v.Provider != l.Node.Provider || !v.Scope.Valid() || v.Scope.Run != l.Run.ID || v.Scope.Epoch != l.Epoch || v.Scope.Role != l.Node.ID || v.Scope.Input != l.Input || v.Scope.Policy != l.Run.Profile.Policy || !domain.ID(v.Thread) || !domain.ID(v.Provider) || v.Turn != "" && !domain.ID(v.Turn) {
 		return domain.ErrStale
 	}
 	raw, e := json.Marshal(v)
@@ -23,6 +23,10 @@ func (s *DB) SaveSession(ctx context.Context, l Lease, v agent.Session) error {
 		r, e := t.check(l.Run.ID, l.Node.ID, l.Epoch)
 		if e != nil {
 			return e
+		}
+		n, e := r.Next()
+		if e != nil || n.Provider != v.Provider || n.Kind != "agent" || n.ID != l.Node.ID {
+			return domain.ErrDenied
 		}
 		if r.Records[l.Node.ID].Input != v.Scope.Input || r.Profile.Policy != v.Scope.Policy {
 			return domain.ErrStale
