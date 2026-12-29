@@ -607,6 +607,14 @@ function closeDetail() {
   guidanceResult.value = null
   selectedRevision.value = undefined
 }
+function closeTicketDialog() {
+  showTicket.value = false
+  preview.value = null
+}
+function configurePolicy() {
+  active.value = 'settings'
+  editConfig()
+}
 function ticketDialog() {
   showTicket.value = true
   preview.value = null
@@ -1209,7 +1217,7 @@ onBeforeUnmount(() => {
                 ><Card
                   ><div class="metric-label">{{ tr('Pending approvals', 'Aprobaciones pendientes') }}</div>
                   <strong class="metric">{{ pendingReviews.length }}</strong
-                  ><small>{{ tr('Exact reviewed subjects', 'Sujetos de revisión exactos') }}</small></Card
+                  ><small>{{ tr('Awaiting a decision', 'Esperan una decisión') }}</small></Card
                 ><Card
                   ><div class="metric-label">{{ tr('Worker', 'Worker') }}</div>
                   <strong
@@ -1219,12 +1227,12 @@ onBeforeUnmount(() => {
                       snapshot.worker_authorized ? tr('Authorized', 'Autorizado') : tr('Blocked', 'Bloqueado')
                     }}</strong
                   ><small>{{
-                    tr('Server capability, not model inference', 'Capacidad del servidor, no inferencia')
+                    tr('Execution permission', 'Permiso de ejecución')
                   }}</small></Card
                 ><Card
                   ><div class="metric-label">{{ tr('Policy revision', 'Revisión de política') }}</div>
                   <strong class="metric">{{ snapshot.version }}</strong
-                  ><small>{{ tr('Live control-plane snapshot', 'Instantánea real') }}</small></Card
+                  ><small>{{ tr('Current project version', 'Versión actual del proyecto') }}</small></Card
                 >
               </div>
               <Card class="hero-card"
@@ -1234,7 +1242,7 @@ onBeforeUnmount(() => {
                     <h2>{{ tr('From intent to evidence', 'De la intención a la evidencia') }}</h2>
                   </div>
                   <Button size="sm" @click="use3d = !use3d"
-                    >{{ use3d ? '2D' : '3D' }} {{ tr('view', 'vista') }}</Button
+                    >{{ use3d ? tr('2D view', 'Vista 2D') : tr('3D view', 'Vista 3D') }}</Button
                   >
                 </div>
                 <InfinityGraph
@@ -1244,13 +1252,15 @@ onBeforeUnmount(() => {
                   :tickets="searched"
                   :selected="stage"
                   :enabled="use3d"
+                  :lang="lang"
+                  @inspect="selectTicket"
                   @choose="selectStage"
                 />
                 <p class="muted graph-caption">
                   {{
                     tr(
-                      'Select a phase to inspect the persisted tickets. Unknown metrics are not inferred.',
-                      'Selecciona una fase para inspeccionar los tickets persistidos. Las métricas desconocidas no se infieren.',
+                      'Select a stage to filter tickets. Open a ticket by its title.',
+                      'Elige una etapa para filtrar los tickets. Abre un ticket con su título.',
                     )
                   }}
                 </p></Card
@@ -1393,10 +1403,7 @@ onBeforeUnmount(() => {
                 </div>
                 <Button
                   v-if="canAdmin"
-                  @click="
-                    active = 'settings'
-                    editConfig()
-                  "
+                  @click="configurePolicy"
                   >{{ tr('Review policy in settings', 'Revisar política en configuración') }}</Button
                 ></Card
               ></template
@@ -1787,10 +1794,7 @@ onBeforeUnmount(() => {
     <dialog
       v-if="showTicket"
       ref="ticketModal"
-      @cancel.prevent="
-        showTicket = false
-        preview = null
-      "
+      @cancel.prevent="closeTicketDialog"
       class="modal"
       aria-labelledby="ticket-dialog-title"
     >
@@ -1805,10 +1809,7 @@ onBeforeUnmount(() => {
         <Button
           variant="ghost"
           size="sm"
-          @click="
-            showTicket = false
-            preview = null
-          "
+          @click="closeTicketDialog"
           aria-label="Close"
           ><X :size="18"
         /></Button>

@@ -354,20 +354,6 @@ small {
   display: grid;
   gap: 12px;
 }
-.graph-canvas,
-.graph-svg {
-  width: 100%;
-  height: 220px;
-  display: block;
-}
-.graph-canvas canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-.graph-svg {
-  filter: drop-shadow(0 0 15px #17bbbd44);
-}
 .phase-selector {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
@@ -457,8 +443,10 @@ small {
   background: var(--brand);
   filter: brightness(0.96);
 }
-html[data-theme='light'] .button-primary {
+html[data-theme='light'] .button-primary,
+html[data-theme='light'] .button-primary:hover:not(:disabled) {
   color: white;
+  background: #07766e;
 }
 .button-ghost {
   background: transparent;
@@ -996,10 +984,6 @@ th {
   }
   .phase-selector {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .graph-canvas,
-  .graph-svg {
-    height: 180px;
   }
   .ticket-row {
     flex-wrap: wrap;
