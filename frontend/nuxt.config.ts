@@ -8,5 +8,5 @@ export default defineNuxtConfig({
   spaLoadingTemplate: false,
   experimental: { payloadExtraction: false },
   nitro: { prerender: { routes: ['/'], crawlLinks: false } },
-  vite: { build: { sourcemap: false, assetsInlineLimit: 0 } }
+  vite: { build: { license: { fileName: '_minka/notices.json' }, sourcemap: false, assetsInlineLimit: 0 } }
 })

@@ -43,7 +43,7 @@ jobs:
           go test ./internal/console
           mkdir -p bin
           go build -mod=readonly -trimpath -o bin/minka ./cmd/minka
-          go run ci/check-console.go -operator bin/minka
+          go run ci/check-console.go -operator bin/minka -require-ui
       - name: Verify the hosted browser and revision
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

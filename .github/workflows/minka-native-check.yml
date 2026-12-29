@@ -8,13 +8,15 @@ on:
       - 'cmd/minka-catalog/**'
       - 'internal/portable/native_darwin.go'
       - 'internal/console/tls.go'
+      - 'ci/check-console.go'
+      - '.github/workflows/minka-native-check.yml'
       - 'go.mod'
       - 'go.sum'
 permissions:
   contents: read
 concurrency:
   group: minka-native-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   mac-control:
     if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
@@ -32,6 +34,15 @@ jobs:
         with:
           go-version: '1.26.12'
           cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Build the locked local UI without package lifecycle scripts
+        working-directory: frontend
+        env:
+          NUXT_TELEMETRY_DISABLED: '1'
+          NITRO_TELEMETRY_DISABLED: '1'
+        run: npm ci --ignore-scripts --no-audit --no-fund && npm run build
       - name: Verify native SQLite, HTTPS control plane and strict worker boundary
         run: |
           set -euo pipefail
@@ -43,4 +54,4 @@ jobs:
           go build -mod=readonly -trimpath -o bin/minka ./cmd/minka
           go build -mod=readonly -trimpath -o bin/minka-portable ./cmd/minka-portable
           go build -mod=readonly -trimpath -o bin/minka-catalog ./cmd/minka-catalog
-          go run -mod=readonly ci/check-console.go -operator bin/minka
+          go run -mod=readonly ci/check-console.go -operator bin/minka -require-ui

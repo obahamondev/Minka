@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -45,6 +46,7 @@ func jsonObject(b []byte) obj { var v obj; must(json.Unmarshal(b, &v)); return v
 
 func main() {
 	bin := flag.String("operator", "./bin/minka", "trusted operator binary to verify")
+	requireUI := flag.Bool("require-ui", false, "require and fetch the embedded same-origin UI and its notices")
 	flag.Parse()
 	exe, e := filepath.Abs(*bin)
 	must(e)
@@ -115,8 +117,37 @@ func main() {
 	}
 	post := func(path string, body any) obj { return jsonObject(request(path, body, rand.Text(), 200)) }
 	get := func(path string) obj { return jsonObject(request(path, nil, "", 200)) }
-	check(get("/healthz")["status"] == "ok" && get("/readyz")["worker"] == false, "readiness")
+	ready := get("/readyz")
+	check(get("/healthz")["status"] == "ok" && ready["control_plane"] == true && ready["worker"] == false, "readiness")
 	const api = "/api/v1"
+	caps := get(api + "/capabilities")
+	check(caps["ui"] == ready["ui"] && caps["worker"] == false && caps["production"] == false, "capability mismatch")
+	uiVerified := false
+	if *requireUI {
+		check(ready["ui"] == true, "missing embedded UI")
+		resp, e := client.Get(base + "/")
+		must(e)
+		defer resp.Body.Close()
+		check(resp.StatusCode == http.StatusOK && resp.TLS != nil && len(resp.TLS.VerifiedChains) > 0 && strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html"), "index response")
+		policy := resp.Header.Get("Content-Security-Policy")
+		for _, rule := range []string{"frame-ancestors 'none'", "script-src 'self' 'sha256-", "connect-src 'self'", "default-src 'none'"} {
+			check(strings.Contains(policy, rule), "missing CSP protection")
+		}
+		check(!strings.Contains(policy, "'unsafe-"), "unsafe CSP")
+		index, e := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		must(e)
+		script := regexp.MustCompile(`<script[^>]* src="(/_minka/[a-zA-Z0-9_.-]+\.js)"`).FindSubmatch(index)
+		check(len(script) == 2 && len(request(string(script[1]), nil, "", 200)) > 0, "missing local module")
+		var notices []struct{ Name, Version, Identifier, Text string }
+		must(json.Unmarshal(request("/_minka/notices.json", nil, "", 200), &notices))
+		seen := map[string]bool{}
+		for _, n := range notices {
+			check(n.Text != "" && n.Identifier != "" && n.Version != "", "incomplete license")
+			seen[n.Name] = true
+		}
+		check(seen["nuxt"] && seen["three"] && seen["@fontsource-variable/manrope"] && seen["@fontsource-variable/jetbrains-mono"], "missing library notices")
+		uiVerified = true
+	}
 	request(api+"/session", nil, "", 401)
 	csrf = post(api+"/auth/login", obj{"name": "operator", "password": password})["csrf"].(string)
 	check(get(api + "/onboarding")["next"] == "create_or_select_workspace", "first session")
@@ -165,5 +196,5 @@ func main() {
 	request(reviewURL, nil, "", 401)
 	must(srv.Process.Signal(os.Interrupt))
 	must(srv.Wait())
-	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "sse": "resumed", "logged_out_export": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
+	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "sse": "resumed", "logged_out_export": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
 }

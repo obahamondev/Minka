@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assemble a private Linux handoff from a clean checkout. This is never
-# invoked by a deployment job. Only the optional CI receipt requires a network.
+# invoked by a deployment job. Prepare locked modules and frontend first.
 set -euo pipefail
 umask 077
 export GOWORK=off GOTOOLCHAIN=local GOPROXY=off
@@ -19,6 +19,12 @@ test ! -e "$out.tar.gz" && test ! -L "$out.tar.gz" || exit 1
 mkdir "$out"
 mkdir "$out/bin" "$out/testdata" "$out/notices" "$out/evidence"
 
+test -d frontend/node_modules || { echo 'Install locked frontend dependencies first (see docs/operator-kit.es.md)' >&2; exit 1; }
+test ! -L frontend/bundle
+(cd frontend && NUXT_TELEMETRY_DISABLED=1 NITRO_TELEMETRY_DISABLED=1 npm_config_offline=true npm run build)
+test -s frontend/bundle/index.html
+test -s frontend/bundle/csp.json
+install -m 0600 frontend/bundle/_minka/notices.json "$out/notices/browser.json"
 bash ci/prepare-operator.sh
 install -m 0700 bin/minka "$out/bin/minka"
 CGO_ENABLED=0 go build -buildvcs=false -mod=readonly -trimpath -ldflags='-s -w' -o "$out/bin/check" ci/check-console.go
@@ -52,6 +58,8 @@ LC_ALL=C sort -u | while read -r module version path; do
   fi
 done
 test -s "$out/notices/modules.txt"
+(cd "$out" && ./bin/check -require-ui -operator ./bin/minka > evidence/console.json)
+jq -e --arg sha "$head" '.operator_commit==$sha and .ui_verified and .provider_turns==0 and .verified_files==10' "$out/evidence/console.json" >/dev/null
 (
   cd "$out"
   find bin evidence notices testdata LEEME.md -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
