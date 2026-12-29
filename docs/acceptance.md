@@ -64,3 +64,7 @@ This is the implementation map for the [UI-01 journey](specs/ui.md#recorrido-de-
 | WORKFLOW-MVP | Preserve all seven phases and their gates | List, map and board read the same versioned workflow. An incomplete installation cannot claim completion |
 
 The [project contract](specs/project.md), [tracker scopes](specs/trackers.md), [worker boundary](specs/worker.md), [runtime](specs/runtime.md) and [packaging](specs/ci.md) describe the same decisions. The real two-session pilot remains the prerequisite for integrated UI implementation. Identity, onboarding and read APIs may proceed independently.
+
+## Design-review package revision · 29 December 2026
+
+The [design-artifacts delta](specs/design-artifacts.md) adds D01–D06 to existing requirements; they are pending acceptance, not evidence. Map to 03 (technical spec plus semantic architecture, ER and functional brief; validated before Development), 04/05 (same revision and independent QA), 08 (official vendor icons with provenance and license), 09 (impact/diff across four artifacts and scoped replan), CROSS-01/02 (gate and immutable manifest), CROSS-03 (bounded structured output; small agents consume typed events without mutation authority), CROSS-04 (tenant/auth and sanitized exports), CROSS-05 (review binds digest and cost), WORKFLOW-MVP and UI-01 (document reader, architecture/ER/overview, icon rendering, approval, links and single-binary packaging). No stage is marked live merely because its documentation or a rendered design exists.
