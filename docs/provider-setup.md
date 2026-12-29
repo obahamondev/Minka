@@ -31,6 +31,44 @@ minka provider-check -provider github-issues -repo "$PUBLIC_TEST_REPO" -branch "
 
 Each command contacts only the selected public provider, without a login, cookie, token or saved configuration. Anonymous discovery and repository reads honor the host HTTPS proxy configuration. No provider secret passes through this preflight. The private login client requires a direct, approved TLS path to discovery, keys and token endpoints. Do not infer that this path works from the public check. The OIDC check validates the published issuer, endpoints, signing algorithm, authorization code and OpenID support. It reports S256 advertisement separately. Missing advertisement cannot establish PKCE. The GitHub check reads repository status, the issues endpoint and the named branch at an exact SHA. Use it only for public repositories. A changed head must be reviewed again. The output omits issue data and access rights. `controller_sha` requires a clean VCS-stamped binary. Keep the JSON private. Neither check grants Minka a scoped connection, tests a callback or authorizes an external effect.
 
+## GitHub TEST without issue creation
+
+Get one owner decision covering the dedicated TEST origin, named testers, the repository and the read of a synthetic page. The reader can see up to 50 issues per page plus dependency lookups. Use a repository containing only designated test data. Reserve the reviewer as a separate admin or owner. Keep all credentials and local IDs in the operator channel.
+
+| Purpose | Minimum registration and data |
+| --- | --- |
+| A. Sign-in | [Dedicated OAuth App](https://github.com/settings/developers) with homepage `$ORIGIN` and callback `$ORIGIN/api/v1/auth/github/callback`. Use `github.client_id` and absolute `github.client_secret_file` in the private login file. Require state and PKCE S256. Request no scopes. Identify the account by the numeric ID from `GET /user`. Avoid previously consented broader scopes. GitHub Actions OIDC is separate. |
+| B. Issue reader | [Separate fine-grained grant](https://github.com/settings/personal-access-tokens) for the single repository with Metadata, Issues and Contents read only. Record `owner/repo`, numeric repository ID, branch, exact 40-character SHA and a designated existing synthetic issue. Use settings → registration details for the workspace, project and actor IDs. |
+| C. Future creation | Excluded. Require separate explicit approval for one effect and its preview digest. Only a distinct user credential with appropriate issue write permission and a numeric `/user` match to `publisher_id` could qualify. Installation tokens cannot satisfy this user check. |
+
+The offline form above generates the two metadata files. Use a single entry in `$GRANTS/bindings.json` with `workspace`, `project`, `actor`, `alias`, `provider` set to `github`, `scope` and `repository` both set to the approved `owner/repo`, `resource_id` as a decimal string, positive integer `revision`, `branch`, `base_sha` and unique `read_ref` ending in `.ref`. Leave `create_ref` and `publisher_id` absent. Keep the registration file, client secret, binding file and individual reference private, regular and mode 0600, each inside the appropriate 0700 directory.
+
+Run the first command offline after the operator installs the approved metadata. A successful check reports zero provider requests. The second command starts the TEST service only after authorization, with a trusted TLS origin and a fresh observation path. Bootstrap and link the tester in a prior setup session. Use a clean VCS-stamped controller with the console embedded.
+
+```sh
+set -eu
+umask 077
+minka access-check -origin "$ORIGIN" -login-providers "$LOGIN_FILE" -require-login github \
+  -tracker-bindings "$GRANTS" -workspace "$WORKSPACE" -project "$PROJECT" \
+  -actor "$ACTOR" -alias "$GRANT"
+minka serve -mode hosted -listen "$LISTEN" -origin "$ORIGIN" \
+  -tls-cert "$TLS_CERT" -tls-key "$TLS_KEY" -state "$CONTROL" \
+  -login-providers "$LOGIN_FILE" -tracker-bindings "$GRANTS" \
+  -observe "$PRIVATE/github-test.jsonl"
+```
+
+1. Sign in once through the callback. Verify the selected local user. Renew once and reject the old cookie. Keep the GitHub login separate from the reader.
+2. In the designated project check the connection and verify the numeric repository ID, branch and head. Follow the [read import sequence](specs/trackers.md#private-control-api) with exact origin, CSRF and one idempotency key per intention. Confirm a single observed revision. Expect `read_import`, `tracker_write=false` and `execution_authorized=false`. Replay the identical confirmation with its original key and session to get the same ticket. A fresh key on the already imported observation must fail with HTTP 409. Read the page again for independent local correlation.
+3. Preserve the registration metadata. With a still-valid probe, withdraw the private reader reference and revoke upstream according to the approved test. Verify `check_access` and rejection of a new sync. Sign out and verify HTTP 401. Keep the session and credential material out of the evidence.
+4. Stop cleanly. Save the observation digest independently, then use the collection command below with `LOGIN=github`, the **local** ticket ID in `TICKET` and `github-test.jsonl` as the input file. Compare with provider records privately.
+
+```sh
+SHA=$(minka version | jq -er 'select(.modified == false) | .commit')
+PIN=$(minka service-report -commit "$SHA" < "$PRIVATE/github-test.jsonl" | jq -er '.digest')
+```
+
+This reader exercise covers part of I1 and I2. It does not authorize a provider edit. A [disabled worker comparison](specs/handoff-review.md) has additional eligibility checks and cannot use a withdrawn reference.
+
 ## Collect a private access observation
 
 Use a dedicated test installation and one explicitly authorized actor. Record the exact clean build, trusted origin and approved grant. Add `-observe "$PRIVATE/test.jsonl"` to the normal console startup. Keep that new file and its parent private. The [service window instructions](operations.es.md#ventana-de-servicio-y-trazas-locales) explain capture and sealing.

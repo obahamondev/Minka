@@ -16,7 +16,7 @@ A local readiness probe needs an answer it can trust. In [PILOT-42](docs/pilot-e
 | [Private console](docs/console-ui.md) | A bilingual Go/Nuxt console, seven-stage map, Kanban, ticket inspector, scoped review and approval inbox. [Browser evidence](docs/evidence/README.md) uses synthetic projects and accounts. |
 | [Template exercise](docs/demo.es.md) | A separate reproducible local code generator, build and tests. [Case study](docs/case-study.md) · [PDF](docs/Minka-case-study.pdf) · [Receipt](docs/sample/receipt.json) |
 
-**Review candidate.** The service queues new work with execution disabled by default. [Login and tracker grants](docs/provider-setup.md), [strict Linux isolation](docs/specs/worker.md) and [catalog release](docs/catalog-execution.md) have independent gates. No production service is claimed.
+**Review candidate.** The service queues new work with execution disabled by default. [Login and tracker grants](docs/provider-setup.md), [strict Linux isolation](docs/specs/worker.md), the [disabled admission review](docs/specs/handoff-review.md) and [catalog release](docs/catalog-execution.md) have independent gates. No production service is claimed.
 
 [Production gates and recovery](docs/production-handoff.md) · [Acceptance map](docs/acceptance.md) · [Comparison with Symphony and Archon](docs/comparison.md) · [Scale measurements](docs/console-ui.md#performance-at-1000-tickets) · [Architecture](#architecture) · [Instalación, operación y recuperación](docs/operations.es.md) · [Project by Oscar Bahamonde](https://oscarbahamonde.com)
 
