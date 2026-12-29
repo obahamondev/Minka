@@ -47,7 +47,7 @@ Google and Microsoft discovery uses the fixed issuer and validates the token, au
 1. Load `loginprovider.Open(ctx, path, origin)` at startup. Invalid registration or discovery fails closed. Expose only the configured names from `Names()`.
 2. Invoke `Begin(provider)` to create fresh state, a PKCE verifier and an OIDC nonce. Keep the verifier and nonce server-side. Bind a short-lived single-use state to the initiating browser, exact provider and callback. Send the browser to `Flow.URL` only.
 3. Require a single valid callback code and state. Reject provider errors, missing bindings, expired requests, mismatches and replay. Atomically consume the matching browser-bound request before calling `Finish(ctx, provider, code, nonce, verifier)`. The nonce and verifier come from server state. GitHub OAuth has no ID-token nonce.
-4. Resolve the resulting issuer and subject to a provisioned user before issuing a new Minka session. Recheck ordinary tenant authorization on every operation. Do not persist provider access tokens, log callback queries or return upstream error bodies.
+4. Resolve the resulting issuer and subject to a provisioned user before issuing a new Minka session. After exchange, redirect to `/api/v1/auth/complete` without a code or state. This public landing response supplies only the same-origin session URL. Request it separately so the browser can send the Strict cookie. Only a validated session establishes login. Recheck ordinary tenant authorization on every operation. Do not persist provider access tokens, log callback queries or return upstream error bodies.
 
 ## Verification boundary
 
