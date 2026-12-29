@@ -26,6 +26,7 @@ var connectionSchema string
 type Store struct {
 	db   *sql.DB
 	root string
+	lock *os.File
 	now  func() time.Time
 }
 
@@ -41,6 +42,16 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 	if err != nil || actual != root || !private(root, true) {
 		return nil, domain.ErrDenied
 	}
+	lock, e := lockRoot(root, false)
+	if e != nil {
+		return nil, e
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			lock.Close()
+		}
+	}()
 	path := filepath.Join(root, "console.sqlite")
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if err != nil {
@@ -56,11 +67,12 @@ func Open(ctx context.Context, dir string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db, root, time.Now}
+	s := &Store{db: db, root: root, lock: lock, now: time.Now}
 	if err = s.migrate(ctx); err != nil {
 		db.Close()
 		return nil, err
 	}
+	ok = true
 	return s, nil
 }
 
@@ -74,10 +86,9 @@ func private(path string, dir bool) bool {
 	}
 	return info.Mode().IsRegular() && info.Sys().(*syscall.Stat_t).Nlink == 1
 }
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error { return errors.Join(s.db.Close(), s.lock.Close()) }
 
 func (s *Store) migrate(ctx context.Context) error {
-	const applicationID = 0x4d4b4350
 	return s.write(ctx, func(tx *sql.Tx) error {
 		var version, app, count int
 		for q, v := range map[string]*int{"PRAGMA application_id": &app, "PRAGMA user_version": &version, "SELECT COUNT(*) FROM sqlite_schema WHERE type='table'": &count} {
@@ -94,7 +105,7 @@ func (s *Store) migrate(ctx context.Context) error {
 				return e
 			}
 			version = 1
-		case app == applicationID && version >= 1 && version <= 7:
+		case app == consoleApplicationID && version >= 1 && version <= consoleSchema:
 			var v int
 			if e := tx.QueryRowContext(ctx, "SELECT count(*) FROM users").Scan(&v); e != nil {
 				return e

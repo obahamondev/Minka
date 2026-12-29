@@ -57,6 +57,9 @@ func run(ctx context.Context, args []string) error {
 	if args[0] == "import-pilot" {
 		return pilotimport.Run(ctx, args[1:], os.Stdout)
 	}
+	if args[0] == "snapshot" {
+		return snapshotCommand(ctx, args[1:], os.Stdout)
+	}
 	if args[0] == "provider-check" {
 		return providerCheck(ctx, args[1:], os.Stdout)
 	}

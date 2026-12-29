@@ -263,7 +263,50 @@ func main() {
 	checkRevoked(renewed)
 	request(reviewURL, nil, "", 401)
 	request(archiveURL, nil, "", 401)
+	// Keep a valid cookie across the stopped-state restore. A new local TLS
+	// certificate and a fresh login must be necessary to see the same work.
+	post(api+"/auth/login", obj{"name": "operator", "password": password})
+	request(api+"/session", nil, "", 200)
 	must(srv.Process.Signal(os.Interrupt))
 	must(srv.Wait())
-	fmt.Println(string(data(obj{"operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "archive_digest": digest(zipData), "archive_verified": true, "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "retired_session": 401, "revoked_session": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
+	checkpoint := func(args ...string) obj {
+		out, err := cmd(append([]string{"snapshot"}, args...)...).Output()
+		must(err)
+		return jsonObject(out)
+	}
+	copy := checkpoint("create", "-state", "control", "-out", "frozen")
+	pin := copy["digest"].(string)
+	check(copy["runs"] == float64(1) && copy["ledgers"] == float64(1), "checkpoint did not include the admitted run")
+	check(checkpoint("verify", "-from", "frozen", "-digest", pin)["digest"] == pin, "invalid snapshot receipt")
+	check(checkpoint("restore", "-from", "frozen", "-digest", pin, "-out", "recovered")["digest"] == pin, "restore drift")
+	reader := cmd("serve", "-listen", "127.0.0.1:0", "-state", "recovered")
+	stdout, e := reader.StdoutPipe()
+	must(e)
+	must(reader.Start())
+	defer func() {
+		if reader.ProcessState == nil {
+			_ = reader.Process.Signal(os.Interrupt)
+			_ = reader.Wait()
+		}
+	}()
+	line, e = bufio.NewReader(stdout).ReadString('\n')
+	must(e)
+	fields = strings.Fields(line)
+	check(len(fields) > 3 && strings.HasPrefix(fields[2], "https://127.0.0.1:"), "invalid recovery endpoint")
+	base = fields[2]
+	roots := x509.NewCertPool()
+	leaf := read(filepath.Join(dir, "recovered", "loopback.crt"))
+	check(!bytes.Equal(leaf, read(filepath.Join(dir, "control", "loopback.crt"))) && roots.AppendCertsFromPEM(leaf), "TLS key reused")
+	nextTransport := &http.Transport{TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots}}
+	defer nextTransport.CloseIdleConnections()
+	client.Transport = nextTransport
+	check(len(client.Jar.Cookies(endpoint)) > 0, "no active cookie to test")
+	request(api+"/session", nil, "", 401)
+	csrf = post(api+"/auth/login", obj{"name": "operator", "password": password})["csrf"].(string)
+	check(bytes.Equal(zipData, request(archiveURL, nil, "", 200)), "restored design changed")
+	check(get(path)["ticket"].(obj)["run_id"] == view["ticket"].(obj)["run_id"] && len(get(scope + "/snapshot")["tickets"].([]any)) == 1, "restore created duplicate work")
+	post(api+"/auth/logout", obj{})
+	must(reader.Process.Signal(os.Interrupt))
+	must(reader.Wait())
+	fmt.Println(string(data(obj{"snapshot_digest": pin, "restored_session": 401, "restored_same_design_and_run": true, "operator_commit": v["commit"], "go": v["go"], "tls": "verified loopback", "ui_verified": uiVerified, "tracker": "local", "tickets": 1, "phases": 7, "engine": "queued", "design": "manual", "manifest": links["manifest"], "verified_files": len(files), "archive_digest": digest(zipData), "archive_verified": true, "sse": "resumed", "live_design_event": received, "logged_out_export": 401, "retired_session": 401, "revoked_session": 401, "worker_authorized": false, "provider_turns": 0, "ledger_events": len(activity["events"].([]any)), "attempts": len(activity["attempts"].([]any))})))
 }

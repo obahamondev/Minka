@@ -80,7 +80,24 @@ minka request-changes -state "$STATE" -id "$RUN" -subject "$SUBJECT" -feedback "
 
 `minka recover -state "$STATE"` ejecuta una sola pasada de hasta 100 vencimientos. Libera intentos abandonados, retiene efectos inciertos, vuelve a poner en cola las inspecciones pendientes y bloquea esperas caducadas. No inicia modelos ni aprueba tareas. `tick` procesa como máximo un nodo elegible del ejemplo. `cancel -id "$RUN"` detiene un ticket. La operación administrativa `revoke -policy-digest "$POLICY"` revoca esa política para todas las ejecuciones del directorio. Requiere decidir explícitamente el alcance porque también impide futuras asignaciones bajo ese hash.
 
-## Copiar y restaurar
+## Copia privada de la consola y los proyectos
+
+El comando `snapshot` cubre la consola SQLite v7 y sus ledgers locales v5. Detén la consola y cualquier proceso que use esos ledgers. Si queda un journal o una escritura pendiente, recupera primero el estado con la versión que lo creó. No borres archivos de recuperación. Usa un volumen privado cifrado, con propietario de servicio y directorio padre 0700. Conserva la huella en un registro de confianza separado del archivo.
+
+```sh
+umask 077
+minka snapshot create -state "$CONTROL" -out "$PRIVATE/backup-01" > "$TRUSTED/backup-01.json"
+DIGEST="$(jq -er '.digest' "$TRUSTED/backup-01.json")"
+minka snapshot verify -from "$PRIVATE/backup-01" -digest "$DIGEST"
+minka snapshot restore -from "$PRIVATE/backup-01" -digest "$DIGEST" -out "$PRIVATE/recovered-01"
+minka serve -state "$PRIVATE/recovered-01" -listen 127.0.0.1:0
+```
+
+Comprueba que la sesión anterior devuelve 401. Inicia una nueva sesión local. Contrasta el ID del run, el manifiesto, las revisiones, los eventos y los permisos con el registro de corte. El destino debe ser nuevo. La copia contiene identidades ya vinculadas, verificadores de contraseña, contenido de tickets y decisiones. Mantén la copia y la restauración fuera del repo, los workspaces de agentes y los adjuntos. Nunca las publiques. No se copian sesiones, enlaces pendientes, desafíos PKCE, claves TLS, ficheros de proveedores, credenciales del worker ni recibos positivos de conexión. Se mantienen las pausas de proveedor y las reservas inciertas.
+
+La restauración es puntual. Antes de dar acceso a terceros, concilia las bajas, roles, revisiones, vigencias, presupuestos, efectos del proveedor y revocaciones posteriores al corte. Mantén desconectados trackers y workers hasta completar esa conciliación. No reenvíes una creación cuya respuesta se perdió. Para revertir una actualización conserva el binario y estado previos, detén el nuevo proceso y valida la copia previa en un directorio aislado con el binario compatible. Un cambio de tráfico requiere aprobación de release. No uses una versión antigua sobre una base ya migrada.
+
+## Copiar y restaurar un ledger independiente
 
 Detén las admisiones y confirma que no haya trabajadores activos antes de una migración. Guarda el recibo fuera de la copia en un sitio privado y de confianza. Elige destinos nuevos, fuera del origen. No operes en paralelo sobre el original y una restauración de los mismos tickets.
 

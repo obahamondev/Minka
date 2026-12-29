@@ -22,6 +22,9 @@ import (
 const help = `minka version
 minka list|tick|recover [-state DIR]
 minka audit|report -id RUN [-state DIR]
+minka snapshot create -state STOPPED_CONSOLE -out NEW_DIR
+minka snapshot verify -from PRIVATE_SNAPSHOT -digest SHA256
+minka snapshot restore -from PRIVATE_SNAPSHOT -digest SHA256 -out NEW_DIR
 minka backup -out NEW_DIR [-state DIR]
 minka verify-backup -from DIR [-digest SHA256]
 minka restore -from DIR -out NEW_DIR -digest SHA256

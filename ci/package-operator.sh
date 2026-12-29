@@ -166,6 +166,7 @@ node -e '
      v.provider_turns !== 0 || v.verified_files !== 10 || v.tickets !== 1 ||
      v.live_design_event !== true || v.archive_verified !== true ||
      v.retired_session !== 401 || v.revoked_session !== 401 ||
+     v.restored_session !== 401 || v.restored_same_design_and_run !== true ||
      v.worker_authorized !== false || v.logged_out_export !== 401 || v.sse !== "resumed") process.exit(1)
 ' "$out/evidence/console.json" "$head"
 if [[ "$host" == darwin-* ]]; then
