@@ -152,6 +152,7 @@ func testDirectAccess(t *testing.T, report CatalogSmoke, review []byte, controll
 		_, _, err := ValidateCatalogReceiptPair(web, b, review, controller, build, now)
 		return err == nil
 	}
+	testStageArchives(t, report, valid, review, controller, build, now)
 	if !check(valid) {
 		t.Fatal("structural pair rejected")
 	}
