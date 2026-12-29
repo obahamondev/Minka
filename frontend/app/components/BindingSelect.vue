@@ -1,15 +1,22 @@
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import Button from './ui/button/Button.vue'
 import type { Client } from '../api'
 import type { Obj, Config } from '../types'
 const props = defineProps<{
   client: Client
   base: string
+  workspace: string
+  project: string
   lang: 'en' | 'es'
   current: Config
   busy: boolean
 }>()
-const emit = defineEmits<{ fail: [e: unknown]; select: [option: Obj | null] }>()
+const emit = defineEmits<{
+  fail: [e: unknown]
+  select: [option: Obj | null]
+  availability: [ready: boolean]
+}>()
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const choices = ref<Obj[]>([])
 const provider = ref(props.current.tracker)
@@ -19,7 +26,24 @@ const selected = computed(() =>
 )
 const ready = ref(false)
 let live = true
-onMounted(async () => {
+const loading = ref(false),
+  failed = ref(false)
+watch(
+  [ready, selected, provider],
+  () => {
+    emit(
+      'availability',
+      provider.value === 'local' || (ready.value && selected.value?.setup?.read === 'metadata_checked'),
+    )
+  },
+  { immediate: true },
+)
+onMounted(read)
+async function read() {
+  if (loading.value) return
+  loading.value = true
+  failed.value = false
+  ready.value = false
   try {
     const result = await props.client.get<{ bindings: Obj[] }>(props.base + '/tracker/bindings')
     if (live) {
@@ -27,9 +51,15 @@ onMounted(async () => {
       ready.value = true
     }
   } catch (e) {
-    if (live) emit('fail', e)
+    if (live) {
+      failed.value = true
+      choices.value = []
+      emit('fail', e)
+    }
+  } finally {
+    loading.value = false
   }
-})
+}
 onBeforeUnmount(() => {
   live = false
 })
@@ -73,7 +103,15 @@ function pick(event: Event) {
       }}</span>
     </div>
     <template v-if="provider !== 'local'">
-      <p v-if="!ready" role="status">
+      <p v-if="failed" role="alert">
+        {{
+          tr(
+            'Could not read this project’s registrations. Refresh to retry.',
+            'No se pudieron leer los registros del proyecto. Actualiza para reintentar.',
+          )
+        }}
+      </p>
+      <p v-else-if="!ready" role="status">
         {{ tr('Waiting for authorized connections…', 'Esperando conexiones autorizadas…') }}
       </p>
       <p v-else-if="!available.length" class="muted">
@@ -84,6 +122,84 @@ function pick(event: Event) {
           )
         }}
       </p>
+
+      <details class="operator-details">
+        <summary>{{ tr('Registration details', 'Datos para el registro') }}</summary>
+        <p>
+          {{
+            tr(
+              'Share these identifiers only with your operator to connect this project. Keep credentials outside the browser.',
+              'Comparte estos identificadores solo con tu operador para vincular el proyecto. Conserva las credenciales fuera del navegador.',
+            )
+          }}
+        </p>
+        <dl>
+          <div>
+            <dt>{{ tr('Workspace ID', 'ID del espacio') }}</dt>
+            <dd class="mono">{{ workspace }}</dd>
+          </div>
+          <div>
+            <dt>{{ tr('Project ID', 'ID del proyecto') }}</dt>
+            <dd class="mono">{{ project }}</dd>
+          </div>
+          <div>
+            <dt>{{ tr('Actor ID', 'ID de usuario') }}</dt>
+            <dd class="mono">{{ client.session?.user.id }}</dd>
+          </div>
+        </dl>
+        <p v-if="provider === 'github'">
+          {{
+            tr(
+              'GitHub Issues requires the repository owner and name, numeric repository ID and read access to metadata, issues and contents. Register a separate issue publisher only when necessary.',
+              'GitHub Issues requiere propietario y nombre del repositorio, ID numérico y lectura de metadatos, incidencias y contenido. Registra aparte el permiso para crear incidencias solo si lo necesitas.',
+            )
+          }}
+        </p>
+        <p v-else-if="provider === 'jira'">
+          {{
+            tr(
+              'Jira Cloud requires the site, project key, numeric project ID and browse permission. Include the board ID when a board is required. Creation requires a separate grant and issue type.',
+              'Jira Cloud requiere sitio, clave e ID numérico del proyecto y permiso de consulta. Incluye el ID del tablero si corresponde. La creación requiere un permiso independiente y el tipo de incidencia.',
+            )
+          }}
+        </p>
+        <p v-else-if="provider === 'linear'">
+          {{
+            tr(
+              'Linear requires read access to the exact team ID. Include the optional project ID only when linked to that team. Creation requires a separate publisher.',
+              'Linear requiere acceso de lectura al ID de equipo exacto. Incluye el ID de proyecto solo si está vinculado a ese equipo. La creación requiere un permiso independiente.',
+            )
+          }}
+        </p>
+        <p class="muted">
+          {{ tr('The operator can run', 'El operador puede ejecutar') }} <code>minka access-check</code>
+          {{
+            tr(
+              'before testing a connection. File checks do not prove provider access.',
+              'antes de probar la conexión. Verificar los archivos no acredita el acceso al proveedor.',
+            )
+          }}
+        </p>
+      </details>
+      <p v-if="selected && selected.setup?.read !== 'metadata_checked'" role="alert" class="alert warning">
+        {{
+          tr(
+            'The read reference is unavailable. Ask the operator to check the grant, then refresh here.',
+            'La referencia de lectura no está disponible. Solicita al operador que revise la conexión y actualiza aquí.',
+          )
+        }}
+      </p>
+      <p v-else-if="selected?.setup?.create === 'reference_unavailable'" role="status" class="alert warning">
+        {{
+          tr(
+            'Publishing is unavailable. You can still test read access and import an issue.',
+            'La publicación no está disponible. Aún puedes probar la lectura e importar una incidencia.',
+          )
+        }}
+      </p>
+      <Button type="button" size="sm" :disabled="loading || busy" @click="read">
+        {{ tr('Refresh registration status', 'Actualizar estado del registro') }}
+      </Button>
       <div v-if="selected" class="property-grid">
         <div>
           <small>{{ tr('Resource', 'Recurso') }}</small
@@ -96,9 +212,11 @@ function pick(event: Event) {
         <div>
           <small>{{ tr('Registration', 'Registro') }}</small
           ><strong>{{
-            selected.create_configured
-              ? tr('Read + create, verification required', 'Lectura y creación por verificar')
-              : tr('Read only, verification required', 'Solo lectura por verificar')
+            selected.setup?.read !== 'metadata_checked'
+              ? tr('Read grant unavailable', 'Lectura no disponible')
+              : selected.setup?.create === 'metadata_checked'
+                ? tr('Read + create, verification required', 'Lectura y creación por verificar')
+                : tr('Read only, verification required', 'Solo lectura por verificar')
           }}</strong>
         </div>
       </div>
@@ -118,6 +236,32 @@ function pick(event: Event) {
   padding: 1rem;
   border: 1px solid var(--border);
   border-radius: 12px;
+}
+.operator-details {
+  margin-block: 0.85rem;
+  max-width: 65ch;
+  overflow-wrap: anywhere;
+}
+.operator-details dl {
+  display: grid;
+  gap: 0.5rem;
+}
+.operator-details dl div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+}
+.operator-details dd {
+  margin: 0;
+  user-select: all;
+}
+.operator-details dt {
+  min-width: 8rem;
+  color: var(--muted);
+}
+.operator-details summary {
+  cursor: pointer;
+  color: var(--brand2);
 }
 .binding .form-grid {
   align-items: center;

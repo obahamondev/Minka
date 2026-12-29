@@ -513,6 +513,7 @@ async function createProject() {
     editPolicy.value = true
   })
 }
+const bindingReady = ref(false)
 function changeBinding(option: Obj | null) {
   config.tracker = option?.provider || 'local'
   config.binding = option?.alias || ''
@@ -532,6 +533,7 @@ function editConfig() {
   editPolicy.value = true
 }
 async function saveConfig() {
+  if (config.tracker !== 'local' && (!config.binding || !bindingReady.value)) return
   await act(async () => {
     if (!snapshotFresh.value || snapshot.value?.version !== editVersion.value)
       throw new ApiError(409, 'review_current_version')
@@ -1321,6 +1323,9 @@ onBeforeUnmount(() => {
                   :client="client"
                   :lang="lang"
                   :busy="pending"
+                  :workspace="workspace"
+                  :project="project"
+                  @availability="bindingReady = $event"
                   @select="changeBinding"
                   @fail="fail"
                 />
@@ -1395,7 +1400,7 @@ onBeforeUnmount(() => {
                       pending ||
                       !snapshotFresh ||
                       snapshot?.version !== editVersion ||
-                      (config.tracker !== 'local' && !config.binding)
+                      (config.tracker !== 'local' && (!config.binding || !bindingReady))
                     "
                     >{{ tr('Pin policy', 'Fijar política') }}</Button
                   ><Button @click="editPolicy = false">{{ tr('Cancel', 'Cancelar') }}</Button>

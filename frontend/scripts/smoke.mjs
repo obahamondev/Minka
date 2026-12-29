@@ -145,6 +145,26 @@ try {
   await tracker.selectOption('github')
   await expect(page.locator('.binding')).toContainText('No registration for your account')
   await expect(page.getByRole('button', { name: 'Pin policy', exact: true })).toBeDisabled()
+  const registration = page.locator('.operator-details')
+  await registration.locator('summary').click()
+  const refs = await registration.locator('dd').allTextContents()
+  if (refs.length !== 3 || refs.some((x) => !x || x.length !== 26) || new Set(refs).size !== 3)
+    throw Error('Invalid registration scope')
+  await expect(registration).toContainText('GitHub Issues requires')
+  for (const [key, label] of [
+    ['jira', 'Jira Cloud requires'],
+    ['linear', 'Linear requires'],
+  ]) {
+    await tracker.selectOption(key)
+    await expect(registration).toContainText(label)
+    await expect(page.getByRole('button', { name: 'Pin policy', exact: true })).toBeDisabled()
+  }
+  await page.getByRole('button', { name: 'Refresh registration status' }).click()
+  await expect(page.locator('.binding')).toContainText('No registration for your account')
+  await registration.locator('summary').click()
+  result.checks.push(
+    'Actor-specific registration guidance for GitHub, Jira and Linear remains separate from sign-in',
+  )
   await tracker.selectOption('local')
   await expect(page.locator('.binding')).toContainText('No tracker is contacted')
   result.checks.push('Unregistered tracker blocked before policy save without external calls')

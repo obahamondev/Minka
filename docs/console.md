@@ -46,6 +46,10 @@ Do not disable certificate verification or install an unreviewed trust root. The
 
 Account verifier format v1 uses Argon2id with 64 MiB, three iterations, two lanes and a random 16-byte salt. Google and Microsoft use OIDC. GitHub user login uses an OAuth App. See [provider configuration](specs/login-providers.md) for explicit registration and subject linking. No login can authorize writing to a tracker. Never supply a Codex profile to these commands.
 
+## Prepare provider access
+
+Use the [offline access check](provider-setup.md) before connecting accounts. It distinguishes login application registration, an exact read reference and optional publication access. The settings panel uses the same metadata checks for the active actor. Remote verification requires separate consent.
+
 ## API journey
 
 Prefix all routes with `/api/v1`. Always use HTTPS. POST requests require the exact `Origin` and `application/json`. The session cookie is Secure, HttpOnly, SameSite Strict and host-only. Return the `csrf` value from login or session in `X-CSRF-Token` for authenticated POSTs. Use `Idempotency-Key` with a unique random value per business command. When retrying, keep the key and body bytes identical. A different body under the same key returns 409. The server rechecks membership before replay.

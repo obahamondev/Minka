@@ -239,6 +239,21 @@ func TestTrackerProviderJourney(t *testing.T) {
 			if len(catalog) != 1 || catalog[0].(object)["base_sha"] != cfg.Base || strings.Contains(string(options), ".ref") || f.calls != 0 {
 				t.Fatal("binding options")
 			}
+			status := catalog[0].(object)["setup"].(object)
+			if status["provider"] != provider || status["read"] != "metadata_checked" || status["create"] != "metadata_checked" || status["repository_pinned"] != true {
+				t.Fatal("unscoped reference result")
+			}
+			ref := filepath.Join(a.bindings.path, g.Create)
+			if err := os.Chmod(ref, 0644); err != nil {
+				t.Fatal(err)
+			}
+			withdrawn := u.call(200, path+"/tracker/bindings", nil)["bindings"].([]any)[0].(object)["setup"].(object)
+			if withdrawn["create"] != "reference_unavailable" || withdrawn["read"] != "metadata_checked" || f.calls != 0 {
+				t.Fatal("publisher revocation changed reader or contacted provider")
+			}
+			if err := os.Chmod(ref, 0600); err != nil {
+				t.Fatal(err)
+			}
 			cfg.Tracker, cfg.Scope, cfg.Binding = provider, g.Scope, g.Alias
 			u.call(200, path+"/configure", object{"config": cfg, "expected_version": 0})
 			read := object{"expected_version": 1}

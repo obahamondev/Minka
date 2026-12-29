@@ -283,7 +283,11 @@ func trackerOptions(q *request) (any, error) {
 			if g.Workspace != q.w || g.Project != q.p || g.Actor != q.who.User.ID {
 				continue
 			}
-			out := object{"alias": g.Alias, "provider": g.Provider, "scope": g.Scope, "resource_id": g.Resource, "create_configured": g.Create != "", "show_titles": g.ShowTitles}
+			setup, err := b.Inspect(q.w, q.p, q.who.User.ID, g.Alias)
+			if err != nil {
+				return nil, err
+			}
+			out := object{"setup": setup, "alias": g.Alias, "provider": g.Provider, "scope": g.Scope, "resource_id": g.Resource, "create_configured": g.Create != "", "show_titles": g.ShowTitles}
 			for k, v := range map[string]string{"tenant": g.Tenant, "repository": g.repository(), "branch": g.Branch, "base_sha": g.Base, "board_id": g.Board, "project_id": g.LinearProject, "issue_type_id": g.IssueType} {
 				if v != "" {
 					out[k] = v
