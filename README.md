@@ -1,17 +1,26 @@
-# Minka
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/svg/lockup-dark.svg">
+  <img src="assets/brand/svg/lockup-light.svg" alt="" width="247" height="64">
+</picture>
 
-Minka is a Go controller for ticket-driven software delivery. Start with one local ticket. No cloud credentials, containers, model calls or remote repositories are needed to run the example.
+# Minka · Ticket-driven delivery in Go
+
+Minka records which requirement, source revision and test result belong together. Its local example turns a small HTTP ticket into a spec, generates a Go handler from a template and compiles and tests the same Git candidate. The durable controller adds approval gates, an event ledger and recovery after interruptions.
+
+**[Read the engineering case study](docs/case-study.md)** · [Presentation PDF](docs/Minka-case-study.pdf) · [Saved local receipt](docs/sample/receipt.json) · [Hosted CI receipt](docs/sample/ci.json)
+
+**Current scope.** The four-step example runs locally without credentials. The supervised Codex ticket is awaiting an authorized worker. The operator console is specified and cloud delivery is experimental. No production deployment is claimed.
 
 [Guía en español](docs/demo.es.md) · [Instalación, operación y recuperación](docs/operations.es.md) · [Acceptance and evidence for all 17 inputs](docs/acceptance.md)
 
 ## Development evidence
 
-The [development run for 2636a5c](https://github.com/obahamondev/Minka/actions/runs/52434494011) passed the root Go suite, SQLite and TLS PostgreSQL checks, an offline CDK synthesis, the operator image and a separate Go containment probe. The official App Server also completed an offline signed-out handshake. The [caller](.github/workflows/development.yml) has read-only repository access. A successful CI check provides no deployment approval or model authorization.
+The [development job for 5d10924](https://github.com/obahamondev/Minka/actions/runs/52438790128/job/162216390643) passed eight required checks in 230 seconds. It covered the Go suite, SQLite and TLS PostgreSQL, offline CDK synthesis, the operator image, container isolation, a signed-out App Server handshake and the check that CI has no model session. The [caller](.github/workflows/development.yml) reads repository contents and cannot publish a release. The receipt covers that exact source commit. To inspect the public result through the CLI, run the following from a Linux checkout with Go 1.26.12, Git and a C compiler.
 
 ```sh
 go build -trimpath -o minka ./cmd/minka
 ./minka version
-./minka ci -protocol -repo obahamondev/Minka -run 52434494011 -sha 2636a5c5705978852b1b12e3458adc530b8c96be
+./minka ci -protocol -repo obahamondev/Minka -run 52438790128 -sha 5d109241b57b816f23355c9eed58767d2911c85f
 ```
 
 ## Prepare a supervised Codex ticket

@@ -2,7 +2,7 @@
 
 This index covers the 17 approved inputs. **Local** means a process or database actually ran in the development environment. **Hosted** means a public GitHub Actions run has a matching check receipt. **Synthetic** means the named external party or signal was supplied by a local test double. A protocol response cannot establish funding, production access or successful delivery to a real customer.
 
-The [hosted check for 2636a5c](https://github.com/obahamondev/Minka/actions/runs/52434494011/job/162202023822) completed all eight development checks in 252 seconds. The isolated official App Server was signed out and started no thread. It exercised the two database engines, backup in both directions, actual Docker isolation and offline CDK synthesis. This receipt is scoped to that commit. The [development caller](../.github/workflows/development.yml) has read-only repository access and no release invocation.
+The [hosted check for 5d10924](https://github.com/obahamondev/Minka/actions/runs/52438790128/job/162216390643) completed all eight required development checks in 230 seconds. The job exercised two database engines, backup in both directions, Docker isolation and offline CDK synthesis. The isolated official App Server was signed out and started no thread. The [saved receipt](sample/ci.json) is scoped to that commit. The [development caller](../.github/workflows/development.yml) has read-only repository access and no release invocation.
 
 | Input | Acceptance criterion | Reproducible evidence | Remaining verification |
 | --- | --- | --- | --- |

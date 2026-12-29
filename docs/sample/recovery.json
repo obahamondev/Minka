@@ -1,0 +1,86 @@
+{
+  "ticket": {
+    "binding_id": "local:sample",
+    "native_id": "41",
+    "project_id": "sample",
+    "external_key": "LOCAL-41",
+    "revision": "v1",
+    "updated_at": "2026-01-01T00:00:00Z",
+    "title": "Durability check",
+    "description": "Check that the intake record survives a restart",
+    "priority": 2,
+    "dependencies_known": true,
+    "state": "ready",
+    "dispatchable": true
+  },
+  "intake": {
+    "children": null,
+    "mode": "fixture",
+    "reason": "",
+    "records": {
+      "intake": {
+        "Epoch": 1,
+        "Tries": 1,
+        "Input": "sha256:d747eac84bc5458a9f10e045bd9c11deb4ed7f20971ba6a5032df6c3cac07fe6",
+        "Output": "sha256:147d5152100e280b6e45bd094a79aac201f8e7d816f8321fa08005f6d6dfbebb",
+        "State": "succeeded"
+      }
+    },
+    "revision": "v1",
+    "run_id": "sha256:4dcdeb6122e6316ed00ea7b48183aaf49ec44e745f81deea24a141d27b477a4d",
+    "scenario": "green",
+    "state": "queued",
+    "usage": {
+      "Turns": 0,
+      "Attempts": 0,
+      "Rework": 0,
+      "Tokens": null,
+      "Unknown": false,
+      "QuotaStopped": false,
+      "SpentMicros": 0,
+      "ReservedMicros": 0
+    },
+    "version": 3,
+    "wait": null
+  },
+  "before": {
+    "Run": "sha256:4dcdeb6122e6316ed00ea7b48183aaf49ec44e745f81deea24a141d27b477a4d",
+    "State": "queued",
+    "Version": 3,
+    "Events": 3,
+    "Attempts": 1,
+    "Manifests": 1,
+    "PendingEffects": 0,
+    "UncertainNotices": 0,
+    "UnsettledCosts": 0
+  },
+  "backup": {
+    "Version": 1,
+    "Runs": 1,
+    "Files": 2,
+    "Database": "sha256:c48edb8da74c7c4efb1a2ebf26198cc42b933cec0223ccda2ff5a8345010b78f",
+    "Objects": "sha256:046fe8c457ce937a0fc7fd5a5c64f084a02cbeda54fc75730c39d870f0da6d12",
+    "Effects": "sha256:e10808d43975dc400731053386849f864f297e6c4f7519c380f3dbaf7067a840",
+    "ID": "sha256:41a77d95203b2587ad2977c35abcb2576b12fd2a2682bd9f5b119abc972ba74b"
+  },
+  "restore": {
+    "Version": 1,
+    "Runs": 1,
+    "Files": 2,
+    "Database": "sha256:c48edb8da74c7c4efb1a2ebf26198cc42b933cec0223ccda2ff5a8345010b78f",
+    "Objects": "sha256:046fe8c457ce937a0fc7fd5a5c64f084a02cbeda54fc75730c39d870f0da6d12",
+    "Effects": "sha256:e10808d43975dc400731053386849f864f297e6c4f7519c380f3dbaf7067a840",
+    "ID": "sha256:41a77d95203b2587ad2977c35abcb2576b12fd2a2682bd9f5b119abc972ba74b"
+  },
+  "after": {
+    "Run": "sha256:4dcdeb6122e6316ed00ea7b48183aaf49ec44e745f81deea24a141d27b477a4d",
+    "State": "queued",
+    "Version": 3,
+    "Events": 3,
+    "Attempts": 1,
+    "Manifests": 1,
+    "PendingEffects": 0,
+    "UncertainNotices": 0,
+    "UnsettledCosts": 0
+  }
+}

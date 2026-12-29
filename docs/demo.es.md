@@ -1,5 +1,7 @@
 # Minka en Linux
 
+[Presentación en inglés](Minka-case-study.pdf) · [Caso técnico](case-study.md) · [Recibo de CI](sample/ci.json) · [Restauración de LOCAL-41](sample/recovery.json)
+
 ## Un ticket, cuatro pasos
 
 En la rama `codex/core-fixture`, desde la raíz del repositorio, usa Go 1.26, Git en `/usr/bin/git` y un compilador de C para el controlador SQLite. La descarga inicial de módulos necesita acceso al origen configurado de Go.
