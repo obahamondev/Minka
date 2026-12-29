@@ -80,7 +80,7 @@ An accepted receipt also creates `$STATE/review-$RUN-$ATTEMPT.json` and reports 
 Use this read-only path on the original journal host after both tickets pass their independent checks. It never calls Codex, creates a deployment, applies a migration or imports credentials. The web server cannot import a packet for CAT-18.
 
 1. [Import PILOT-42](specs/pilot-import.md) into the owner's local project with the verified Actions run and attempt. Confirm the inspector shows its commit, build and QA links. A pilot still waiting for CI cannot satisfy this dependency.
-2. In **Settings**, save a **new plan version in the same project**. Keep the local tracker, `obahamondev/Minka`, the approved model and manual approval. Select the catalog controller's exact `BASE` as the base commit, `go` as build and `vercel` as target. Record the new `plan.digest` as `POLICY`. This pins where the observation belongs. The older pilot keeps its own plan.
+2. In **Settings**, simulate a **new plan version in the same project**. Since the pilot is pinned to its old plan, submit the change to a [second owner or admin](console.md#changing-a-pinned-project-policy) and wait for approval. Keep the local tracker, `obahamondev/Minka`, the approved model and manual approval. Select the catalog controller's exact `BASE` as the base commit, `go` as build and `vercel` as target. Record the new `plan.digest` as `POLICY`. This pins where the observation belongs. The older pilot keeps its own plan.
 3. Use the clean catalog controller checkout and the private directories from the operator handoff. Build outside the repository with CGO and VCS stamping enabled. Supply the catalog request, approved manifest, inventory digest and CI coordinates, keeping the original pilot directory as `PILOT_STATE`. `W`, `P`, `OWNER` and `CONSOLE` are the same as for the pilot.
 
 ```sh
@@ -97,3 +97,22 @@ CGO_ENABLED=1 go build -mod=readonly -buildvcs=true -trimpath \
 The importer reopens both journals, checks the human decision and exact manifest, regenerates the design, checks the eleven candidate files and rereads the public CI results. It checks the owner, scope, plan and prerequisite before the network read and again inside the write transaction. The first accepted observation writes revision one and emits scoped events. An exact replay returns `changed=false` without advancing the sequence. There is no replacement endpoint. Back up the stopped control plane before upgrading. Schema 5 adds a catalog table referencing the existing pilot and preserves previous revisions.
 
 The board and Knowledge show the protected four-part review. The inspector links the two jobs and shows measured turn usage, the prerequisite receipt and the release inventory digest. `independent_checks_passed_release_pending` covers only source checks. Neither job proves staging acceptance, a migration or an HTTP smoke test. No deployment URL is inferred. A missing grant, journal, review, matching plan or hosted check blocks the import.
+
+## Archive a protected staging check
+
+A completed CAT-18 observation can acquire a separate staging record. This is a read-only handoff from [the protected release workflow](specs/catalog-vercel-release.md). It requires an approved release, authorized migration and independent smoke run that have already finished. There is no deploy, rerun, credential or promotion option on this command.
+
+Use the original journal host and the clean controller revision used by the release. The candidate run and release run must be different. Keep the exact prebuilt tar digest from the release review. Before GitHub's retention period ends, download the original `catalog-stage-<run>-1` and `catalog-smoke-<run>-1` ZIP files through an authorized account. Keep them unopened and unmodified in a private 0700 folder outside the repository, each with mode 0600. The large prebuilt archive is unnecessary.
+
+```sh
+"$OUT/minka-import-pilot" -console "$CONSOLE" -workspace "$W" -project "$P" \
+  -owner "$OWNER" -policy "$POLICY" -state "$PILOT_STATE" -catalog-state "$STATE" \
+  -request "$REQUEST" -manifest "$MANIFEST" -inventory "$RELEASE_INVENTORY" \
+  -sha "$CANDIDATE_SHA" -run "$RUN" -attempt "$ATTEMPT" \
+  -release-run "$RELEASE_RUN" -prebuilt-digest "$PREBUILT_DIGEST" \
+  -stage-zip "$STAGE_ZIP" -smoke-zip "$SMOKE_ZIP"
+```
+
+The same arguments work after `minka import-pilot` in the operator kit at the matching revision. The verifier checks the exact approved source inventory, two protected environment decisions, four ordered jobs, reviewed workflow inputs, both ZIP digests and sizes, the staged provider record, 25 HTTP checks and ten private-access checks. It rechecks the run before writing to the existing project. If a delivery input is present, an incomplete or stale proof aborts the import. Never repeat a deployment to recover an expired download.
+
+The authenticated inspector shows the historical URL, deployment ID, target, readiness timestamp, smoke completion time, check counts, hashes and workflow link. The state `staged_smoke_verified` records only the isolated deployment observed at that time. Traffic remained unpromoted. An operator must check current availability and authorization separately. A previously recorded stage remains visible on a later source-only replay. A different receipt cannot replace that observation. Back up the stopped controller before upgrading to SQLite schema 7.

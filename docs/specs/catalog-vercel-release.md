@@ -77,6 +77,12 @@ Use the stamped controller from the approved base, the exact inventory bytes and
 
 Without `-access` the CLI can inspect the historical application evidence alone and reports `direct_checks` as zero. The protected job requires both files. `consistent` means the receipt structure, order and recorded file digests agree with the supplied pins. The command reads local files only. Authenticate the provider record, operator decision and hosted job separately. The protected workflow performs this check in a separate step without provider secrets. `ValidateCatalogSmoke` also reads historical structural records. `ValidateCatalogReleaseSmoke` requires the current profile and approved inventory. `ImportCatalogBuild` continues to require a provenance verifier.
 
+### Authenticate the release observation
+
+[Import the original staging and smoke ZIPs](../catalog-execution.md#archive-a-protected-staging-check) from the protected run. The controller reads public GitHub metadata without credentials. It accepts only attempt one of a completed manual dispatch on the reviewed integration branch, after source CI. A push that only checked the adapter cannot satisfy these requirements. A changed attempt, self-approval, missing environment, missing job step, expired artifact, different source or changed receipt prevents the record.
+
+The [read-only verifier](../../internal/tracker/catalog_delivery.go) uses GitHub's [workflow approval history](https://docs.github.com/en/rest/actions/workflow-runs#get-the-review-history-for-a-workflow-run) and [artifact digests](https://docs.github.com/en/rest/actions/artifacts#list-workflow-run-artifacts). It retains scoped digests and job IDs without reviewer names or approval comments. It relies on the reviewed job for the [Vercel deployment inspection](https://vercel.com/docs/rest-api/reference/endpoints/deployments/get-a-deployment-by-id-or-url) and Supabase checks. A missing public record blocks archival. No provider credential is requested as a fallback.
+
 The initial project has no known-good rollback mapping. A later rollback requires a separately approved verified historical mapping.
 
 See the official [Go runtime](https://vercel.com/docs/functions/runtimes/go), [CLI deployment options](https://vercel.com/docs/cli/deploy), [Supabase RLS](https://supabase.com/docs/guides/database/postgres/row-level-security) and [Storage access policies](https://supabase.com/docs/guides/storage/security/access-control).
