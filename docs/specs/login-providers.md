@@ -63,6 +63,10 @@ The v4 migration retains existing issuer and subject mappings. Trusted command-l
 
 The login provider directory checks the current issuer before showing or approving a pending link, including the registered Microsoft tenant. The public API never returns an access token or a full external subject. No tracker permission, workspace role or Codex authorization follows from linking.
 
+## Revocation during sign-in
+
+`minka user revoke` fences an in-flight password check and outstanding login challenges for that user, including across a restart. A provider challenge uses a five-minute window. A revocation recorded in the same UTC second as the challenge requires a new sign-in after that second. Identity links remain in place. A new authentication is allowed. To withdraw access permanently, revoke the upstream grant and remove the relevant memberships through the approved operator process.
+
 ## Verification boundary
 
 `go test -race ./internal/loginprovider` exercises discovery, a signed local ID token and JWKS, nonce and issuer checks, wrong tenant, stale or wrong audience, PKCE, GitHub ID lookup, scope rejection, redirects and private-file validation. The transport is in memory. The console's `TestLinkUpgradePreservesV3Identities` exercises an existing account through migration, callback and authenticated session lookup. The remaining `TestLink` cases cover reauthentication, one-time confirmation, session isolation, expiry, collision and revocation. Real app registration, provider consent, hosted callback routing and a live user sign-in require operator-provisioned clients and a separate approved test.

@@ -62,6 +62,53 @@ func TestProviderDenialConsumesOnlyBoundFlow(t *testing.T) {
 	}
 }
 
+func TestOperatorRevocationFencesOutstandingSignIn(t *testing.T) {
+	a := setup(t)
+	u, pw := linkClient(a, "owner", true)
+	peer := a.person("peer", false)
+	now := a.s.now()
+	a.s.now = func() time.Time { return now }
+	id := loginprovider.Identity{Issuer: "https://accounts.google.com", Subject: "123456"}
+	if err := a.s.Link(t.Context(), u.name, id); err != nil {
+		t.Fatal(err)
+	}
+	begin := func() *http.Cookie {
+		return (client{installation: a}).request("POST", api+"/auth/google/start", object{}, "").Result().Cookies()[0]
+	}
+	cookie := begin()
+	var fence int64
+	if err := a.s.db.QueryRow("SELECT MAX(sequence) FROM audit").Scan(&fence); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.s.Revoke(t.Context(), u.name); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.s.commitSession(t.Context(), u.id, "", nil, &fence); err == nil {
+		t.Fatal("password verification raced revocation")
+	}
+	if _, err := a.s.commitSession(t.Context(), peer.id, "", nil, &fence); err != nil {
+		t.Fatal("another actor lost access")
+	}
+	if err := a.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	a.open()
+	a.s.now = func() time.Time { return now }
+	u.call(401, api+"/session", nil)
+	now = now.Add(time.Second)
+	if a.providerReturn(cookie, "code=authorized&state=test-state", false).Code != 401 {
+		t.Fatal("stale challenge revived session")
+	}
+	var issued int
+	if err := a.s.db.QueryRow("SELECT COUNT(*) FROM audit WHERE action='login_google'").Scan(&issued); err != nil || issued != 0 {
+		t.Fatal("revoked callback marked successful")
+	}
+	if a.providerReturn(begin(), "code=authorized&state=test-state", false).Code != 303 {
+		t.Fatal("fresh login blocked")
+	}
+	(client{installation: a}).call(200, api+"/auth/login", object{"name": u.name, "password": pw})
+}
+
 func TestIssuerLinkAndDeadlineBoundAtSessionCommit(t *testing.T) {
 	a := setup(t)
 	u, _ := linkClient(a, "owner", true)

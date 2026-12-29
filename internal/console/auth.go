@@ -78,12 +78,24 @@ func (c *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	pass := []byte(v.Password)
 	defer clear(pass)
+	// Password verification intentionally runs outside the write transaction.
+	// Carry a high-water mark across it so a concurrent revocation wins.
+	var watermark int64
+	if e := c.s.db.QueryRowContext(r.Context(), "SELECT COALESCE(MAX(sequence),0) FROM audit").Scan(&watermark); e != nil {
+		fail(w, errUnauthenticated)
+		return
+	}
 	u, e := c.s.credential(r.Context(), v.Name, pass)
 	if e != nil {
 		fail(w, errUnauthenticated)
 		return
 	}
-	c.completeLogin(w, r, u.ID, "")
+	sess, err := c.s.commitSession(r.Context(), u.ID, "", nil, &watermark)
+	if err != nil {
+		fail(w, errUnauthenticated)
+		return
+	}
+	sendSession(w, r, sess, nil)
 }
 func (c *Server) rotate(w http.ResponseWriter, r *http.Request) {
 	if decode(r, &struct{}{}) != nil {
@@ -115,6 +127,9 @@ func (c *Server) rotate(w http.ResponseWriter, r *http.Request) {
 	}
 	c.completeLogin(w, r, sess.User.ID, sess.token)
 }
+
+const challengeSeconds = 300
+
 func (c *Server) start(w http.ResponseWriter, r *http.Request) {
 	if !c.authAllowed(r) {
 		fail(w, errLimit)
@@ -135,14 +150,14 @@ func (c *Server) start(w http.ResponseWriter, r *http.Request) {
 		if _, err := tx.Exec("DELETE FROM challenges WHERE expires<=?", now); err != nil {
 			return err
 		}
-		_, err := tx.Exec("INSERT INTO challenges VALUES(?,?,?,?,?,?)", domain.Key(f.State), p, domain.Key(token), f.Nonce, f.Verifier, now+300)
+		_, err := tx.Exec("INSERT INTO challenges VALUES(?,?,?,?,?,?)", domain.Key(f.State), p, domain.Key(token), f.Nonce, f.Verifier, now+challengeSeconds)
 		return err
 	})
 	if e != nil {
 		fail(w, e)
 		return
 	}
-	cookie(w, challenge, token, now+300, http.SameSiteLaxMode)
+	cookie(w, challenge, token, now+challengeSeconds, http.SameSiteLaxMode)
 	respond(w, 200, object{"authorization_url": f.URL})
 }
 

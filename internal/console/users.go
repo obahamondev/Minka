@@ -121,16 +121,37 @@ func (s *Store) issue(ctx context.Context, uid, old string) (session, error) {
 // Resolve the link, recheck the original deadline after the exchange, and
 // commit the session and audit events in one transaction.
 func (s *Store) issueSession(ctx context.Context, uid, old string, login *verifiedLogin) (session, error) {
+	return s.commitSession(ctx, uid, old, login, nil)
+}
+
+func (s *Store) commitSession(ctx context.Context, uid, old string, login *verifiedLogin, passwordFence *int64) (session, error) {
 	r := session{token: rand.Text()}
 	r.CSRF = domain.Key("csrf.v1", r.token)
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		now := s.now().Unix()
 		r.Expires, r.Deadline = now+idleSeconds, now+maxSeconds
+		if passwordFence != nil {
+			if uid == "" || old != "" || login != nil || *passwordFence < 0 {
+				return domain.ErrDenied
+			}
+			var revoked bool
+			if e := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM audit WHERE sequence>? AND actor=? AND action='operator_revoke')", *passwordFence, uid).Scan(&revoked); e != nil || revoked {
+				return domain.ErrDenied
+			}
+		}
 		if login != nil {
 			if uid != "" || old != "" || now >= login.expires || !loginprovider.ValidForProvider(login.provider, login.identity) {
 				return domain.ErrDenied
 			}
 			if e := tx.QueryRow("SELECT user_id FROM identities WHERE issuer=? AND subject=?", login.identity.Issuer, login.identity.Subject).Scan(&uid); e != nil {
+				return domain.ErrDenied
+			}
+			// A sign-in challenge is anonymous until the provider returns.
+			// Resolve the actor first, then fence its whole lifetime against
+			// durable revocation, including after a restart. Equal UTC seconds
+			// are ambiguous, so require a fresh challenge on the next second.
+			var revoked bool
+			if e := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM audit WHERE actor=? AND action='operator_revoke' AND occurred>=?)", uid, login.expires-challengeSeconds).Scan(&revoked); e != nil || revoked {
 				return domain.ErrDenied
 			}
 			if e := audit(tx, uid, "login_"+login.provider, "identity", domain.Key(login.identity), now); e != nil {
