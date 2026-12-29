@@ -8,6 +8,14 @@ Only a trusted controller may construct a release broker, destination binding an
 
 Read the target again after a write. If readiness or the outcome is uncertain, park the operation and inspect it. A probe must report source, digest, readiness, health and business smoke status. A previous deployment is eligible for a single recovery only when policy permits, schema compatibility is recorded and prior verification is available. Recheck the restored target or escalate an incident. Every hosted profile must supply an explicit cost estimate, a cap, an observation interval and an evidence lifetime. A point-in-time probe requires a separate monitoring record bound to the same receipt. The broker rechecks the live staging revision, smoke and observation before promotion. Missing, late or mismatched samples cannot pass. Configure authenticated application probes before any real write.
 
+## Durable delivery
+
+The operator can compose [Delivery](../../internal/engine/delivery.go) with the GitHub inspection executor. Pin the delivery policy hash as the run profile version. Provide authenticated build reads, a verifier for the pinned issuer policy, a target broker, a current authorization source and a trusted known-good archive. These dependencies are intentionally absent from the public CLI. The build step imports an independently verified descriptor for the final merged source. A pending descriptor or observation releases the worker until a signal or scheduled inspection.
+
+[Dispatch](../../internal/engine/dispatch.go) reserves the quote, records the intent and rechecks the lease and authority immediately before switching traffic. A lost write response stops the run. `Delivery.Reconcile` reads the exact revision and records a confirmed receipt. It cannot repeat the switch. A reservation remains outstanding until the provider supplies a measured cost. A failed production observation can select one compatible rollback. Only a separate `verify_rollback` observation can mark recovery complete. Failed or expired recovery requires an incident response.
+
+`go test -race ./internal/engine -run '^TestDeliveryInspection$'` exercises that sequence with SQLite, a local object store, synthetic approvals and an in-memory target. It does not contact a registry, deploy an image or grant access.
+
 ## AWS
 
 - GitHub Actions uses [OIDC federation](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-in-aws). Restrict the role subject to the intended repository and protected environment and restrict audience to STS. The optional Go SDK module accepts an explicit web-identity token retriever. It does not discover personal credentials.

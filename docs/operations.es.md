@@ -43,12 +43,12 @@ Sustituye `STATE` por el directorio privado de la ejecución. Copia el identific
 minka list -state "$STATE"
 minka status -state "$STATE" -id "$RUN" | jq '{state, next_action, reason, wait, policy_digest}'
 minka audit -state "$STATE" -id "$RUN"
-minka report -state "$STATE" -id "$RUN" | jq '{LeadSeconds, QueueSeconds, ProcessingSeconds, WaitingSeconds, PausedSeconds, SettledCostMicros, History}'
+minka report -state "$STATE" -id "$RUN" | jq '{LeadSeconds, QueueSeconds, ProcessingSeconds, WaitingSeconds, PausedSeconds, SettledCostMicros, TicketBudget, History}'
 minka events -state "$STATE" -id "$RUN"
 minka trace -state "$STATE" -id "$RUN" > "$ROOT/trace.json"
 ```
 
-`audit` lee el historial, los mensajes pendientes, las reservas de gasto y los manifiestos. Recalcula los hashes de sus archivos. Si la versión cambia mientras se lee, vuelve a consultar al terminar la transición. `report` muestra cada intento con su `Epoch`. Un costo o total de tokens desconocido queda en `null`. Los turnos reservados incluyen intentos que no alcanzaron el modelo. La duración del trabajo de Actions se mide por separado. El JSON de OpenTelemetry no se envía por la red.
+`audit` lee el historial, los mensajes pendientes, las reservas de gasto y los manifiestos. Recalcula los hashes de sus archivos. Si la versión cambia mientras se lee, vuelve a consultar al terminar la transición. `report` muestra cada intento con su `Epoch`. Un costo o total de tokens desconocido queda en `null`. Los turnos reservados incluyen intentos que no alcanzaron el modelo. `TicketBudget` acumula los turnos reservados, tokens observados, reintentos de desarrollo, costos confirmados y reservas pendientes de todas las revisiones del mismo ticket. Cambiar de revisión no repone el presupuesto. La duración del trabajo de Actions se mide por separado. El JSON de OpenTelemetry no se envía por la red.
 
 Para investigar un fallo con evidencia conservada, usa el nodo, el nombre del archivo y la época que correspondan al intento.
 
