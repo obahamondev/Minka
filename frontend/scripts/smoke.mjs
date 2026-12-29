@@ -549,6 +549,17 @@ try {
   await confirmation.getByLabel('Policy change reason').fill('Reduce the maximum for future local tickets')
   await expect(requestReview).toBeDisabled()
   await confirmation.getByLabel('I accept the impact of this policy change.').check()
+  const [reconciled] = await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith('/guardrails') && r.request().method() === 'GET', {
+      timeout: 10000,
+    }),
+    page.getByRole('button', { name: 'Refresh', exact: true }).click(),
+  ])
+  if (!reconciled.ok()) throw Error('Cannot reconcile policy history')
+  await expect(requestReview).toBeEnabled({ timeout: 10000 })
+  await expect(confirmation.getByLabel('Policy change reason')).toHaveValue(
+    'Reduce the maximum for future local tickets',
+  )
   await requestReview.click()
   await expect(page.locator('.policy-row')).toContainText('Pending')
   await page.locator('.policy-row').click()

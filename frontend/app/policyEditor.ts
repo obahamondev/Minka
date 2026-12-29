@@ -67,12 +67,16 @@ export function usePolicyEditor(
     configureFiles.value = previous.allowed_files.join('\n')
     policyPreview.value = null
   }
+  // A fresh snapshot object can represent the same version. Deep-watch
+  // only the editable fields so that an SSE echo cannot erase consent.
+  const invalidate = () => {
+    policyPreview.value = null
+  }
+  watch(config, invalidate, { deep: true, flush: 'sync' })
   watch(
-    [config, configureFiles, configureChecks, editPolicy, editVersion, () => snapshot.value?.version],
-    () => {
-      policyPreview.value = null
-    },
-    { deep: true, flush: 'sync' },
+    [configureFiles, configureChecks, editPolicy, editVersion, () => snapshot.value?.version],
+    invalidate,
+    { flush: 'sync' },
   )
   watch(canAdmin, (allowed) => {
     if (!allowed) resetPolicy()

@@ -143,7 +143,32 @@ func TestExportToAuthorizedConsole(t *testing.T) {
 	cfg.Model = catalogwork.Model
 	cfg.Build = "go"
 	cfg.Target = "vercel"
-	next := call(base+"/configure", obj{"config": cfg, "expected_version": 1}, 200)["plan"].(obj)["digest"].(string)
+	// Pin a real successor through a second, independently authenticated
+	// administrator. This project already has an observed pilot ticket.
+	ownerCookie, ownerCSRF := cookie, csrf
+	login("reviewer", false)
+	reviewerCookie, reviewerCSRF := cookie, csrf
+	cookie, csrf = ownerCookie, ownerCSRF
+	call("/api/v1/workspaces/"+w+"/members", obj{"name": "reviewer", "role": "admin", "expected_version": 0}, 200)
+	change := obj{"config": cfg, "expected_version": 1}
+	call(base+"/configure", change, 403)
+	preview := call(base+"/configure/preview", change, 200)
+	impact := preview["impact"].(obj)
+	if impact["affected_tickets"] != float64(1) || impact["independent_review"] != true || impact["blocked"] != false {
+		t.Fatal("observed pilot omitted from policy impact")
+	}
+	change["accepted"], change["justification"], change["preview_digest"] = true, "Review the catalog destination", preview["preview_digest"]
+	request := call(base+"/configure", change, 200)["request"].(obj)
+	pathToDecision := base + "/guardrails/" + request["id"].(string) + "/decision"
+	decision := obj{"expected_version": 1, "decision": "approve", "accepted": true, "subject": request["subject"], "reason": "Reviewed the isolated destination and prior observation"}
+	call(pathToDecision, decision, 403)
+	cookie, csrf = reviewerCookie, reviewerCSRF
+	pinned := call(pathToDecision, decision, 200)
+	cookie, csrf = ownerCookie, ownerCSRF
+	next := pinned["plan"].(obj)["digest"].(string)
+	if next != impact["after"].(obj)["digest"] || pinned["execution_authorized"] != false || pinned["worker_authorized"] != false {
+		t.Fatal("policy approval changed the reviewed digest or authority")
+	}
 	path := t.TempDir()
 	if e := os.Chmod(path, 0700); e != nil {
 		t.Fatal(e)
