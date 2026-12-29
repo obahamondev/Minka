@@ -57,3 +57,9 @@ CREATE TABLE IF NOT EXISTS sessions (
  FOREIGN KEY(run_id,epoch) REFERENCES attempts(run_id,epoch)
 );
 INSERT INTO schema_version(version) VALUES(3) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS tracker_bindings (
+ binding TEXT PRIMARY KEY, policy_hash TEXT NOT NULL,
+ cursor_value TEXT NOT NULL DEFAULT '', epoch BIGINT NOT NULL DEFAULT 0,
+ expires BIGINT NOT NULL DEFAULT 0, retry_at BIGINT NOT NULL DEFAULT 0
+);
+INSERT INTO schema_version(version) VALUES(4) ON CONFLICT DO NOTHING;

@@ -102,6 +102,14 @@ func (r *Run) Held(node string, epoch int64, now int64) bool {
 	return r.Active == node && r.Epoch == epoch && r.State == "running" && r.LeaseUntil > now && r.Deadline > now
 }
 
+// Current resolves the head revision using the immutable binding and native ID.
+func (s *DB) Current(ctx context.Context, ref domain.Ref) (*Run, error) {
+	if !ref.Valid() {
+		return nil, domain.ErrInvalid
+	}
+	return decode(s.db.QueryRowContext(ctx, s.bind("SELECT r.snapshot FROM work_items AS w JOIN runs AS r ON w.current_run=r.id WHERE w.item_id=?"), ref.Key()))
+}
+
 type Admission struct {
 	ID, State        string
 	Duplicate, Stale bool
@@ -180,6 +188,11 @@ func (s *DB) Admit(ctx context.Context, item domain.Item, delivery string, w wor
 	}
 	hash := domain.Key(item)
 	e := s.write(ctx, func(t *transaction) error {
+		if p.Target == "inbox" {
+			if e := t.pinBinding(item.Binding, p.Policy); e != nil {
+				return e
+			}
+		}
 		var previous, project, rev, oldHash string
 		var updated int64
 		err := t.row("SELECT current_run,project,revision,updated_ns,payload_hash FROM work_items WHERE item_id=?", item.Ref.Key()).Scan(&previous, &project, &rev, &updated, &oldHash)

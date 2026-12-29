@@ -54,6 +54,13 @@ func parity(t *testing.T, s *DB) {
 	if e != nil {
 		t.Fatal(e)
 	}
+	lease, e := s.StartPoll(ctx, item.Binding, p.Policy, "")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = s.FinishPoll(ctx, lease, "", 0); e != nil {
+		t.Fatal(e)
+	}
 	dup, e := s.Admit(ctx, item, "storage-retry", w, p)
 	if e != nil || !dup.Duplicate || a.ID != dup.ID {
 		t.Fatal(dup, e)

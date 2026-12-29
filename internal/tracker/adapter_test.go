@@ -64,7 +64,7 @@ func TestSignedInboxAndPoll(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	s := Intake{c, db, w, store.Profile{Project: "sample", Version: "v1", Policy: domain.Key("p"), Base: "18aa8b079a5f5f251788b77a7f87091be63d31f0", Target: "inbox", Build: "none", Scenario: "intake"}}
+	s := Intake{c, db, w, store.Profile{Project: "sample", Version: "v1", Policy: domain.Key(c.Binding), Base: "18aa8b079a5f5f251788b77a7f87091be63d31f0", Target: "inbox", Build: "none", Scenario: "intake"}}
 	body := `{"repository":{"full_name":"demo/service"},"issue":` + issue + "}"
 	send := func(sig string) int {
 		req := httptest.NewRequest("POST", "/events", strings.NewReader(body))

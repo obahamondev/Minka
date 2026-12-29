@@ -8,7 +8,10 @@ import (
 	"github.com/obahamondev/Minka/internal/workflow"
 	"io"
 	"net/http"
+	"time"
 )
+
+type boundSource interface{ Source() (Binding, error) }
 
 type Intake struct {
 	Adapter  Adapter
@@ -18,6 +21,15 @@ type Intake struct {
 }
 
 func (s Intake) accept(ctx context.Context, e Event) (store.Admission, error) {
+	if src, ok := s.Adapter.(boundSource); ok {
+		b, err := src.Source()
+		if err != nil || e.Item.Binding != b.ID || b.Project != e.Item.Project {
+			return store.Admission{}, Denied
+		}
+		if s.Profile.Target == "inbox" && s.Profile.Policy != domain.Key(b) {
+			return store.Admission{}, Denied
+		}
+	}
 	if e.Item.Project != s.Profile.Project {
 		return store.Admission{}, Denied
 	}
@@ -31,6 +43,9 @@ func (s Intake) Poll(ctx context.Context, cursor string) (string, int, error) {
 	if e != nil {
 		return cursor, 0, e
 	}
+	if len(page.Items) > 50 {
+		return cursor, 0, Malformed
+	}
 	accepted := 0
 	for _, i := range page.Items {
 		a, e := s.accept(ctx, Event{"poll:" + domain.Key(i), i})
@@ -43,7 +58,58 @@ func (s Intake) Poll(ctx context.Context, cursor string) (string, int, error) {
 	}
 	return page.Next, accepted, nil
 }
+
+// PollOnce acquires a short-lived binding lease and reads one bounded page.
+// A crashed caller leaves the previous cursor in place for idempotent replay.
+func (s Intake) PollOnce(ctx context.Context, initial string) (string, int, error) {
+	source, ok := s.Adapter.(boundSource)
+	if !ok {
+		return "", 0, Unsupported
+	}
+	b, e := source.Source()
+	if e != nil {
+		return "", 0, e
+	}
+	if b.Project != s.Profile.Project || s.Profile.Policy != domain.Key(b) || b.Provider == "slack" {
+		return "", 0, Denied
+	}
+	lease, e := s.State.StartPoll(ctx, b.ID, s.Profile.Policy, initial)
+	if e != nil {
+		return "", 0, e
+	}
+	fetch, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	next, count, err := s.Poll(fetch, lease.Cursor)
+	var retry RetryAfter
+	var delay time.Duration
+	if err == nil && next != "" && next == lease.Cursor {
+		err = Malformed
+	}
+	if err != nil {
+		next = lease.Cursor
+		switch {
+		case errors.As(err, &retry):
+			delay = retry.Delay
+		case errors.Is(err, Transient) || errors.Is(err, context.DeadlineExceeded):
+			delay = 10 * time.Second
+		}
+	}
+	if e = s.State.FinishPoll(ctx, lease, next, delay); e != nil {
+		return lease.Cursor, count, e
+	}
+	return next, count, err
+}
+
 func (s Intake) Refresh(ctx context.Context, r *store.Run) error {
+	if r == nil || r.Profile != s.Profile || r.Item.Project != s.Profile.Project {
+		return Denied
+	}
+	if source, ok := s.Adapter.(boundSource); ok {
+		b, err := source.Source()
+		if err != nil || b.ID != r.Item.Binding || b.Project != r.Item.Project || r.Profile.Target == "inbox" && r.Profile.Policy != domain.Key(b) {
+			return Denied
+		}
+	}
 	i, e := s.Adapter.Fetch(ctx, r.Item)
 	if errors.Is(e, NotFound) {
 		if e = s.State.Cancel(ctx, r.ID); e != nil {

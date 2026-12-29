@@ -62,6 +62,13 @@ type Client struct {
 }
 type object = map[string]any
 
+func (c Client) Source() (Binding, error) {
+	_, err := c.base()
+	if err != nil {
+		return Binding{}, err
+	}
+	return c.Binding, nil
+}
 func (c Client) base() (string, error) {
 	b := c.Binding
 	if !domain.ID(b.ID) || !domain.ID(b.Project) || b.Ready == "" || !atom.MatchString(b.Scope) && b.Provider != "github" {
@@ -161,12 +168,23 @@ func (c Client) call(ctx context.Context, method, path string, payload, out any,
 		return Transient
 	}
 	defer resp.Body.Close()
+	// GitHub also reports exhausted limits with HTTP 403. Honor the
+	// advertised pause without sleeping inside an agent or SQL transaction.
+	if resp.StatusCode == 429 || resp.StatusCode == 403 && (resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0") {
+		seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+		if seconds <= 0 {
+			if until, e := http.ParseTime(resp.Header.Get("Retry-After")); e == nil {
+				seconds = int(until.Sub(c.now()).Seconds()) + 1
+			}
+		}
+		if reset, e := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); e == nil && reset > c.now().Unix() {
+			seconds = max(seconds, int(reset-c.now().Unix()))
+		}
+		return RetryAfter{time.Duration(max(10, min(seconds, 3600))) * time.Second}
+	}
 	switch resp.StatusCode {
 	case 404:
 		return NotFound
-	case 429:
-		seconds, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return RetryAfter{time.Duration(max(10, min(seconds, 3600))) * time.Second}
 	case 401, 403:
 		return Denied
 	}
@@ -213,6 +231,18 @@ func (c Client) Fetch(ctx context.Context, i domain.Item) (domain.Item, error) {
 		}
 		var issue githubIssue
 		if e := c.call(ctx, "GET", "/issues/"+i.External, nil, &issue, false); e != nil {
+			if errors.Is(e, NotFound) {
+				// Inaccessible private repositories can also return a 404.
+				// Confirm that the binding still has issue-list permission.
+				var visible []githubIssue
+				check := c.call(ctx, "GET", "/issues?state=all&per_page=1", nil, &visible, false)
+				if errors.Is(check, NotFound) || check == nil && visible == nil {
+					return domain.Item{}, Denied
+				}
+				if check != nil {
+					return domain.Item{}, check
+				}
+			}
 			return domain.Item{}, e
 		}
 		got, e := c.githubItem(ctx, issue)
@@ -224,7 +254,13 @@ func (c Client) Fetch(ctx context.Context, i domain.Item) (domain.Item, error) {
 		}
 		return got, nil
 	}
-	return c.byID(ctx, i.Native)
+	item, err := c.byID(ctx, i.Native)
+	// These APIs may hide inaccessible records as missing. A signed
+	// terminal revision is required before cancelling local work.
+	if errors.Is(err, NotFound) {
+		return domain.Item{}, Denied
+	}
+	return item, err
 }
 func (c Client) Update(ctx context.Context, i domain.Item, p Patch, key string) (string, error) {
 	if !c.Binding.AllowComments || !c.scoped(i) || !domain.Digest(key) || !domain.Digest(p.Run) {

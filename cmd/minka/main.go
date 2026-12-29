@@ -29,7 +29,7 @@ func run(ctx context.Context, args []string) error {
 	if args[0] == "ci" {
 		return developmentCI(ctx, args[1:])
 	}
-	if args[0] == "poll" || args[0] == "serve" {
+	if args[0] == "poll" || args[0] == "serve" || args[0] == "refresh" {
 		return intake(ctx, args)
 	}
 	if args[0] == "doctor" {
