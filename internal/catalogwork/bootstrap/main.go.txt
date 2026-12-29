@@ -1,0 +1,48 @@
+// The trusted host owns credentials, routing, validation and response evidence.
+// catalog.go supplies only the reviewed per-action business logic.
+package main
+
+import (
+	"embed"
+	"io/fs"
+	"log"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/obahamondev/Minka/internal/cataloghost"
+	"github.com/obahamondev/Minka/internal/catalogkit"
+)
+
+//go:embed public/index.html public/app.js public/theme.css
+var content embed.FS
+
+type Item = catalogkit.Item
+type Request = cataloghost.Request
+type Store = cataloghost.Store
+type Result = cataloghost.Result
+
+var ErrInvalid = catalogkit.ErrInvalid
+
+func routes() http.Handler {
+	static, err := fs.Sub(content, "public")
+	if err != nil {
+		panic("invalid asset set")
+	}
+	return cataloghost.New(catalog, static)
+}
+func main() {
+	port, err := strconv.Atoi(os.Getenv("PORT"))
+	if err != nil || port < 1 || port > 65535 {
+		log.Fatal("valid PORT required")
+	}
+	server := &http.Server{
+		Addr: ":" + strconv.Itoa(port), Handler: routes(),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second,
+		WriteTimeout: 30 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10,
+	}
+	if err = server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatal("server stopped")
+	}
+}
