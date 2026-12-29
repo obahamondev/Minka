@@ -38,6 +38,7 @@ type notification struct {
 const frameLimit = 2 << 20
 
 type wire struct {
+	portable *ScopedReport
 	conn     io.ReadWriteCloser
 	frames   chan frame
 	done     chan struct{}
@@ -123,6 +124,9 @@ func (w *wire) receive(ctx context.Context) (frame, error) {
 				w.notify("approval")
 				return frame{}, ErrApproval
 			}
+			return frame{}, domain.ErrDenied
+		}
+		if w.portable != nil && !allowedScopedEvent(m) {
 			return frame{}, domain.ErrDenied
 		}
 		if m.Method == "model/rerouted" || m.Method == "account/updated" {

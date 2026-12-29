@@ -83,7 +83,11 @@ func (q AccountLimits) Included() bool {
 // supervisor connection. This never starts a login or requests a token refresh.
 func (w *wire) inspect(ctx context.Context, model, effort string, report *Preflight) error {
 	var hello struct{ UserAgent string }
-	if e := w.rpc(ctx, 1, "initialize", fields{"clientInfo": fields{"name": "minka", "title": "Minka", "version": "0.1.0"}}, &hello); e != nil {
+	init := fields{"clientInfo": fields{"name": "minka", "title": "Minka", "version": "0.1.0"}}
+	if w.portable != nil {
+		init["capabilities"] = fields{"experimentalApi": true}
+	}
+	if e := w.rpc(ctx, 1, "initialize", init, &hello); e != nil {
 		return e
 	}
 	if strings.TrimSpace(hello.UserAgent) == "" {
@@ -97,6 +101,7 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 	report.Initialized = true
 	var identity struct {
 		Account            *struct{ Type string }
+		UserID             string
 		RequiresOpenAIAuth *bool
 	}
 	if e := w.rpc(ctx, 10, "account/read", fields{"refreshToken": false}, &identity); e != nil {
@@ -113,6 +118,13 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 		if e := w.rpc(ctx, 11+i, "model/list", params, &page); e != nil {
 			return e
 		}
+		if w.portable != nil {
+			for _, m := range page.Data {
+				if !m.Hidden && domain.ID(m.Model) && page.Supports(m.Model, effort) && len(w.portable.Models) < 80 {
+					w.portable.Models = append(w.portable.Models, m.Model)
+				}
+			}
+		}
 		report.ModelAndEffort = page.Supports(model, effort)
 		if report.ModelAndEffort || page.NextCursor == nil || *page.NextCursor == "" {
 			break
@@ -125,7 +137,10 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 	if !report.ModelAndEffort {
 		return domain.ErrDenied
 	}
-	var state AccountLimits
+	var state struct {
+		AccountLimits
+		AccountID string
+	}
 	if e := w.rpc(ctx, 15, "account/rateLimits/read", fields{}, &state); e != nil {
 		return e
 	}
@@ -134,6 +149,12 @@ func (w *wire) inspect(ctx context.Context, model, effort string, report *Prefli
 	}
 	if e := w.limits(*state.RateLimits); e != nil {
 		return e
+	}
+	if w.portable != nil {
+		if identity.UserID == "" && state.AccountID == "" {
+			return domain.ErrDenied
+		}
+		w.portable.AccountBinding = domain.Key("minka.portable.account.v1", w.portable.Salt, identity.UserID, state.AccountID)
 	}
 	report.IncludedUsage = true
 	return nil
