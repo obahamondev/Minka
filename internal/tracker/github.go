@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/obahamondev/Minka/internal/domain"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -32,7 +34,7 @@ func (c Client) githubItem(ctx context.Context, v githubIssue) (domain.Item, err
 	if e != nil || v.Repository != base || v.Number < 1 || v.ID < 1 {
 		return domain.Item{}, Denied
 	}
-	i := domain.Item{Ref: domain.Ref{Binding: c.Binding.ID, Native: strconv.FormatInt(v.ID, 10)}, Project: c.Binding.Project, External: strconv.FormatInt(v.Number, 10), Title: v.Title, Body: v.Body, SourceState: v.State, State: "unknown", Updated: v.Updated, URL: v.URL, Revision: v.Updated.UTC().Format(time.RFC3339Nano)}
+	i := domain.Item{Ref: domain.Ref{Binding: c.Binding.ID, Native: strconv.FormatInt(v.ID, 10)}, Project: c.Binding.Project, External: strconv.FormatInt(v.Number, 10), Title: v.Title, Body: v.Body, SourceState: v.State, State: "unknown", Updated: v.Updated, URL: v.URL}
 	if i.URL != "https://github.com/"+c.Binding.Scope+"/issues/"+i.External {
 		return i, Denied
 	}
@@ -71,6 +73,9 @@ func (c Client) githubItem(ctx context.Context, v githubIssue) (domain.Item, err
 			}
 		}
 	}
+	slices.Sort(i.Labels)
+	slices.SortFunc(i.BlockedBy, func(a, b domain.Ref) int { return strings.Compare(a.Native, b.Native) })
+	i.Revision = i.ContentRevision()
 	return i, i.Validate()
 }
 func (c Client) githubPage(ctx context.Context, cursor string) (Page, error) {

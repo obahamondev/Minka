@@ -237,6 +237,21 @@ func (s *DB) Admit(ctx context.Context, item domain.Item, delivery string, w wor
 			} else if oldHash == hash {
 				id = previous
 				a.Duplicate = true
+			} else if item.Revision == rev && rev == item.ContentRevision() {
+				// A comment can advance provider time without changing work.
+				// Keep the activity watermark so an older edit cannot revive it.
+				current, e := t.load(previous)
+				if e != nil {
+					return e
+				}
+				if current.Item.ContentRevision() != rev {
+					return domain.ErrConflict
+				}
+				if e = t.exec("UPDATE work_items SET updated_ns=?,payload_hash=? WHERE item_id=? AND current_run=?", item.Updated.UnixNano(), hash, item.Ref.Key(), previous); e != nil {
+					return e
+				}
+				id = previous
+				a.Duplicate = true
 			} else if item.Revision == rev || item.Updated.UnixNano() == updated {
 				return domain.ErrConflict
 			}

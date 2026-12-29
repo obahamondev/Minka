@@ -128,6 +128,14 @@ type Item struct {
 	Dispatchable      bool      `json:"dispatchable"`
 }
 
+// ContentRevision is for providers where unrelated activity also changes
+// the update timestamp. All scope, eligibility and requirement fields count.
+func (i Item) ContentRevision() string {
+	i.Updated = time.Time{}
+	i.Revision = ""
+	return Key("work-item.content.v1", i)
+}
+
 func (i Item) Validate() error {
 	if i.External != "" && !ID(i.External) || i.Updated.Year() < 1970 || i.Updated.Year() > 2261 || len(i.Labels) > 256 || !i.Ref.Valid() || !ID(i.Project) || !ID(i.Revision) || i.Updated.IsZero() || len(i.Body) > 65536 || len(i.Title) > 512 || len(i.BlockedBy) > 128 {
 		return ErrInvalid

@@ -126,8 +126,12 @@ func (s Intake) Refresh(ctx context.Context, r *store.Run) error {
 	if domain.Key(i) == domain.Key(r.Item) {
 		return nil
 	}
-	if _, e = s.accept(ctx, Event{"refresh:" + domain.Key(i), i}); e != nil {
+	admitted, e := s.accept(ctx, Event{"refresh:" + domain.Key(i), i})
+	if e != nil {
 		return e
+	}
+	if admitted.Duplicate && !admitted.Stale && admitted.ID == r.ID && i.Revision == r.Item.Revision && i.Revision == i.ContentRevision() {
+		return nil
 	}
 	return domain.ErrStale
 }
