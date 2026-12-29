@@ -1,0 +1,114 @@
+// Package console implements authenticated control-plane operations. It never
+// executes agent commands, imports a browser login or opens a user's CLI home.
+package console
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+	"github.com/obahamondev/Minka/internal/domain"
+)
+
+//go:embed schema.sql
+var schema string
+
+type Store struct {
+	db   *sql.DB
+	root string
+	now  func() time.Time
+}
+
+func Open(ctx context.Context, dir string) (*Store, error) {
+	root, err := filepath.Abs(dir)
+	if err != nil || dir == "" || root == "/" {
+		return nil, domain.ErrInvalid
+	}
+	if err = os.MkdirAll(root, 0700); err != nil {
+		return nil, err
+	}
+	actual, err := filepath.EvalSymlinks(root)
+	if err != nil || actual != root || !private(root, true) {
+		return nil, domain.ErrDenied
+	}
+	path := filepath.Join(root, "console.sqlite")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
+	if err != nil {
+		return nil, err
+	}
+	f.Close()
+	if !private(path, false) {
+		return nil, domain.ErrDenied
+	}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: "_foreign_keys=on&_busy_timeout=5000&_synchronous=FULL&_txlock=immediate"}
+	db, err := sql.Open("sqlite3", u.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	s := &Store{db, root, time.Now}
+	if err = s.migrate(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func private(path string, dir bool) bool {
+	info, e := os.Lstat(path)
+	if e != nil || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != uint32(os.Geteuid()) {
+		return false
+	}
+	if dir {
+		return info.IsDir()
+	}
+	return info.Mode().IsRegular() && info.Sys().(*syscall.Stat_t).Nlink == 1
+}
+func (s *Store) Close() error { return s.db.Close() }
+
+func (s *Store) migrate(ctx context.Context) error {
+	const applicationID = 0x4d4b4350
+	return s.write(ctx, func(tx *sql.Tx) error {
+		var version, app, count int
+		for q, v := range map[string]*int{"PRAGMA application_id": &app, "PRAGMA user_version": &version, "SELECT COUNT(*) FROM sqlite_schema WHERE type='table'": &count} {
+			if err := tx.QueryRowContext(ctx, q).Scan(v); err != nil {
+				return err
+			}
+		}
+		switch {
+		case app == 0 && version == 0 && count == 0:
+			if _, e := tx.ExecContext(ctx, schema); e != nil {
+				return e
+			}
+			_, e := tx.ExecContext(ctx, "PRAGMA application_id=0x4d4b4350; PRAGMA user_version=1")
+			return e
+		case app == applicationID && version == 1:
+			var v int
+			return tx.QueryRowContext(ctx, "SELECT count(*) FROM users").Scan(&v)
+		default:
+			return errors.New("unknown control-plane database or newer schema")
+		}
+	})
+}
+func (s *Store) write(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err = fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+func audit(tx *sql.Tx, actor, action, scope, subject string, now int64) error {
+	_, err := tx.Exec("INSERT INTO audit(actor,action,scope,subject,occurred) VALUES(?,?,?,?,?)", actor, action, scope, subject, now)
+	return err
+}
