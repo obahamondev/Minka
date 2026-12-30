@@ -78,6 +78,10 @@ for revision in "$baseline" "$GITHUB_SHA"; do
     done
     (cd "$RUNNER_TEMP/plans"; sha256sum --check --strict SHA256SUMS)
     diff -u ci/qualify-plans.sha256 "$RUNNER_TEMP/plans/SHA256SUMS"
+    # The installed review experience must carry the exact inert output.
+    for name in review-CHECK.template.json review-SERVICE.template.json; do
+      cmp "ci/plans/$name" "$RUNNER_TEMP/plans/$name"
+    done
     printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/plans/controller-commit.txt"
   fi
   run_test TestOfflineTemplate | tee "$dst/test.log"
