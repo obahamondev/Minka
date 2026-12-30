@@ -141,7 +141,7 @@ func TestECSRevision(t *testing.T) {
 		"containerDefinitions":[{"name":"api","image":%q,"user":"65532:65532",
 			"essential":true,"readonlyRootFilesystem":true,"privileged":false,
 			"linuxParameters":{"capabilities":{"drop":["ALL"]}},
-			"healthCheck":{"command":["CMD","/service","check"]},
+			"healthCheck":{"command":["CMD","/service","check"],"interval":15,"timeout":4,"retries":3,"startPeriod":15},
 			"portMappings":[{"containerPort":8080,"protocol":"tcp"}],
 			"logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":"/minka/review/service","awslogs-region":"us-east-1","awslogs-stream-prefix":"LAB-1","mode":"non-blocking","max-buffer-size":"4m"}}
 		}]}}`, task, a.RegistryRef)
@@ -151,8 +151,11 @@ func TestECSRevision(t *testing.T) {
 		"networkConfiguration":{"awsvpcConfiguration":{"assignPublicIp":"DISABLED",
 			"securityGroups":["sg-00000000000000000"],"subnets":["subnet-00000000000000000","subnet-11111111111111111"]}},
 		"loadBalancers":[{"containerName":"api","containerPort":8080,"targetGroupArn":"arn:aws:elasticloadbalancing:us-east-1:000000000000:targetgroup/minka-test/0000000000000000"}],
-		"deploymentController":{"type":"ECS"},"deploymentConfiguration":{"deploymentCircuitBreaker":{"enable":true,"rollback":true}},
-		"deployments":[{"status":"PRIMARY","rolloutState":"COMPLETED","taskDefinition":%q,"desiredCount":1,"runningCount":1}]}]}`
+		"schedulingStrategy":"REPLICA","propagateTags":"TASK_DEFINITION","healthCheckGracePeriodSeconds":45,
+        "deploymentController":{"type":"ECS"},"deploymentConfiguration":{"minimumHealthyPercent":100,"maximumPercent":200,"strategy":"ROLLING","deploymentCircuitBreaker":{"enable":true,"rollback":true}},
+		"deployments":[{"status":"PRIMARY","rolloutState":"COMPLETED","taskDefinition":%q,"desiredCount":1,"runningCount":1,
+            "launchType":"FARGATE","platformVersion":"1.4.0","networkConfiguration":{"awsvpcConfiguration":{"assignPublicIp":"DISABLED",
+            "securityGroups":["sg-00000000000000000"],"subnets":["subnet-11111111111111111","subnet-00000000000000000"]}}}]}]}`
 	describedTask, describedService := sampleTask, sampleService
 	writes := 0
 	client := ecs.NewFromConfig(config(func(req *http.Request) (*http.Response, error) {
@@ -184,7 +187,14 @@ func TestECSRevision(t *testing.T) {
 		t.Fatal("duplicate update", e)
 	}
 	for before, after := range map[string]string{
-		a.RegistryRef: uri + ":latest", "65532:65532": "0", "ARM64": "X86_64",
+		`"timeout":4`: `"timeout":30`, `"retries":3`: `"retries":1`,
+		`"interval":15`: `"interval":60`, `"startPeriod":15`: `"startPeriod":120`,
+		`"containerPort":8080`: `"hostPort":9000,"containerPort":8080`,
+		`"user":`:              `"credentialSpecs":["extra"],"user":`,
+		`"linuxParameters":{`:  `"linuxParameters":{"devices":[{"hostPath":"extra"}],`,
+		`"portMappings":`:      `"versionConsistency":"disabled","portMappings":`,
+		`"name":"api"`:         `"name":"api","extraHosts":[{"hostname":"example.invalid","ipAddress":"127.0.0.1"}]`,
+		a.RegistryRef:          uri + ":latest", "65532:65532": "0", "ARM64": "X86_64",
 		`"readonlyRootFilesystem":true`: `"readonlyRootFilesystem":false`,
 		`"privileged":false`:            `"privileged":true`,
 		`"containerDefinitions":[`:      `"containerDefinitions":[{"name":"extra"},`,
@@ -192,17 +202,29 @@ func TestECSRevision(t *testing.T) {
 		`"ALL"`:                         `"CHOWN"`, "/service": "other", `"networkMode"`: `"taskRoleArn":"unreviewed","networkMode"`,
 	} {
 		describedTask = strings.Replace(sampleTask, before, after, 1)
+		if describedTask == sampleTask {
+			t.Fatal("task mutation inactive", before)
+		}
 		if e = driver.Apply(t.Context(), v, digest, false); !errors.Is(e, domain.ErrStale) || writes != 1 {
 			t.Fatal("task drift", before, e)
 		}
 	}
 	describedTask = sampleTask
 	for before, after := range map[string]string{
-		"cluster/test": "cluster/different", "DISABLED": "ENABLED", "COMPLETED": "IN_PROGRESS", "PRIMARY": "ACTIVE",
+		`"healthCheckGracePeriodSeconds":45`: `"healthCheckGracePeriodSeconds":240`,
+		`"minimumHealthyPercent":100`:        `"minimumHealthyPercent":0`, `"maximumPercent":200`: `"maximumPercent":500`,
+		"ROLLING": "BLUE_GREEN", "TASK_DEFINITION": "NONE", "REPLICA": "DAEMON",
+		"sg-00000000000000000": "sg-11111111111111111", "subnet-00000000000000000": "subnet-22222222222222222",
+		`"status":"PRIMARY"`: `"status":"PRIMARY","failedTasks":1`, `"platformVersion":"1.4.0"`: `"platformVersion":"LATEST"`,
+		`"rolloutState":`: `"serviceConnectConfiguration":{"enabled":true},"rolloutState":`,
+		"cluster/test":    "cluster/different", "DISABLED": "ENABLED", "COMPLETED": "IN_PROGRESS", "PRIMARY": "ACTIVE",
 		`"enableExecuteCommand":false`: `"enableExecuteCommand":true`, `"rollback":true`: `"rollback":false`,
 		`"services"`: `"failures":[{"reason":"MISSING"}],"services"`,
 	} {
 		describedService = strings.Replace(sampleService, before, after, 1)
+		if describedService == sampleService {
+			t.Fatal("service mutation inactive", before)
+		}
 		if e = driver.Apply(t.Context(), v, digest, false); !errors.Is(e, domain.ErrUnknown) || writes != 1 {
 			t.Fatal("service drift", before, e)
 		}
