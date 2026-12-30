@@ -98,6 +98,7 @@ type journal struct {
 	dir     *os.File
 	db      *sql.DB
 	profile ProfileInfo
+	hosted  *hostedBundle
 }
 
 const schema = `
@@ -131,6 +132,10 @@ func openJournal(root, operator, base string) (*journal, error) {
 	if !filepath.IsAbs(root) || root != filepath.Clean(root) || !domain.SHA(operator) || !domain.SHA(base) {
 		return nil, domain.ErrInvalid
 	}
+	hosted, err := archivedChecks(HostedArchive, operator)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.Mkdir(root, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
 	}
@@ -142,7 +147,7 @@ func openJournal(root, operator, base string) (*journal, error) {
 	if err != nil {
 		return nil, err
 	}
-	j := &journal{dir: dir, root: root}
+	j := &journal{dir: dir, root: root, hosted: hosted}
 	ok := false
 	defer func() {
 		if !ok {

@@ -48,8 +48,13 @@ func (e *engine) presentationReceipt(ctx context.Context, w io.Writer, diagnosti
 			return domain.ErrCorrupt
 		}
 	}
+	plan, err := delivery(t, e.j.hosted)
+	if err != nil {
+		return err
+	}
 	return json.NewEncoder(w).Encode(map[string]any{
-		"profile": Profile, "synthetic": true, "native_checks": steps, "platform": t.Profile.Platform, "controller": t.Profile.Operator,
+		"delivery": plan,
+		"profile":  Profile, "synthetic": true, "native_checks": steps, "platform": t.Profile.Platform, "controller": t.Profile.Operator,
 		"shell": ShellHash, "toolchain": t.Profile.Toolchain, "id": t.ID, "revision": t.Revision,
 		"manifest": t.Doc.Manifest, "approval_subject": t.Approval.Subject, "candidate": t.Candidate.Head,
 		"build": t.Build, "qa": t.QA, "binary": t.Binary, "package": t.Package, "release_subject": t.Release.Subject,

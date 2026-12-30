@@ -20,6 +20,7 @@ type TicketSummary struct {
 	Stage    string  `json:"stage"`
 	Updated  int64   `json:"updated"`
 	Origin   *Origin `json:"origin,omitempty"`
+	Expires  int64   `json:"expires,omitempty"`
 }
 type Snapshot struct {
 	Profile  ProfileInfo     `json:"profile"`
@@ -30,16 +31,17 @@ type Snapshot struct {
 	At       int64           `json:"at"`
 }
 type Entry struct {
-	Ticket     Ticket  `json:"ticket"`
-	Subject    string  `json:"subject"`
-	Events     []Event `json:"events"`
-	Technical  string  `json:"technical"`
-	Functional string  `json:"functional"`
-	Data       string  `json:"data_model"`
-	Source     string  `json:"source,omitempty"`
-	Patch      string  `json:"patch,omitempty"`
-	Tests      string  `json:"tests"`
-	Current    bool    `json:"current"`
+	Ticket     Ticket    `json:"ticket"`
+	Subject    string    `json:"subject"`
+	Events     []Event   `json:"events"`
+	Technical  string    `json:"technical"`
+	Functional string    `json:"functional"`
+	Data       string    `json:"data_model"`
+	Source     string    `json:"source,omitempty"`
+	Patch      string    `json:"patch,omitempty"`
+	Tests      string    `json:"tests"`
+	Current    bool      `json:"current"`
+	Delivery   *Delivery `json:"delivery,omitempty"`
 }
 
 func (e *engine) snapshot(ctx context.Context) (Snapshot, error) {
@@ -70,7 +72,7 @@ func (e *engine) snapshot(ctx context.Context) (Snapshot, error) {
 		if t.ID == e.busy && active(t.Stage) {
 			snap.Active = t.ID
 		}
-		snap.Tickets = append(snap.Tickets, TicketSummary{t.ID, t.Version, t.Revision, t.Doc.Draft.Title, t.Doc.Draft.Path, t.Stage, t.Updated, t.Doc.Origin})
+		snap.Tickets = append(snap.Tickets, TicketSummary{t.ID, t.Version, t.Revision, t.Doc.Draft.Title, t.Doc.Draft.Path, t.Stage, t.Updated, t.Doc.Origin, t.Expires})
 	}
 	return snap, nil
 }
@@ -126,6 +128,13 @@ func (j *journal) entry(ctx context.Context, id string, version int) (Entry, err
 		return Entry{}, domain.ErrCorrupt
 	}
 	result := Entry{Ticket: t, Subject: t.subject(), Events: events, Tests: string(tests), Technical: string(r.content["spec.md"]), Functional: string(r.content["functional.md"]), Data: string(r.content["data-model.md"]), Current: current}
+	if t.Profile == j.profile {
+		d, err := delivery(t, j.hosted)
+		if err != nil {
+			return Entry{}, err
+		}
+		result.Delivery = &d
+	}
 	if t.Candidate != nil {
 		patch, err := object(tx, t.Candidate.Diff)
 		if err != nil {
@@ -181,13 +190,30 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 		if len(events) < version || events[version-1].Subject != subject {
 			return nil, domain.ErrCorrupt
 		}
+		if err := (&change{j: j, tx: tx}).validArchive(t); err != nil {
+			return nil, err
+		}
+		if t.Package != "" {
+			if err = (&change{j: j, tx: tx}).verifyRelease(t); err != nil {
+				return nil, err
+			}
+		}
+		var plan *Delivery
+		if t.Profile == j.profile {
+			d, err := delivery(t, j.hosted)
+			if err != nil {
+				return nil, err
+			}
+			plan = &d
+		}
 		return json.MarshalIndent(struct {
-			Mode   string         `json:"mode"`
-			Ticket Ticket         `json:"ticket"`
-			Events []Event        `json:"events"`
-			Usage  map[string]any `json:"usage"`
-			Scope  string         `json:"scope"`
-		}{Profile, t, events[:version], usage(), fmt.Sprintf("synthetic principals, local template, %d second loopback limit, no external release", int(releaseTTL.Seconds()))}, "", "  ")
+			Mode     string         `json:"mode"`
+			Ticket   Ticket         `json:"ticket"`
+			Events   []Event        `json:"events"`
+			Usage    map[string]any `json:"usage"`
+			Scope    string         `json:"scope"`
+			Delivery *Delivery      `json:"delivery,omitempty"`
+		}{Profile, t, events[:version], usage(), fmt.Sprintf("synthetic principals, local template, %d second loopback limit, no external release", int(releaseTTL.Seconds())), plan}, "", "  ")
 	}
 	return nil, sql.ErrNoRows
 }
