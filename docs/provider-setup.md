@@ -69,6 +69,35 @@ PIN=$(minka service-report -commit "$SHA" < "$PRIVATE/github-test.jsonl" | jq -e
 
 This reader exercise covers part of I1 and I2. It does not authorize a provider edit. A [disabled worker comparison](specs/handoff-review.md) has additional eligibility checks and cannot use a withdrawn reference.
 
+### Isolated sign-in rehearsal without a tunnel
+
+**I1 can proceed without an issue reader.** An expired tracker grant affects I2. It cannot explain a local password refusal or a GitHub identity callback. The login button uses the existing **Minka** account to start a link. A rejected confirmation triggers one session read. The console preserves that session only if the user and CSRF value both still match. It never resends the password. Never send a password, callback URL with parameters or token in a report.
+
+```sh
+go test -run '^TestHostedGitHubLoopbackDenial$' ./cmd/minka
+go test -run '^TestGitHubAccessBoundaries$' ./internal/console
+```
+
+The first exercise runs a disposable TLS 1.3 listener on IPv4 loopback. Only its test client trusts the generated leaf. It rejects an opaque origin, a different origin and a mismatched Host with 403. It inspects the GitHub authorization URL locally, then verifies that denial consumes the challenge, replay fails and no session exists. The second exercises the HTTP API, cookies, SQLite, explicit confirmation, PKCE, renewal, logout and a separate issue import. Its provider exchange and issue transport run in-process. Both exercises leave live verification pending.
+
+For an authorized real test, use a **dedicated operator-controlled TEST hostname** that already resolves to loopback on the tester's machine and has a certificate trusted by the browser for that exact name. The browser follows the GitHub redirect on the same machine. No public Minka listener is required. The local process still needs outbound HTTPS for the official code exchange and numeric user lookup. Use an explicit non-default HTTPS port and the same scheme, name and port throughout, including the registered homepage and [callback](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#redirect-urls). The callback path is `/api/v1/auth/github/callback`. No wildcard, forwarding service, certificate exception, CA installation or shared application. If that name, trust chain or registration is unavailable, stop before any provider action. A registration change needs owner review.
+
+With those prerequisites and explicit authorization, these commands start just the identity path. Confirm that the private login file contains only the dedicated GitHub entry. The `hosted` mode selects the exact HTTPS origin while `-listen` keeps this process private.
+
+```sh
+set -eu
+umask 077
+ORIGIN="https://${TEST_HOST}:${TEST_PORT}"
+minka access-check -origin "$ORIGIN" -login-providers "$LOGIN_FILE" -require-login github
+minka serve -mode hosted -listen "127.0.0.1:${TEST_PORT}" -origin "$ORIGIN" \
+  -tls-cert "$TLS_CERT" -tls-key "$TLS_KEY" -state "$CONTROL" \
+  -login-providers "$LOGIN_FILE" -observe "$PRIVATE/identity.jsonl"
+```
+
+In a separate terminal use `minka service-check -origin "$ORIGIN" -commit "$SHA"` with the clean build SHA. Start the login and link on that origin. Consent occurs only on GitHub. The callback, completion and session return to the exact Minka origin. The owner confirms the intended identity personally. Confirm renewal, logout and the rejected old sessions. Stop the service and collect I1 using only `-login github` and the exact window digest. Independently match the dedicated provider's sanitized authorization record. The local collector alone never certifies a live provider.
+
+For I2, require a current, separately approved read-only grant before making a request. Keep the existing synthetic issue. Use the previous section's read-only flow and an independent readback. Same-key replay returns the same local ticket, a new intent for that issue returns 409, and losing the reader must block synchronization without breaking identity. Do not treat expiry as a successful revocation test. No sign-in grant conveys tracker access, and no reader permits issue creation.
+
 ## Collect a private access observation
 
 Use a dedicated test installation and one explicitly authorized actor. Record the exact clean build, trusted origin and approved grant. Add `-observe "$PRIVATE/test.jsonl"` to the normal console startup. Keep that new file and its parent private. The [service window instructions](operations.es.md#ventana-de-servicio-y-trazas-locales) explain capture and sealing.
