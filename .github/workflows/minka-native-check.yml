@@ -65,6 +65,8 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           bash -n desktop/Start.command
+          bash -n desktop/GitHub.command
+          /usr/bin/python3 -I -B -c 'import ast, pathlib; ast.parse(pathlib.Path("desktop/reader.py").read_text())'
           bash -n desktop/build.sh
           xcrun swiftc -typecheck -parse-as-library -swift-version 5 -target arm64-apple-macos14.0 \
             -module-cache-path "$RUNNER_TEMP/desktop-swift" desktop/MinkaDesk.swift desktop/Rehearsal.swift

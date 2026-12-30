@@ -12,6 +12,8 @@ on:
       - 'ui_assets.go'
       - 'cmd/minka/**'
       - 'ci/check-console.go'
+      - 'ci/check-reader.py'
+      - 'desktop/reader.py'
       - '.github/workflows/minka-ui-check.yml'
 permissions:
   contents: read
@@ -51,6 +53,7 @@ jobs:
           mkdir -p bin
           go build -mod=readonly -trimpath -o bin/minka ./cmd/minka
           go run ci/check-console.go -operator bin/minka -require-ui
+          python3 -I -B ci/check-reader.py --operator bin/minka
       - name: Verify the hosted browser and revision
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
