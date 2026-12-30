@@ -1,14 +1,17 @@
 package awstarget
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/release"
-	"net/http"
-	"strings"
-	"testing"
 )
 
 func TestECRLostAcknowledgement(t *testing.T) {
@@ -20,17 +23,25 @@ func TestECRLostAcknowledgement(t *testing.T) {
 	sha := "431dff1773ff8d991c3494966511c099733a6c0e"
 	a := release.Artifact{Type: "oci", Source: sha, BuildRun: "demo", Digest: digest, RegistryRef: uri + "@" + digest, BuildProfile: digest, Provenance: digest, SBOM: digest, Scan: "passed", Checks: []release.Check{{ID: "check", Source: sha, Status: "passed", At: 1, Proof: digest}}}
 	writes, lookups := 0, 0
+	repository := map[string]any{"registryId": account, "repositoryName": "sample", "repositoryUri": uri, "imageTagMutability": "IMMUTABLE"}
+	detail := map[string]any{"registryId": account, "repositoryName": "sample", "imageDigest": digest, "imageStatus": "ACTIVE", "imageTags": []string{"minka-" + op[7:]}}
+	ack := false
 	client := ecr.NewFromConfig(config(func(req *http.Request) (*http.Response, error) {
 		action := req.Header.Get("X-Amz-Target")
 		switch {
 		case strings.HasSuffix(action, "DescribeRepositories"):
-			return resp(fmt.Sprintf(`{"repositories":[{"repositoryUri":%q,"imageTagMutability":"IMMUTABLE"}]}`, uri)), nil
+			b, _ := json.Marshal(repository)
+			return resp(fmt.Sprintf(`{"repositories":[%s]}`, b)), nil
 		case strings.HasSuffix(action, "PutImage"):
 			writes++
+			if ack {
+				return resp("{}"), nil
+			}
 			return nil, domain.ErrUnknown
 		case strings.HasSuffix(action, "DescribeImages"):
 			lookups++
-			return resp(fmt.Sprintf(`{"imageDetails":[{"imageDigest":%q}]}`, digest)), nil
+			b, _ := json.Marshal(detail)
+			return resp(fmt.Sprintf(`{"imageDetails":[%s]}`, b)), nil
 		default:
 			t.Fatal("unexpected operation")
 		}
@@ -40,9 +51,43 @@ func TestECRLostAcknowledgement(t *testing.T) {
 	if ref, e := registry.Publish(t.Context(), a, op); e != nil || ref != a.RegistryRef || writes != 1 || lookups != 1 {
 		t.Fatal(e, writes, lookups)
 	}
+	for _, uri := range []string{
+		account + ".dkr.ecr.us-east-2.amazonaws.com/sample",
+		account + ".dkr.ecr.us-east-1.amazonaws.com.example.invalid/sample",
+		account + ".dkr.ecr.us-east-1.amazonaws.com/other/sample",
+	} {
+		wrong := registry
+		wrong.URI = uri
+		wrong.Expected.RegistryRef = uri + "@" + digest
+		if _, err := wrong.Publish(t.Context(), wrong.Expected, op); !errors.Is(err, domain.ErrDenied) || writes != 1 {
+			t.Fatal("repository mismatch", err)
+		}
+	}
+	repository["imageTagMutability"] = "MUTABLE"
+	if _, err := registry.Publish(t.Context(), a, op); !errors.Is(err, domain.ErrDenied) || writes != 1 {
+		t.Fatal("mutable repository", err)
+	}
+	repository["imageTagMutability"] = "IMMUTABLE"
+	for field, bad := range map[string]any{"registryId": "111111111111", "repositoryName": "other", "imageDigest": domain.Hash(nil), "imageTags": []string{"another"}, "imageStatus": "ARCHIVED"} {
+		old := detail[field]
+		detail[field] = bad
+		if _, err := registry.Lookup(t.Context(), op); err == nil || writes != 1 {
+			t.Fatal("unverified reconciliation", field)
+		}
+		detail[field] = old
+	}
 	a.RegistryRef = uri + ":latest"
 	if _, e := registry.Publish(t.Context(), a, op); e == nil || writes != 1 {
 		t.Fatal("mutable identity")
+	}
+	ack = true
+	detail["imageDigest"] = domain.Hash(nil)
+	if ref, err := registry.Publish(t.Context(), registry.Expected, op); !errors.Is(err, domain.ErrUnknown) || ref != "" || writes != 2 {
+		t.Fatal("a successful API response must not substitute for readback", err)
+	}
+	detail["imageDigest"] = digest
+	if got, err := registry.Lookup(t.Context(), op); err != nil || got.Digest != digest || writes != 2 {
+		t.Fatal("later readback issued another write", err)
 	}
 }
 func TestECSRevision(t *testing.T) {

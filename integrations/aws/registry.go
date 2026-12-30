@@ -2,12 +2,15 @@ package awstarget
 
 import (
 	"context"
+	"regexp"
+	"slices"
+	"strings"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	et "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/release"
-	"strings"
 )
 
 // Registry attaches an immutable release tag to an OCI manifest whose
@@ -23,25 +26,68 @@ type Registry struct {
 
 var _ release.Registry = Registry{}
 
+var (
+	accountID = regexp.MustCompile("^[0-9]{12}$")
+	regionID  = regexp.MustCompile("^[a-z]{2}-[a-z]+-[0-9]+$")
+	repoPath  = regexp.MustCompile("^[a-z0-9]+([._/-][a-z0-9]+)*$")
+)
+
+// The SDK client, release profile and immutable reference must address
+// exactly the same commercial AWS registry. Tags never identify an image.
+func ecrRepository(account, region, uri string) (string, bool) {
+	host, repo, found := strings.Cut(uri, "/")
+	return repo, found && accountID.MatchString(account) && regionID.MatchString(region) &&
+		host == account+".dkr.ecr."+region+".amazonaws.com" &&
+		len(repo) >= 2 && len(repo) <= 256 && repoPath.MatchString(repo)
+}
+
 func (r Registry) validate(key string) error {
-	if r.Client == nil || !domain.Digest(key) || r.Operation != key || !strings.HasPrefix(r.URI, r.Account+".dkr.ecr.") || !strings.HasSuffix(r.URI, "/"+r.Repository) || r.Expected.RegistryRef != r.URI+"@"+r.Expected.Digest || r.Expected.Type != "oci" {
+	if r.Client == nil || !domain.Digest(key) || r.Operation != key ||
+		r.Expected.RegistryRef != r.URI+"@"+r.Expected.Digest || r.Expected.Type != "oci" {
+		return domain.ErrDenied
+	}
+	if name, ok := ecrRepository(r.Account, r.Client.Options().Region, r.URI); !ok || name != r.Repository {
 		return domain.ErrDenied
 	}
 	return r.Expected.Validate(r.FinalSHA, r.BuildProfile, r.Required)
 }
+
+func (r Registry) immutable(ctx context.Context) error {
+	out, err := r.Client.DescribeRepositories(ctx, &ecr.DescribeRepositoriesInput{RegistryId: &r.Account, RepositoryNames: []string{r.Repository}})
+	if err != nil || len(out.Repositories) != 1 || aws.ToString(out.NextToken) != "" {
+		return domain.ErrUnknown
+	}
+	repo := out.Repositories[0]
+	if repo.ImageTagMutability != et.ImageTagMutabilityImmutable || len(repo.ImageTagMutabilityExclusionFilters) != 0 ||
+		aws.ToString(repo.RegistryId) != r.Account || aws.ToString(repo.RepositoryName) != r.Repository || aws.ToString(repo.RepositoryUri) != r.URI {
+		return domain.ErrDenied
+	}
+	return nil
+}
+
 func (r Registry) Lookup(ctx context.Context, key string) (release.Artifact, error) {
 	if e := r.validate(key); e != nil {
 		return release.Artifact{}, e
 	}
-	result, e := r.Client.DescribeImages(ctx, &ecr.DescribeImagesInput{RepositoryName: &r.Repository, RegistryId: &r.Account, ImageIds: []et.ImageIdentifier{{ImageTag: aws.String("minka-" + key[7:])}}})
-	if e != nil || len(result.ImageDetails) != 1 {
+	if err := r.immutable(ctx); err != nil {
+		return release.Artifact{}, err
+	}
+	tag := "minka-" + key[7:]
+	result, e := r.Client.DescribeImages(ctx, &ecr.DescribeImagesInput{RepositoryName: &r.Repository, RegistryId: &r.Account, ImageIds: []et.ImageIdentifier{{ImageTag: &tag}}})
+	if e != nil || len(result.ImageDetails) != 1 || aws.ToString(result.NextToken) != "" {
 		return release.Artifact{}, domain.ErrUnknown
 	}
-	if aws.ToString(result.ImageDetails[0].ImageDigest) != r.Expected.Digest {
+	img := result.ImageDetails[0]
+	if aws.ToString(img.RegistryId) != r.Account || aws.ToString(img.RepositoryName) != r.Repository ||
+		!slices.Contains(img.ImageTags, tag) || aws.ToString(img.ImageDigest) != r.Expected.Digest {
 		return release.Artifact{}, domain.ErrStale
+	}
+	if img.ImageStatus != et.ImageStatusActive {
+		return release.Artifact{}, domain.ErrUnknown
 	}
 	return r.Expected, nil
 }
+
 func (r Registry) Publish(ctx context.Context, a release.Artifact, key string) (string, error) {
 	if e := r.validate(key); e != nil {
 		return "", e
@@ -49,15 +95,17 @@ func (r Registry) Publish(ctx context.Context, a release.Artifact, key string) (
 	if domain.Key(a) != domain.Key(r.Expected) || domain.Hash(r.Manifest) != a.Digest {
 		return "", domain.ErrDenied
 	}
-	repo, e := r.Client.DescribeRepositories(ctx, &ecr.DescribeRepositoriesInput{RegistryId: &r.Account, RepositoryNames: []string{r.Repository}})
-	if e != nil || len(repo.Repositories) != 1 || repo.Repositories[0].ImageTagMutability != et.ImageTagMutabilityImmutable || aws.ToString(repo.Repositories[0].RepositoryUri) != r.URI {
-		return "", domain.ErrDenied
+	if err := r.immutable(ctx); err != nil {
+		return "", err
 	}
-	_, e = r.Client.PutImage(ctx, &ecr.PutImageInput{RepositoryName: &r.Repository, RegistryId: &r.Account, ImageManifest: aws.String(string(r.Manifest)), ImageDigest: &a.Digest, ImageTag: aws.String("minka-" + key[7:])})
-	if e != nil {
-		if _, inspect := r.Lookup(ctx, key); inspect != nil {
-			return "", domain.ErrUnknown
-		}
+	// An accepted request and a lost response require the same readback.
+	// Only the operation journal may decide what to do after uncertainty.
+	_, _ = r.Client.PutImage(ctx, &ecr.PutImageInput{
+		RepositoryName: &r.Repository, RegistryId: &r.Account, ImageManifest: aws.String(string(r.Manifest)),
+		ImageDigest: &a.Digest, ImageTag: aws.String("minka-" + key[7:]),
+	}, func(o *ecr.Options) { o.RetryMaxAttempts = 1 })
+	if _, err := r.Lookup(ctx, key); err != nil {
+		return "", domain.ErrUnknown
 	}
 	return a.RegistryRef, nil
 }
