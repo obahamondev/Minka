@@ -17,14 +17,15 @@ import (
 func TestECRLostAcknowledgement(t *testing.T) {
 	account := "000000000000"
 	uri := account + ".dkr.ecr.us-east-1.amazonaws.com/sample"
-	manifest := []byte(`{"schemaVersion":2}`)
+	manifest := []byte(fmt.Sprintf(`{"schemaVersion":2,"mediaType":%q,"config":{"mediaType":%q,"size":350,"digest":%q},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar","size":131072,"digest":%q}]}`,
+		ociManifest, ociConfig, domain.Key("config"), domain.Key("layer")))
 	digest := domain.Hash(manifest)
 	op := domain.Key("op")
 	sha := "431dff1773ff8d991c3494966511c099733a6c0e"
 	a := release.Artifact{Type: "oci", Source: sha, BuildRun: "demo", Digest: digest, RegistryRef: uri + "@" + digest, BuildProfile: digest, Provenance: digest, SBOM: digest, Scan: "passed", Checks: []release.Check{{ID: "check", Source: sha, Status: "passed", At: 1, Proof: digest}}}
 	writes, lookups := 0, 0
 	repository := map[string]any{"registryId": account, "repositoryName": "sample", "repositoryUri": uri, "imageTagMutability": "IMMUTABLE"}
-	detail := map[string]any{"registryId": account, "repositoryName": "sample", "imageDigest": digest, "imageStatus": "ACTIVE", "imageTags": []string{"minka-" + op[7:]}}
+	detail := map[string]any{"imageManifestMediaType": ociManifest, "artifactMediaType": ociConfig, "registryId": account, "repositoryName": "sample", "imageDigest": digest, "imageStatus": "ACTIVE", "imageTags": []string{"minka-" + op[7:]}}
 	ack := false
 	client := ecr.NewFromConfig(config(func(req *http.Request) (*http.Response, error) {
 		action := req.Header.Get("X-Amz-Target")
@@ -33,6 +34,12 @@ func TestECRLostAcknowledgement(t *testing.T) {
 			b, _ := json.Marshal(repository)
 			return resp(fmt.Sprintf(`{"repositories":[%s]}`, b)), nil
 		case strings.HasSuffix(action, "PutImage"):
+			var image struct{ ImageDigest, ImageManifest, ImageManifestMediaType, ImageTag, RegistryId, RepositoryName string }
+			if json.NewDecoder(req.Body).Decode(&image) != nil || image.ImageDigest != digest ||
+				image.ImageManifest != string(manifest) || image.ImageManifestMediaType != ociManifest ||
+				image.ImageTag != "minka-"+op[7:] || image.RegistryId != account || image.RepositoryName != "sample" {
+				t.Fatal("unexpected registry write inputs")
+			}
 			writes++
 			if ack {
 				return resp("{}"), nil
@@ -48,6 +55,28 @@ func TestECRLostAcknowledgement(t *testing.T) {
 		return nil, domain.ErrDenied
 	}))
 	registry := Registry{client, account, "sample", uri, op, sha, digest, []string{"check"}, a, manifest}
+	for _, bad := range []string{
+		`{"schemaVersion":2}`,
+		strings.Replace(string(manifest), ociManifest, "application/vnd.oci.image.index.v1+json", 1),
+		strings.Replace(string(manifest), ociConfig, "application/vnd.cyclonedx+json", 1),
+		strings.Replace(string(manifest), `"size":131072`, `"size":0`, 1),
+		strings.Replace(string(manifest), `"layers":`, `"urls":["https://example.invalid"],"layers":`, 1),
+		strings.Replace(string(manifest), `"schemaVersion":2`, `"schemaVersion":2,"schemaVersion":2`, 1),
+	} {
+		invalid := registry
+		invalid.Manifest = []byte(bad)
+		invalid.Expected.Digest = domain.Hash(invalid.Manifest)
+		invalid.Expected.RegistryRef = uri + "@" + invalid.Expected.Digest
+		if _, err := invalid.Publish(t.Context(), invalid.Expected, op); !errors.Is(err, domain.ErrDenied) {
+			t.Fatal("invalid image accepted", err)
+		}
+		if _, err := invalid.Lookup(t.Context(), op); !errors.Is(err, domain.ErrDenied) {
+			t.Fatal("invalid image reconciled", err)
+		}
+	}
+	if writes != 0 || lookups != 0 {
+		t.Fatal("invalid descriptor sent to SDK")
+	}
 	if ref, e := registry.Publish(t.Context(), a, op); e != nil || ref != a.RegistryRef || writes != 1 || lookups != 1 {
 		t.Fatal(e, writes, lookups)
 	}
@@ -68,7 +97,7 @@ func TestECRLostAcknowledgement(t *testing.T) {
 		t.Fatal("mutable repository", err)
 	}
 	repository["imageTagMutability"] = "IMMUTABLE"
-	for field, bad := range map[string]any{"registryId": "111111111111", "repositoryName": "other", "imageDigest": domain.Hash(nil), "imageTags": []string{"another"}, "imageStatus": "ARCHIVED"} {
+	for field, bad := range map[string]any{"registryId": "111111111111", "repositoryName": "other", "imageDigest": domain.Hash(nil), "imageTags": []string{"another"}, "imageStatus": "ARCHIVED", "imageManifestMediaType": "application/vnd.oci.image.index.v1+json", "artifactMediaType": "application/vnd.cyclonedx+json"} {
 		old := detail[field]
 		detail[field] = bad
 		if _, err := registry.Lookup(t.Context(), op); err == nil || writes != 1 {

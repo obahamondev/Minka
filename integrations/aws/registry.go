@@ -41,9 +41,46 @@ func ecrRepository(account, region, uri string) (string, bool) {
 		len(repo) >= 2 && len(repo) <= 256 && repoPath.MatchString(repo)
 }
 
+const ociManifest = "application/vnd.oci.image.manifest.v1+json"
+const ociConfig = "application/vnd.oci.image.config.v1+json"
+
+// Only the single-image OCI profile is handled here. No nested indexes,
+// detached artifacts, external layer URLs or alternate media types. The
+// authenticated build evidence must separately cover platform and purpose.
+func singleImage(raw []byte) bool {
+	type descriptor struct {
+		Media  string `json:"mediaType"`
+		Digest string `json:"digest"`
+		Size   int64  `json:"size"`
+	}
+	var doc struct {
+		Schema int          `json:"schemaVersion"`
+		Media  string       `json:"mediaType"`
+		Config descriptor   `json:"config"`
+		Layers []descriptor `json:"layers"`
+	}
+	if len(raw) > 2<<20 || domain.Strict(raw, &doc) != nil || doc.Schema != 2 || doc.Media != ociManifest ||
+		doc.Config.Media != ociConfig || doc.Config.Size <= 0 || !domain.Digest(doc.Config.Digest) ||
+		len(doc.Layers) == 0 {
+		return false
+	}
+	for _, layer := range doc.Layers {
+		switch layer.Media {
+		case "application/vnd.oci.image.layer.v1.tar", "application/vnd.oci.image.layer.v1.tar+gzip", "application/vnd.oci.image.layer.v1.tar+zstd":
+		default:
+			return false
+		}
+		if layer.Size <= 0 || !domain.Digest(layer.Digest) || layer.Digest == doc.Config.Digest {
+			return false
+		}
+	}
+	return true
+}
+
 func (r Registry) validate(key string) error {
 	if r.Client == nil || !domain.Digest(key) || r.Operation != key ||
-		r.Expected.RegistryRef != r.URI+"@"+r.Expected.Digest || r.Expected.Type != "oci" {
+		r.Expected.RegistryRef != r.URI+"@"+r.Expected.Digest || r.Expected.Type != "oci" ||
+		!singleImage(r.Manifest) || domain.Hash(r.Manifest) != r.Expected.Digest {
 		return domain.ErrDenied
 	}
 	if name, ok := ecrRepository(r.Account, r.Client.Options().Region, r.URI); !ok || name != r.Repository {
@@ -82,6 +119,10 @@ func (r Registry) Lookup(ctx context.Context, key string) (release.Artifact, err
 		!slices.Contains(img.ImageTags, tag) || aws.ToString(img.ImageDigest) != r.Expected.Digest {
 		return release.Artifact{}, domain.ErrStale
 	}
+	if aws.ToString(img.ImageManifestMediaType) != ociManifest ||
+		(img.ArtifactMediaType != nil && *img.ArtifactMediaType != ociConfig) {
+		return release.Artifact{}, domain.ErrStale
+	}
 	if img.ImageStatus != et.ImageStatusActive {
 		return release.Artifact{}, domain.ErrUnknown
 	}
@@ -92,7 +133,7 @@ func (r Registry) Publish(ctx context.Context, a release.Artifact, key string) (
 	if e := r.validate(key); e != nil {
 		return "", e
 	}
-	if domain.Key(a) != domain.Key(r.Expected) || domain.Hash(r.Manifest) != a.Digest {
+	if domain.Key(a) != domain.Key(r.Expected) {
 		return "", domain.ErrDenied
 	}
 	if err := r.immutable(ctx); err != nil {
@@ -102,7 +143,7 @@ func (r Registry) Publish(ctx context.Context, a release.Artifact, key string) (
 	// Only the operation journal may decide what to do after uncertainty.
 	_, _ = r.Client.PutImage(ctx, &ecr.PutImageInput{
 		RepositoryName: &r.Repository, RegistryId: &r.Account, ImageManifest: aws.String(string(r.Manifest)),
-		ImageDigest: &a.Digest, ImageTag: aws.String("minka-" + key[7:]),
+		ImageDigest: &a.Digest, ImageManifestMediaType: aws.String(ociManifest), ImageTag: aws.String("minka-" + key[7:]),
 	}, func(o *ecr.Options) { o.RetryMaxAttempts = 1 })
 	if _, err := r.Lookup(ctx, key); err != nil {
 		return "", domain.ErrUnknown
