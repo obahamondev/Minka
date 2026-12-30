@@ -236,6 +236,19 @@ func inspect(q *request) (any, error) {
 			}
 			if source != nil {
 				out["tracker_change"] = source
+			} else if pending, err := q.needsSourceReview(t, p); err != nil {
+				return nil, err
+			} else if pending {
+				// A revoked or stale grant cannot erase the change barrier. The
+				// operator gets a reason to reconnect, never the cached changes.
+				head, err := q.reviewCurrent(t, p)
+				if err != nil {
+					return nil, err
+				}
+				if head {
+					blockers = append(blockers, "tracker_refresh_required")
+					out["blockers"] = blockers
+				}
 			}
 		}
 		if !t.Issue.DependenciesClear {

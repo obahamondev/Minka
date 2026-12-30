@@ -2270,6 +2270,7 @@ onBeforeUnmount(() => {
                   canEdit &&
                   !detail.read_only &&
                   !detail.tracker_change &&
+                  !detail.blockers?.includes('tracker_refresh_required') &&
                   currentTicket.creator === session.user.id &&
                   currentTicket.scope.revision === revisions[0]?.revision &&
                   detail.plan?.digest === onboarding.plan?.digest &&

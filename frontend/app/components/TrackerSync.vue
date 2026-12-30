@@ -55,9 +55,36 @@ onBeforeUnmount(() => {
 const valid = computed(
   () => !!props.link.verified && props.link.status === 'verified' && props.link.expires * 1000 > now.value,
 )
-const state = computed(() =>
-  props.link.status === 'verified' && !valid.value ? 'expired' : props.link.status,
-)
+const state = computed(() => {
+  const s = props.link.status
+  if (s === 'verified' && !valid.value) return 'expired'
+  if (['checking', 'rate_limited'].includes(s) && props.link.expires > 0 && props.link.expires * 1000 <= now.value)
+    return 'expired'
+  return s
+})
+const syncProblem = computed(() => {
+  switch (page.value?.status) {
+    case 'revision_conflict':
+      return tr(
+        'The source returned different content for the same timestamp. Check the issue and sync again.',
+        'El origen devolvió contenidos distintos para la misma fecha. Comprueba la incidencia y vuelve a sincronizar.',
+      )
+    case 'interrupted':
+    case 'invalid_response':
+    case 'unavailable':
+      return tr(
+        'This read was not accepted. Saved issues cannot be imported until a new read succeeds.',
+        'No se aceptó esta lectura. Para importar incidencias guardadas, vuelve a leer el origen.',
+      )
+    case 'syncing':
+      return tr(
+        'A read is in progress. View saved issues to check its result before retrying.',
+        'Hay una lectura en curso. Consulta las incidencias guardadas para comprobar el resultado antes de reintentar.',
+      )
+    default:
+      return ''
+  }
+})
 const destination = (i: Obj) =>
   issueURL(i.url, props.link.provider, props.link.scope, i.number, props.link.verified?.tenant)
 const block = computed(
@@ -117,9 +144,7 @@ async function command(action: 'check' | 'sync' | 'list', offset = 0) {
       if (token !== request) return
       emit('refresh')
     }
-    const data = await props.client.get<Obj>(
-      props.base + '/tracker/sync' + (offset ? '?offset=' + offset : ''),
-    )
+    const data = await props.client.get<Obj>(props.base + '/tracker/sync' + (offset ? '?offset=' + offset : ''))
     if (token === request) page.value = data
   } catch (e) {
     if (token === request) {
@@ -148,7 +173,7 @@ watch(
     <div class="section-title">
       <h2>{{ tr('Tracker connection', 'Conexión al gestor') }}</h2>
       <Badge :tone="valid ? 'success' : local ? 'neutral' : 'warning'"
-        >{{ link.provider }} · {{ state }}</Badge
+        >{{ link.provider }} · {{ wording(state) }}</Badge
       >
     </div>
     <p v-if="local" class="muted">
@@ -161,7 +186,7 @@ watch(
     </p>
     <template v-else>
       <h3>{{ link.scope }}</h3>
-      <p v-if="block">{{ block }}</p>
+      <p v-if="block" role="status">{{ block }}</p>
       <div class="property-grid">
         <div v-if="link.updated">
           <small>{{ tr('Checked', 'Verificación') }}</small
@@ -169,7 +194,7 @@ watch(
         </div>
         <div v-if="link.expires">
           <small>{{
-            state === 'rate_limited' ? tr('Retry after', 'Reintentar desde') : tr('Expires', 'Caduca')
+            link.status === 'rate_limited' ? tr('Retry after', 'Reintentar desde') : tr('Expires', 'Caduca')
           }}</small
           ><strong>{{ stamp(link.expires) }}</strong>
         </div>
@@ -177,12 +202,7 @@ watch(
           <div>
             <small>{{ tr('Resource', 'Recurso') }}</small
             ><strong>{{
-              [
-                link.verified.tenant,
-                link.verified.resource_id,
-                link.verified.board_id,
-                link.verified.project_id,
-              ]
+              [link.verified.tenant, link.verified.resource_id, link.verified.board_id, link.verified.project_id]
                 .filter(Boolean)
                 .join(' · ')
             }}</strong>
@@ -199,10 +219,7 @@ watch(
             <small>{{ tr('Issue creation', 'Creación de incidencias') }}</small
             ><strong>{{
               link.create_configured
-                ? tr(
-                    'Requires preview and explicit consent',
-                    'Requiere vista previa y consentimiento explícito',
-                  )
+                ? tr('Requires preview and explicit consent', 'Requiere vista previa y consentimiento explícito')
                 : tr('Read only', 'Solo lectura')
             }}</strong>
           </div>
@@ -227,6 +244,7 @@ watch(
         <p v-if="page?.updated" class="muted">
           {{ tr('Last attempt', 'Último intento') }} · {{ stamp(page.updated) }}
         </p>
+        <p v-if="syncProblem" role="status" class="alert warning">{{ syncProblem }}</p>
         <label class="checkbox"
           ><input type="checkbox" v-model="accepted" :disabled="!readable" />{{
             tr(
@@ -260,7 +278,11 @@ watch(
                 i.number
               }}</a>
               <strong>{{ i.title || tr('Title withheld', 'Título reservado') }}</strong>
-              <small>{{ i.state }} · {{ stamp(i.updated) }}</small>
+              <small>{{ wording(i.state) }} · {{ stamp(i.updated) }}</small>
+              <small v-if="i.source_state && i.source_state !== i.state"
+                >{{ tr('Source', 'Origen') }} · {{ i.source_state }} → {{ wording(i.state) }}</small
+              >
+              <small v-if="i.ticket" class="mono break">{{ tr('Ticket', 'Ticket') }} · {{ i.ticket }}</small>
               <Badge v-if="i.change" tone="warning"
                 >{{ tr('External change', 'Cambio externo') }} ·
                 {{
@@ -281,6 +303,7 @@ watch(
                 v-else
                 :key="base + i.observed_in + i.id"
                 :item="i"
+                :time="now"
                 :link="link"
                 :client="client"
                 :base="base"
@@ -297,12 +320,9 @@ watch(
             }}</small>
           </li>
         </ul>
-        <Button
-          v-if="page?.next_offset"
-          :disabled="busy || reading"
-          @click="command('list', page.next_offset)"
-          >{{ tr('Older saved issues', 'Incidencias anteriores') }}</Button
-        >
+        <Button v-if="page?.next_offset" :disabled="busy || reading" @click="command('list', page.next_offset)">{{
+          tr('Older saved issues', 'Incidencias anteriores')
+        }}</Button>
       </section>
     </template>
   </Card>

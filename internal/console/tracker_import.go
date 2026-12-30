@@ -48,37 +48,38 @@ type importInput struct {
 
 // Select only a record actually observed on the last successful page under
 // this still-current connection. An older cached row is not sufficient.
-func (q *request) importSource(p Plan, g trackerGrant, v importInput) (trackerSummary, error) {
+func (q *request) importSource(p Plan, g trackerGrant, v importInput) (trackerSummary, int64, error) {
 	var s trackerSummary
 	var raw []byte
-	err := q.tx.QueryRow(`SELECT i.summary FROM tracker_items i
+	var observed int64
+	err := q.tx.QueryRow(`SELECT i.summary,r.updated FROM tracker_items i
  JOIN tracker_polls r USING(workspace,project,version,actor,pin)
  WHERE i.workspace=? AND i.project=? AND i.version=? AND i.actor=? AND i.pin=? AND i.native=?
  AND r.probe=? AND r.attempt=? AND r.status='synced' AND r.updated>? AND r.updated<=?`,
-		q.w, q.p, p.Version, g.Actor, g.pin(), v.ID, v.Probe, v.Sync, q.now-previewLifetime, q.now).Scan(&raw)
+		q.w, q.p, p.Version, g.Actor, g.pin(), v.ID, v.Probe, v.Sync, q.now-previewLifetime, q.now).Scan(&raw, &observed)
 	if errors.Is(err, sql.ErrNoRows) {
-		return s, domain.ErrStale
+		return s, 0, domain.ErrStale
 	}
 	if err != nil {
-		return s, err
+		return s, 0, err
 	}
 	if domain.Strict(raw, &s) != nil || !s.valid(g) || s.ID != v.ID {
-		return s, domain.ErrCorrupt
+		return s, 0, domain.ErrCorrupt
 	}
 	if s.Ticket != "" || s.Seen != v.Sync || s.Revision != v.Revision {
-		return s, domain.ErrStale
+		return s, 0, domain.ErrStale
 	}
 	if s.State == "closed" {
-		return s, domain.ErrDenied
+		return s, 0, domain.ErrDenied
 	}
 	var known bool
 	if err = q.tx.QueryRow("SELECT EXISTS(SELECT 1 FROM admissions WHERE workspace=? AND project=? AND issue_id=?)", q.w, q.p, s.reference(g).StorageID()).Scan(&known); err != nil {
-		return s, err
+		return s, 0, err
 	}
 	if known {
-		return s, domain.ErrConflict
+		return s, 0, domain.ErrConflict
 	}
-	return s, nil
+	return s, observed + previewLifetime, nil
 }
 
 func importObservation(preview bool) handler {
@@ -104,7 +105,7 @@ func importObservation(preview bool) handler {
 		if err != nil {
 			return nil, err
 		}
-		s, err := q.importSource(p, g, v)
+		s, sourceExpiry, err := q.importSource(p, g, v)
 		if err != nil {
 			return nil, err
 		}
@@ -125,7 +126,7 @@ func importObservation(preview bool) handler {
 		if preview {
 			return object{"preview_digest": digest, "provider": g.Provider, "number": s.Number, "observed_revision": s.Revision, "state": s.State,
 				"dependencies_clear": s.DependenciesClear, "draft_digest": domain.Key(v.Draft), "tracker_write": false, "execution_authorized": false,
-				"expires": min(created+previewLifetime, expires)}, nil
+				"expires": min(created+previewLifetime, expires, sourceExpiry)}, nil
 		}
 		if digest != v.Preview {
 			return nil, domain.ErrStale

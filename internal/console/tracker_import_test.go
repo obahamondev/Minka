@@ -7,7 +7,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
+
+func hasRefreshBarrier(view object) bool {
+	for _, label := range view["blockers"].([]any) {
+		if label == "tracker_refresh_required" {
+			return true
+		}
+	}
+	return false
+}
 
 // Only the in-process read transport is installed. A create grant cannot
 // be used to satisfy the import contract.
@@ -52,13 +62,28 @@ func TestReadOnlyTrackerImport(t *testing.T) {
 			u.grant(w, p, "editor", 0, outsider)
 			outsider.call(422, path+"/preview", v)
 			u.call(403, path, v)
+			// A nearly expired poll cannot acquire a new lifetime via preview.
+			observed := time.Now().Unix() - previewLifetime + 40
+			agePage := func(at int64) {
+				t.Helper()
+				if _, err := a.s.db.Exec("UPDATE tracker_polls SET updated=? WHERE workspace=? AND project=? AND attempt=?", at, w, p, first["observed_in"]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			agePage(observed)
 			old := u.call(200, path+"/preview", v)
+			if old["expires"] != float64(observed+previewLifetime) {
+				t.Fatal("preview outlives provider observation")
+			}
 			if old["execution_authorized"] != false || old["tracker_write"] != false || old["title"] != nil {
 				t.Fatal("preview authority")
 			}
-			next := read()
 			stale := maps.Clone(v)
 			stale["preview_digest"], stale["accepted"] = old["preview_digest"], true
+			agePage(observed - 40)
+			u.call(409, path, stale)
+			u.call(409, path+"/preview", v)
+			next := read()
 			u.call(409, path, stale)
 			v["sync_id"] = next["observed_in"]
 			before := f.calls
@@ -186,6 +211,10 @@ func TestReadOnlyTrackerImport(t *testing.T) {
 			}
 			u.call(422, path+"/preview", object{"expected_version": 1, "probe_id": probe, "sync_id": next["observed_in"], "id": next["id"], "observed_revision": next["revision"], "draft": d})
 			after := u.call(200, route+"?revision=1", nil)
+			currentView := u.call(200, route, nil)
+			if currentView["tracker_change"] != nil || !hasRefreshBarrier(currentView) || hasRefreshBarrier(after) || hasRefreshBarrier(outsider.call(200, route, nil)) {
+				t.Fatal("stale or cross-actor source review")
+			}
 			if after["ticket"].(object)["revision_digest"] != ticket["revision_digest"] || f.writes != 0 {
 				t.Fatal("source silently rewrote the ticket")
 			}

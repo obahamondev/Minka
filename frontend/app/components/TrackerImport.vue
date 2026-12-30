@@ -3,6 +3,7 @@ import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import Button from './ui/button/Button.vue'
 import { ApiError, type Client } from '../api'
 import type { Obj } from '../types'
+import { labelFor } from '../labels'
 const props = defineProps<{
   base: string
   client: Client
@@ -11,6 +12,7 @@ const props = defineProps<{
   version: number
   item: Obj
   fresh: boolean
+  time: number
 }>()
 const emit = defineEmits<{ fail: [error: unknown]; cancel: []; imported: [ticket: string] }>()
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
@@ -50,21 +52,33 @@ function reset() {
   error.value = ''
 }
 watch(entry, reset, { flush: 'sync' })
+function currentPreview() {
+  if (!review.value || review.value.expires * 1000 > Date.now()) return true
+  reset()
+  error.value = tr(
+    'Preview expired. Read the issue again before confirming.',
+    'La vista previa venció. Vuelve a leer la incidencia antes de confirmar.',
+  )
+  return false
+}
+watch(
+  () => props.time,
+  () => {
+    if (!saving.value) currentPreview()
+  },
+)
 let live = true
 onBeforeUnmount(() => (live = false))
 async function send(confirm: boolean) {
   if (!live || !ready.value) return
   const preview = review.value
-  if (confirm && (!accepted.value || !preview || preview.expires * 1000 <= Date.now())) return
+  if (confirm && (!accepted.value || !preview || !currentPreview())) return
   saving.value = true
   error.value = ''
   try {
     const body: Obj = { ...entry.value }
     if (confirm) Object.assign(body, { preview_digest: preview!.preview_digest, accepted: true })
-    const r = await props.client.post<Obj>(
-      props.base + '/tracker/imports' + (confirm ? '' : '/preview'),
-      body,
-    )
+    const r = await props.client.post<Obj>(props.base + '/tracker/imports' + (confirm ? '' : '/preview'), body)
     if (!live) return
     if (
       r.observed_revision !== body.observed_revision ||
@@ -93,10 +107,7 @@ async function send(confirm: boolean) {
       reset()
       error.value =
         e.status === 400
-          ? tr(
-              'Check the draft and remove sensitive data.',
-              'Revisa el borrador y elimina datos confidenciales.',
-            )
+          ? tr('Check the draft and remove sensitive data.', 'Revisa el borrador y elimina datos confidenciales.')
           : tr(
               'Check the connection and read this page again.',
               'Comprueba la conexión y vuelve a leer esta página.',
@@ -119,8 +130,7 @@ async function send(confirm: boolean) {
       }}
     </p>
     <label
-      >{{ tr('Local title', 'Título local')
-      }}<input maxlength="240" v-model="title" :disabled="saving" required
+      >{{ tr('Local title', 'Título local') }}<input maxlength="240" v-model="title" :disabled="saving" required
     /></label>
     <label
       >{{ tr('Local context', 'Contexto local')
@@ -137,7 +147,11 @@ async function send(confirm: boolean) {
     <p v-if="error" class="alert danger" role="alert">{{ error }}</p>
     <template v-if="review">
       <div class="selection">
-        <strong>{{ review.provider }} · {{ review.number }} · {{ review.state }}</strong>
+        <strong>{{ review.provider }} · {{ review.number }} · {{ labelFor(review.state, lang) }}</strong>
+        <span
+          >{{ tr('Confirm before', 'Confirma antes de') }} ·
+          {{ new Date(review.expires * 1000).toLocaleString(lang === 'en' ? 'en-US' : 'es-PE') }}</span
+        >
         <span class="mono break"
           >{{ tr('Observed revision', 'Revisión observada') }} · {{ review.observed_revision }}</span
         >

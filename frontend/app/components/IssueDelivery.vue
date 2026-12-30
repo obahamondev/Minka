@@ -105,7 +105,18 @@ async function submit() {
           )
         }}
       </p>
-      <small v-if="ticket.import" class="mono break">{{ ticket.import.observed_revision }}</small>
+      <p v-else-if="detail.blockers?.includes('tracker_refresh_required')" class="alert warning" role="status">
+        {{
+          tr(
+            'A recorded change still needs review. Verify access and sync this issue in Settings. The current revision stays locked.',
+            'Un cambio registrado sigue pendiente de revisión. Verifica el acceso y sincroniza esta incidencia en Configuración. La revisión vigente sigue bloqueada.',
+          )
+        }}
+      </p>
+      <template v-if="ticket.import">
+        <small>{{ tr('Imported revision', 'Revisión importada') }} · {{ wording(ticket.import.state) }}</small>
+        <small class="mono break">{{ ticket.import.observed_revision }}</small>
+      </template>
     </template>
     <template v-else-if="uncertain || requested">
       <p>
@@ -130,16 +141,11 @@ async function submit() {
                   'I reviewed the ticket and authorize publication on this tracker.',
                   'Revisé el ticket y autorizo su publicación en este gestor.',
                 )
-              : tr(
-                  'Read the tracker to reconcile this delivery.',
-                  'Leer el gestor para conciliar esta entrega.',
-                )
+              : tr('Read the tracker to reconcile this delivery.', 'Leer el gestor para conciliar esta entrega.')
           }}</label
         >
         <Button :disabled="!consent || pending || !fresh" @click="submit">{{
-          requested
-            ? tr('Publish this issue', 'Publicar esta incidencia')
-            : tr('Check receipt', 'Comprobar recibo')
+          requested ? tr('Publish this issue', 'Publicar esta incidencia') : tr('Check receipt', 'Comprobar recibo')
         }}</Button>
       </template>
       <span v-else class="muted">{{
