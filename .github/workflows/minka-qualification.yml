@@ -69,6 +69,13 @@ jobs:
           node-version: '24'
       - name: Synthesize and compare CDK templates without network or account
         run: bash ci/qualify-cdk.sh
+      - name: Preserve the two execution-blocked, account-neutral review plans
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: review-plans-${{ github.sha }}
+          path: ${{ runner.temp }}/plans/
+          if-no-files-found: error
+          retention-days: 7
   image:
     if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
     runs-on: ubuntu-24.04

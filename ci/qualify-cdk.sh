@@ -66,6 +66,18 @@ for revision in "$baseline" "$GITHUB_SHA"; do
   if [[ $revision == "$GITHUB_SHA" ]]; then
     run_test TestEvidenceStack | tee "$out/contracts.log"
     grep -q '^--- PASS: TestEvidenceStack ' "$out/contracts.log"
+    run_test TestOfflineRuntime | tee "$out/runtime.log" | grep -v '_PLAN_BYTES='
+    grep -q '^--- PASS: TestOfflineRuntime ' "$out/runtime.log"
+    install -d -m 0700 "$RUNNER_TEMP/plans"
+    for plan in CHECK SERVICE; do
+      expected=$(sed -n "s/^MINKA_${plan}_PLAN_SHA256=//p" "$out/runtime.log")
+      [[ $expected =~ ^[0-9a-f]{64}$ ]]
+      name="review-$plan.template.json"
+      sed -n "s/^MINKA_${plan}_PLAN_BYTES=//p" "$out/runtime.log" | base64 --decode > "$RUNNER_TEMP/plans/$name"
+      printf '%s  %s\n' "$expected" "$name" >> "$RUNNER_TEMP/plans/SHA256SUMS"
+    done
+    (cd "$RUNNER_TEMP/plans"; sha256sum --check --strict SHA256SUMS)
+    printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/plans/controller-commit.txt"
   fi
   run_test TestOfflineTemplate | tee "$dst/test.log"
   grep -q '^--- PASS: TestOfflineTemplate ' "$dst/test.log"
