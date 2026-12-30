@@ -182,7 +182,7 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 			return object(tx, t.Image.Archive)
 		}
 		return object(tx, t.Package)
-	case "evidence.json":
+	case "evidence.json", "aws-review.json":
 		events, err := j.history(tx, id)
 		if err != nil {
 			return nil, err
@@ -215,7 +215,7 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 			}
 			plan = &d
 		}
-		return json.MarshalIndent(struct {
+		evidence, err := json.MarshalIndent(struct {
 			Mode     string         `json:"mode"`
 			Ticket   Ticket         `json:"ticket"`
 			Events   []Event        `json:"events"`
@@ -223,6 +223,10 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 			Scope    string         `json:"scope"`
 			Delivery *Delivery      `json:"delivery,omitempty"`
 		}{Profile, t, events[:version], usage(), fmt.Sprintf("synthetic principals, local template, %d second loopback limit, no external release", int(releaseTTL.Seconds())), plan}, "", "  ")
+		if err != nil || name == "evidence.json" {
+			return evidence, err
+		}
+		return (&change{j: j, tx: tx}).cloudReview(t, events[version-1], evidence, plan)
 	}
 	return nil, sql.ErrNoRows
 }

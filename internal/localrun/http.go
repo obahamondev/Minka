@@ -346,7 +346,7 @@ func (wb *web) read(w http.ResponseWriter, r *http.Request, s session, route str
 			return
 		}
 		typ := "application/zip"
-		if parts[4] == "evidence.json" {
+		if parts[4] == "evidence.json" || parts[4] == "aws-review.json" {
 			typ = "application/json"
 		}
 		if parts[4] == "validation.oci.tar" {

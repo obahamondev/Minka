@@ -140,6 +140,11 @@ func TestLocalBrowserBoundary(t *testing.T) {
 		t.Fatal("ticket")
 	}
 	ref := scope + "artifacts/LAB-1/3/"
+	plan := ref + entry.Subject + "/aws-review.json"
+	do(none, plan, nil, 401, nil)
+	do(b, plan, nil, 403, nil)
+	do(a, ref+domain.Hash(nil)+"/aws-review.json", nil, 409, nil)
+	do(a, strings.Replace(plan, j.profile.Workspace, "other", 1), nil, 404, nil)
 	do(a, ref+domain.Hash(nil)+"/review.zip", nil, 409, nil)
 	res, z := do(b, ref+entry.Subject+"/review.zip", nil, 200, nil)
 	if res.Header.Get("X-Minka-SHA256") != domain.Hash(z) || entry.Ticket.Doc.Archive != domain.Hash(z) {
@@ -166,6 +171,7 @@ func TestLocalBrowserBoundary(t *testing.T) {
 		t.Fatal("stream not revoked", scanner.Err())
 	}
 	do(b, scope+"commands", cmd(entry.Ticket, "approve"), 401, nil)
+	do(b, plan, nil, 401, nil)
 	do(b, scope+"snapshot", nil, 401, nil)
 	do(a, scope+"snapshot", nil, 200, nil)
 	do(a, scope+"sources", testOp, 200, nil)

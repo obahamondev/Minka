@@ -94,6 +94,7 @@ func TestRealLocalLifecycle(t *testing.T) {
 	}
 	t.Logf("candidate %s, build %d ms, QA %d ms, %d passed, package %s", done.Candidate.Head, done.Build.DurationMS, done.QA.DurationMS, done.QA.Passed, done.Package)
 	checkValidation(t, e, done, output)
+	beforePlan := assertCloudExport(t, e.j, done)
 	if _, err = e.submit(ctx, creator, cmd(done, "release")); !errors.Is(err, domain.ErrDenied) {
 		t.Fatal("creator release", err)
 	}
@@ -137,6 +138,9 @@ func TestRealLocalLifecycle(t *testing.T) {
 	}
 	if _, err = e.j.download(ctx, id, after.Version, after.subject(), "evidence.json"); err != nil {
 		t.Fatal("closed service receipt", err)
+	}
+	if bytes.Equal(beforePlan, assertCloudExport(t, e.j, after)) || !bytes.Equal(beforePlan, assertCloudExport(t, e.j, done)) {
+		t.Fatal("review is not pinned to the immutable version")
 	}
 	modified := *after.Release
 	modified.At++
