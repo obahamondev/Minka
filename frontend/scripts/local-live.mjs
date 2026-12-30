@@ -356,11 +356,52 @@ export async function localJourney(bin, out) {
     log.evidence = sha(finalData)
     log.events = final.events.length
     log.http = final.ticket.launch.checks
+    await view(d, 'delivery')
+    await ui(d, 'delivery-local').click()
+    // Alter a single intercepted, synthetic read. Leave the journal intact.
+    // A fresh hash of the wrong decision must also fail the snapshot check.
+    const endpoint = await d.locator('[data-artifact="evidence.json"]').evaluate((a) => a.href)
+    assert.ok(endpoint.startsWith(origin + '/'))
+    const changed = structuredClone(final)
+    changed.ticket.release.actor = 'creator'
+    const swapped = Buffer.from(JSON.stringify(changed))
+    for (const [data, digest] of [
+      [finalData, sha(swapped)],
+      [swapped, sha(swapped)],
+    ]) {
+      await d.route(
+        endpoint,
+        (r) =>
+          r.fulfill({
+            status: 200,
+            headers: { 'Content-Type': 'application/json', 'X-Minka-SHA256': digest },
+            body: data,
+          }),
+        { times: 1 },
+      )
+      const seen = d.waitForResponse(endpoint)
+      await ui(d, 'trace-check').click()
+      await seen
+      await expect(ui(d, 'trace-failed')).toBeVisible()
+      await expect(ui(d, 'trace-digest')).toHaveCount(0)
+    }
+    await ui(d, 'trace-check').focus()
+    await d.keyboard.press('Enter')
+    await expect(ui(d, 'trace-digest')).toHaveText(log.evidence)
+    await observe(d, 'local-receipt')
+    await stage(c, 'rolled_back')
+    await ui(c, 'delivery-local').click()
+    await ui(c, 'trace-check').click()
+    await expect(ui(c, 'trace-digest')).toHaveText(log.evidence)
+    await expect(c.locator('.lr-check-trace')).toContainText('Recibo local verificado')
+    await observe(c, 'local-receipt-mobile-es')
+    await view(d, 'history')
     log.checks.push(
       'restart at release gate',
       'real loopback health',
       'mobile Spanish and light theme',
       'manual rollback and independent ECONNREFUSED',
+      'wrong checksum and changed reviewer rejected, original event log matches both roles',
     )
     await d.locator('[data-event="changes_requested"]').click()
     await expect(ui(d, 'latest')).toBeVisible()
@@ -445,6 +486,8 @@ export async function localJourney(bin, out) {
         'local-live',
         'local-mobile-es',
         'local-history',
+        'local-receipt',
+        'local-receipt-mobile-es',
       ])
     await writeFile(join(out, 'local-receipt.json'), JSON.stringify(log, null, 2) + '\n', { mode: 0o600 })
     console.log('Local journey', JSON.stringify({ ...log, accessibility: log.accessibility?.observations.length }))

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   ArrowRight,
   Box,
@@ -15,6 +15,7 @@ import {
   ShieldCheck,
 } from 'lucide-vue-next'
 import { short, providerName, type Entry } from '../local'
+import { checkReceipt } from '../localReceipt'
 import '../assets/local-delivery.css'
 
 const props = defineProps<{ entry: Entry; lang: 'en' | 'es'; download: (name: string) => string }>()
@@ -24,6 +25,35 @@ const p = computed(() => props.entry.delivery)
 const arm = computed(() => t.value.validation_image)
 const ci = computed(() => p.value?.matched_check)
 const aws = ref(false)
+const trace = ref<'ready' | 'checking' | 'failed' | 'verified'>('ready')
+const digest = ref('')
+let checking: AbortController | undefined
+function resetCheck() {
+  checking?.abort()
+  checking = undefined
+  trace.value = 'ready'
+  digest.value = ''
+}
+watch(() => props.entry.subject, resetCheck)
+onBeforeUnmount(resetCheck)
+async function verifyTrace() {
+  resetCheck()
+  const pending = new AbortController()
+  checking = pending
+  trace.value = 'checking'
+  const until = setTimeout(() => pending.abort(), 12000)
+  try {
+    const value = await checkReceipt(props.entry, props.download('evidence.json'), pending.signal)
+    if (checking !== pending) return
+    if (pending.signal.aborted) throw Error('timeout')
+    digest.value = value
+    trace.value = 'verified'
+  } catch {
+    if (checking === pending) trace.value = 'failed'
+  } finally {
+    clearTimeout(until)
+  }
+}
 const cloudBlocks = computed<Record<string, string>>(() => ({
   aws_identity: tr('Dedicated identity', 'Identidad dedicada'),
   private_network: tr('Private network', 'Red privada'),
@@ -35,6 +65,7 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
   service_image: tr('Service image', 'Imagen de servicio'),
 }))
 const endState = computed(() => {
+  if (t.value.launch.closed && t.value.problem) return tr('Stopped · inspect', 'Cerrado · revisar')
   if (t.value.launch.closed) return tr('Closed', 'Cerrado')
   if (t.value.stage === 'live') return tr('Healthy', 'Saludable')
   if (t.value.stage === 'closure_unconfirmed') return tr('Check port', 'Verificar puerto')
@@ -81,15 +112,26 @@ const path = computed(() => [
           <h2>{{ tr('Local service', 'Servicio local') }}</h2>
           <p class="lr-dim">{{ tr('One private port · 180 s maximum', 'Un puerto privado · máximo 180 s') }}</p>
         </div>
-        <span class="lr-chip" data-ui="delivery-health" :class="{ good: t.launch.closed || t.stage === 'live' }">{{
-          endState
-        }}</span>
+        <span
+          class="lr-chip"
+          data-ui="delivery-health"
+          :class="{ good: (t.launch.closed && !t.problem) || t.stage === 'live' }"
+          >{{ endState }}</span
+        >
         <div class="lr-span">
           <div v-if="t.launch.checks?.length" class="lr-group">
             <span v-for="c in t.launch.checks" :key="c.request" class="lr-chip mono"
               ><Check :size="13" class="lr-good" />{{ c.request }} <b>{{ c.status }}</b></span
             >
           </div>
+          <p v-else-if="t.launch.closed || t.problem" class="lr-warning">
+            {{
+              tr(
+                'The full HTTP check is missing. Inspect activity before another attempt.',
+                'Falta la prueba HTTP completa. Revisa la actividad antes de volver a intentar.',
+              )
+            }}
+          </p>
           <p v-else class="lr-dim">
             {{
               tr(
@@ -98,6 +140,61 @@ const path = computed(() => [
               )
             }}
           </p>
+          <div
+            v-if="
+              entry.current &&
+              p &&
+              arm &&
+              t.stage === 'rolled_back' &&
+              t.launch.closed &&
+              !t.problem &&
+              t.launch.checks?.length === 3
+            "
+            class="lr-check-trace"
+          >
+            <button
+              type="button"
+              class="lr-link"
+              data-ui="trace-check"
+              :disabled="trace === 'checking'"
+              @click="verifyTrace"
+            >
+              <ShieldCheck :size="16" aria-hidden="true" />
+              {{
+                trace === 'checking'
+                  ? tr('Checking receipt…', 'Verificando recibo…')
+                  : trace === 'verified'
+                    ? tr('Check again', 'Volver a verificar')
+                    : tr('Verify receipt', 'Verificar recibo')
+              }}
+            </button>
+            <div role="status" aria-live="polite" aria-atomic="true">
+              <p v-if="trace === 'failed'" class="lr-warning" data-ui="trace-failed">
+                {{
+                  tr(
+                    'Verification failed. Check the current version and connection before sharing.',
+                    'Falló la verificación. Comprueba la versión actual y la conexión antes de compartir.',
+                  )
+                }}
+              </p>
+              <template v-if="trace === 'verified'">
+                <b class="lr-good">{{ tr('Local receipt matches', 'Recibo local verificado') }}</b>
+                <p>
+                  {{ t.id }} · r{{ t.revision }} · {{ entry.events.length }} {{ tr('events', 'eventos') }} ·
+                  {{ tr('2 approvals', '2 aprobaciones') }} · QA 3/3 · {{ tr('Port closed', 'Puerto cerrado') }}
+                </p>
+                <p class="lr-dim">
+                  {{
+                    tr(
+                      'Compare this SHA-256 with the downloaded event log. This checks local data only.',
+                      'Compara este SHA-256 con el registro descargado. Solo se comprueban datos locales.',
+                    )
+                  }}
+                </p>
+                <code class="mono" data-ui="trace-digest">{{ digest }}</code>
+              </template>
+            </div>
+          </div>
           <details v-if="t.package" class="lr-proof">
             <summary>{{ tr('Inspect exact inputs', 'Inspeccionar las entradas') }}</summary>
             <p v-if="request">
@@ -110,6 +207,8 @@ const path = computed(() => [
             <code>{{ t.candidate?.Head }}</code>
             <p>QA</p>
             <code>{{ t.design.test_hash }}</code>
+            <p v-if="arm">{{ tr('QA image', 'Imagen de QA') }} · OCI</p>
+            <code v-if="arm">{{ arm.manifest }}</code>
             <p>package.zip</p>
             <code>{{ t.package }}</code>
             <p v-if="t.release">{{ tr('Launch decision', 'Decisión de inicio') }}</p>

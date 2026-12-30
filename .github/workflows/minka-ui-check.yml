@@ -83,6 +83,7 @@ jobs:
             frontend/test-results/PILOT-42.html
             frontend/test-results/pilot-browser.json
             frontend/test-results/evidence.json
+            frontend/test-results/local-receipt.json
             frontend/test-results/SHA256SUMS
           if-no-files-found: error
           retention-days: 7

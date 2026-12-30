@@ -107,6 +107,23 @@
 .lr-package .lr-link {
   min-height: 36px;
 }
+.lr-check-trace {
+  padding: 4px 12px;
+  border-radius: 10px;
+  background: var(--lr-tint);
+}
+.lr-check-trace [role='status']:not(:empty) {
+  display: grid;
+  gap: 6px;
+  padding: 5px 0 9px;
+}
+.lr-check-trace code {
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.lr-delivery .lr-check-trace p {
+  font-size: 13px;
+}
 .lr-matched {
   padding: 12px;
   display: grid;

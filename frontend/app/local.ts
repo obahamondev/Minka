@@ -156,6 +156,8 @@ export type Entry = {
     action: string
     stage: string
     hash: string
+    previous?: string
+    subject: string
   }>
   technical: string
   functional: string
