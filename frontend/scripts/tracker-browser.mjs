@@ -1,0 +1,155 @@
+// Runs only from TestTrackerBrowserImport. No external provider or real grant.
+// Never print the command, session, user data or HTTP bodies on failure.
+import { readFileSync } from 'node:fs'
+import { chromium, expect } from '@playwright/test'
+import assert from 'node:assert/strict'
+
+const trace = { step: 'boot' }
+let browser
+try {
+  const buf = readFileSync(0, 'utf8')
+  const input = JSON.parse(buf)
+  assert.match(input.origin, /^https:\/\/127\.0\.0\.1:\d+$/)
+  assert.match(input.pin, /^[A-Za-z0-9+/]{43}=$/)
+  let violations = 0
+  browser = await chromium.launch({
+    headless: true,
+    chromiumSandbox: true,
+    executablePath: process.env.CHROMIUM_BIN,
+    args: ['--ignore-certificate-errors-spki-list=' + input.pin],
+  })
+  const ctx = await browser.newContext({ viewport: { width: 1320, height: 900 }, serviceWorkers: 'block' })
+  const page = await ctx.newPage()
+  page.setDefaultTimeout(9500)
+  page.on('pageerror', () => violations++)
+  await ctx.route('**/*', (r) => {
+    if (
+      r
+        .request()
+        .url()
+        .startsWith(input.origin + '/')
+    )
+      return r.continue()
+    violations++
+    return r.abort()
+  })
+  const button = (name, root = page) => root.getByRole('button', { name, exact: true })
+  trace.step = 'signin'
+  await page.goto(input.origin + '/', { waitUntil: 'domcontentloaded' })
+  await page.getByLabel('Username').fill(input.name)
+  await page.getByLabel('Password').fill(input.credential)
+  await button('Sign in').click()
+  trace.step = 'settings'
+  await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+  const setup = page.getByTestId('setup-journey')
+  await expect(setup).toHaveAttribute('data-step', 'configure_project')
+  await button('Review setup', setup).click()
+  trace.step = 'select-reader'
+  const binding = page.locator('.binding')
+  await binding.locator('select').first().selectOption('github')
+  trace.step = 'select-grant'
+  await binding.getByLabel('Approved connection').selectOption('test-reader')
+  trace.step = 'scope'
+  await expect(binding).toContainText('Read only')
+  await expect(page.getByLabel('Repository owner/name')).toHaveValue('example/catalog')
+  trace.step = 'pin-policy'
+  await button('Pin policy').click()
+  const link = page.locator('#setup-tracker')
+  await expect(button('Verify connection', link)).toBeEnabled()
+  await expect(button('Sync issues', link)).toHaveCount(0)
+  trace.step = 'verify-read'
+  await button('Verify connection', link).click()
+  await expect(link).toContainText('Read only')
+  await expect(button('Sync issues', link)).toBeDisabled()
+  const sync = async () => {
+    const check = link.getByRole('checkbox', { name: /Read one provider page/ })
+    await check.check()
+    await button('Sync issues', link).click()
+  }
+  trace.step = 'issue-sync'
+  await sync()
+  await expect(link).toContainText('Readiness for catalog')
+  await expect(link).not.toContainText('Excluded provider text')
+  trace.step = 'import-issue'
+  await button('Import issue', link).click()
+  const editor = link.locator('.intake')
+  await editor.getByLabel('Local title').fill('Check readiness')
+  await editor.getByLabel('Local context').fill('A synthetic service needs an explicit health contract.')
+  await editor.getByLabel(/Requirements/).fill('Expose a GET readiness response.')
+  await editor.getByLabel(/Acceptance criteria/).fill('GET responds 200\nOther methods respond 405')
+  await button('Preview import', editor).click()
+  const confirm = button('Confirm import', editor)
+  await expect(confirm).toBeDisabled()
+  trace.step = 'preview-reset'
+  const title = editor.getByLabel('Local title')
+  await title.fill('Verify readiness response')
+  await expect(confirm).toHaveCount(0)
+  await button('Preview import', editor).click()
+  await editor.getByRole('checkbox').check()
+  trace.step = 'accept-once'
+  await page.evaluate(() => {
+    const send = window.fetch.bind(window)
+    window.fetch = async (url, init) => {
+      const response = await send(url, init)
+      if (String(url).endsWith('/tracker/imports') && init?.method === 'POST' && response.ok) {
+        window.fetch = send
+        const data = await response.clone().json()
+        const replay = await send(url, init)
+        const headers = new Headers(init.headers)
+        headers.set('Idempotency-Key', crypto.randomUUID())
+        const duplicate = await send(url, { ...init, headers })
+        window.importObservation = {
+          accepted: response.status,
+          conflict: duplicate.status,
+          ticket: data.ticket,
+          replayed:
+            replay.ok &&
+            (await replay.json()).ticket === data.ticket &&
+            data.tracker_write === false &&
+            data.execution_authorized === false,
+        }
+      }
+      return response
+    }
+  })
+  await confirm.click()
+  trace.step = 'admission'
+  const inspector = page.locator('.inspector')
+  await expect(inspector.locator('h2')).toHaveText('Verify readiness response')
+  await expect(page.locator('.kanban-ticket')).toHaveCount(1)
+  await expect(page.locator('.kanban-col')).toHaveCount(7)
+  await expect(inspector.locator('[data-blocker="worker_not_authorized"]')).toBeVisible()
+  const data = await page.evaluate(() => window.importObservation)
+  assert.ok(data.replayed)
+  assert.equal(data.conflict, 409)
+  Object.assign(trace, data)
+  await button('Close inspector').click()
+  trace.step = 'durable-link'
+  await button('Settings').click()
+  await expect(button('Inspect ticket', link)).toBeVisible()
+  await expect(button('Import issue', link)).toHaveCount(0)
+  trace.step = 'changed-upstream'
+  await sync()
+  await expect(link).toContainText('Review required')
+  await expect(link).toContainText('Revised acceptance in source')
+  await expect(button('Import issue', link)).toHaveCount(0)
+  trace.step = 'revoke-reader'
+  await sync()
+  await expect(link).toContainText('Access is unavailable')
+  await expect(button('Import issue', link)).toHaveCount(0)
+  await expect(button('Sync issues', link)).toHaveCount(0)
+  trace.step = 'preserved-review'
+  await button('Board').click()
+  await page.locator('.kanban-ticket').first().click()
+  await expect(inspector.locator('h2')).toHaveText('Verify readiness response')
+  await expect(inspector.locator('[data-blocker="tracker_refresh_required"]')).toBeVisible()
+  await expect(inspector).toContainText('A recorded change still needs review')
+  await expect(inspector).not.toContainText('Revised acceptance in source')
+  assert.equal(violations, 0)
+  trace.step = 'complete'
+} catch {
+  process.exitCode = 1
+} finally {
+  await browser?.close()
+  process.stdout.write(JSON.stringify(trace))
+}
