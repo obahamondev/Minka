@@ -41,10 +41,11 @@ var suites = map[string]suiteContract{
 	},
 	"qualification": {
 		".github/workflows/minka-qualification.yml",
-		[]string{"ci/qualify-image.sh", "ci/qualify-cdk.sh", "ci/qualify-template.go.txt", "ci/qualify-scan.sh", "ci/prepare-operator.sh", "ci/check-console.go", "Dockerfile", ".dockerignore", "frontend/scripts/bundle.mjs", "frontend/scripts/pilot.mjs", "ci/qualify-cdk.sha256"},
+		[]string{"ci/qualify-image.sh", "ci/qualify-arm.sh", "ci/qualify-cdk.sh", "ci/qualify-template.go.txt", "ci/qualify-scan.sh", "ci/prepare-operator.sh", "ci/check-console.go", "Dockerfile", ".dockerignore", "frontend/scripts/bundle.mjs", "frontend/scripts/pilot.mjs", "ci/qualify-cdk.sha256"},
 		[]requiredJob{
 			{"race", []string{"Pin the revision and verify locked Go modules", "Verify the controller under the Go race detector"}},
-			{"template", []string{"Synthesize and compare CDK templates without network or account"}},
+			{"template", []string{"Synthesize and compare CDK templates without network or account", "Preserve the two execution-blocked, account-neutral review plans"}},
+			{"arm-validation", []string{"Rebuild, scan and run the isolated ARM64 acceptance image", "Preserve ARM64 aggregate checks without executable content"}},
 			{"image", []string{"Rebuild console, static executable and offline image twice", "Scan only the local archive and produce the software inventory", "Preserve the inventory and aggregate results"}},
 		},
 	},

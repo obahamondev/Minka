@@ -12,7 +12,7 @@ import "embed"
 //go:embed frontend/scripts/pilot.mjs frontend/scripts/verify-pilot.mjs internal/portable/history/pilot-42.json
 //go:embed .github/workflows/minka-native-check.yml ci/package-operator.sh ci/check-console.go
 //go:embed .github/workflows/minka-vercel-catalog.yml ci/catalog-release.py cmd/minka-catalog/check_smoke.go
-//go:embed .github/workflows/minka-qualification.yml ci/qualify-image.sh ci/qualify-cdk.sh ci/qualify-template.go.txt ci/qualify-scan.sh
+//go:embed .github/workflows/minka-qualification.yml ci/qualify-image.sh ci/qualify-cdk.sh ci/qualify-template.go.txt ci/qualify-scan.sh ci/qualify-arm.sh
 //go:embed Dockerfile .dockerignore ci/prepare-operator.sh frontend/scripts/bundle.mjs ci/qualify-cdk.sha256
 var integrationFiles embed.FS
 
