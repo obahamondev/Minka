@@ -2,14 +2,14 @@
 
 **Open Start.command** in the extracted folder. From Terminal in that folder, run `bash Start.command`. Use `bash Start.command --fresh` for a clean temporary run. No login, account, tunnel or cloud spending. Keep Terminal open. Use only synthetic data.
 
-Requires macOS 14+, the exact native Go version in version.json and Git in /usr/bin. This private build has local code signatures and no Apple notarization. Verify the ZIP SHA-256 against the independent delivery record first. Do not override Gatekeeper or install a certificate. If a download is blocked, open the verified local build on the original Mac.
+Requires macOS 14+ and Git in /usr/bin. The official Go 1.26.12 compiler is bundled, verified and expanded in a private temporary directory for this session. It leaves the installed Go and shell profile untouched. This personal build has local code signatures and no Apple notarization. Verify the ZIP SHA-256 against the independent delivery record first. Keep Gatekeeper and certificate settings unchanged. If a download is blocked, open the verified local build on the original Mac.
 
 ## Three minutes
 
-1. **0:00 · Creator ⌘1.** Describe the problem. “A client needs a reliable readiness signal. Before code runs, can we make the contract, tests and reviewer explicit?” Preview the default GET /pulse request. Confirm the new ticket.
+1. **0:00 · Creator ⌘1.** “A client needs a reliable readiness signal. What exactly will a reviewer accept?” Open Sources → GitHub Issues → connect the synthetic reader → preview → confirm. For a direct local request, leave the defaults GET /pulse and healthy. Either path creates a private ticket. No GitHub login or external write.
 2. **0:35 · Reviewer ⌘2.** Inspect the proposed contract, architecture, data boundary and technical document. Show the three independently defined checks. Approve the displayed revision and digest. Only this synthetic principal can accept the request.
-3. **1:15 · Inspect.** Show the source change and compare the commit in Build and QA. The local generator accepts only bounded literals. Go really compiles and runs independent tests. Zero model tokens, dollar cost unmeasured. Watch the event history in the other session.
-4. **2:00 · Release.** Check the package digest and approve the separate local launch. The service binds a private loopback port for up to three minutes. Check the success, method refusal and missing path results. Roll back, show the closed listener and audit events. “This signature of work makes the review inspectable. It does not establish production readiness.”
+3. **1:15 · Inspect.** Show the small diff, the matching commit in Build and QA, and the independent tests locked before development. The bounded Go template uses zero model tokens. Dollar cost is unmeasured. In Delivery compare the ARM64 test image to archived CI. A different image gets no credit. The AWS plan shows the remaining gates and an illustrative compute cost.
+4. **2:00 · Release.** Approve the separate local launch. The service binds a private loopback port for up to three minutes. Check HTTP 200, 405 and 404. Roll back and show the closed listener and audit events. “Moving fast only helps when a reviewer can see what changed, which checks ran and what we can undo.”
 
 **Stop** with ⌘Q or Ctrl+C. Reopen the same command to resume the default SQLite workspace. A restart never republishes a service. After an interruption inspect the checkpoint before retrying. **Verify** with `bash Start.command --verify`. **Rehearse** with `bash Start.command --check` in a new temporary workspace. Both sessions are synthetic, with separate cookies within the same app. These roles exercise the policy and do not establish approval by two real people. No Codex request, external issue, AWS grant or production release can originate from this profile.
 
@@ -17,10 +17,10 @@ Requires macOS 14+, the exact native Go version in version.json and Git in /usr/
 
 ## Español
 
-**Abre Start.command** en la carpeta descomprimida. También puedes ejecutar `bash Start.command`. Para una sesión temporal vacía usa `bash Start.command --fresh`. Deja Terminal abierta. Se necesitan macOS 14+, el Go de version.json y Git. Comprueba primero el SHA-256 del ZIP. Si macOS bloquea una descarga, utiliza la copia local verificada. Conserva Gatekeeper y el llavero sin cambios.
+**Abre Start.command** en la carpeta descomprimida. También puedes ejecutar `bash Start.command`. Para una sesión temporal vacía usa `bash Start.command --fresh`. Deja Terminal abierta. Se necesitan macOS 14+ y Git. El paquete incluye el compilador oficial Go 1.26.12 y lo usa temporalmente sin cambiar el Go instalado. Comprueba primero el SHA-256 del ZIP. Si macOS bloquea una descarga, utiliza la copia local verificada. Conserva Gatekeeper y el llavero sin cambios.
 
-- **⌘1 Creador.** Elige ES. Previsualiza GET /pulse y confirma el ticket.
+- **⌘1 Creador.** Elige Español. En Fuentes abre GitHub Issues, conecta el lector sintético, previsualiza y confirma. Para un ticket directo usa GET /pulse y healthy. No hay acceso a una cuenta externa.
 - **⌘2 Revisor.** Lee el contrato y sus tres pruebas. Comprueba revisión y huella antes de aprobar. Revisa el código, el SHA de compilación y el de QA.
-- **Publicación local.** Revisa el paquete, autoriza la prueba de tres minutos y verifica 200, 405 y 404. Revierte y muestra el cierre del puerto y la historia. Los roles son sintéticos. El generador local es determinista. La compilación, las pruebas y el proceso local son reales. El coste en USD queda sin medir.
+- **Entrega.** Comprueba si la imagen ARM64 de QA coincide con la evidencia de CI archivada. El plan de AWS muestra requisitos pendientes, sin efectuar gastos. Autoriza el inicio local y verifica 200, 405 y 404. Revierte y muestra el cierre del puerto y la historia. Los roles son sintéticos. La compilación, las pruebas y el proceso local son reales. El costo en USD queda sin medir.
 - **Salir y volver.** Usa ⌘Q o Ctrl+C. Vuelve a abrir el comando para recuperar los datos persistentes. Tras un corte, revisa el último paso confirmado antes de reintentar. `--verify` comprueba el paquete y `--check` ejecuta la autoprueba aislada.
 - **Limpieza.** Con la app cerrada, archiva los datos si quieres conservarlos. Envía a la papelera solo `~/Library/Application Support/Minka Local` o, para pruebas temporales, la ruta específica que indicó Terminal. Mantén las otras instalaciones.

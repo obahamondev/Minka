@@ -2,7 +2,9 @@ package localrun
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -15,6 +17,27 @@ import (
 // Never read CI claims from a ticket, writable browser setting or network.
 // These checks are offline consistency checks, not an online attestation.
 var HostedArchive string
+
+// Inspect emits only the strictly parsed public records for this build.
+// It opens neither an installation nor a network connection.
+func Inspect(out io.Writer) error {
+	rev, err := revision()
+	if err != nil {
+		return err
+	}
+	b, err := archivedChecks(HostedArchive, rev)
+	if err != nil {
+		return err
+	}
+	doc := map[string]any{"controller": rev, "mode": "offline", "live_verified": false, "cloud_authorized": false}
+	if b != nil {
+		doc["qualification"] = b.Qualification
+		doc["validation"] = b.Task
+	}
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(doc)
+}
 
 type scanSummary struct {
 	Tool     string    `json:"trivy"`

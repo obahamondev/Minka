@@ -14,7 +14,8 @@ for f in bin/minka bin/MinkaDesk; do
 done
 /usr/bin/shasum -a 256 -c SHA256SUMS >/dev/null || fail 'Integrity error. Reopen the original package / Error de integridad. Abre el paquete original'
 case "${1:-}" in
- --verify) exec ./bin/minka version ;;
+ --verify) ./bin/minka local -inspect | /usr/bin/cmp -s - evidence.json || fail 'Evidence mismatch / Evidencia inconsistente'
+           exec ./bin/minka version ;;
  --check)
   root="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/minka-local-check-XXXXXXXX")"
   printf 'Synthetic self-check / Autoprueba sintética\n%s\n' "$root"
@@ -34,6 +35,18 @@ case "${1:-}" in
 esac
 [[ ! -L "$root" ]] || fail 'Unsafe state directory / Directorio de datos no seguro'
 printf 'Minka · ⌘1 Creator · ⌘2 Reviewer · ⌘Q Quit / Salir\n'
-exec /usr/bin/env -i HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" USER="${USER:-}" LOGNAME="${LOGNAME:-}" \
-  LANG=en_US.UTF-8 PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+# One pinned official compiler. No installation, package manager, persistent
+# environment, shell profile, personal Go cache or dependency download.
+archive="$PWD/bin/go1.26.12.darwin-arm64.tar.gz"
+hash=8b4ad658d0e26c675a8ea1577dd19720e0abaa71d1b74745fb780e271889674d
+[[ -f "$archive" && ! -L "$archive" && "$(/usr/bin/shasum -a 256 "$archive" | cut -d' ' -f1)" = "$hash" ]] || fail 'Compiler integrity / Integridad del compilador'
+runtime="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/minka-go-XXXXXXXX")"
+cleanup() {
+  [[ "$runtime" = /*/minka-go-???????? && ! -L "$runtime" ]] || return 1
+  /bin/rm -rf -- "$runtime"
+}
+trap cleanup EXIT
+/usr/bin/tar -xzf "$archive" -C "$runtime"
+/usr/bin/env -i HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" USER="${USER:-}" LOGNAME="${LOGNAME:-}" \
+  LANG=en_US.UTF-8 PATH="$runtime/go/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
   "$PWD/bin/minka" local -state "$root" ${args[@]+"${args[@]}"}
