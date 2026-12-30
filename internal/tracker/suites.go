@@ -37,7 +37,11 @@ var suites = map[string]suiteContract{
 		[]string{".github/workflows/minka-ci.yml", "ci/check-catalog-policies.sh", "ci/check-postgres.sh"},
 		[]requiredJob{
 			{"checks / checks", []string{"Bind to the invoking workflow commit", "Verify locked sources, compile and run the required suite"}},
-			{"Verify private catalog policies on disposable PostgreSQL", []string{"Exercise owner and cross-user database and file policy boundaries", "Verify controller storage parity and round trip over local TLS"}},
+			{"Verify private catalog policies on disposable PostgreSQL", []string{
+				"Exercise owner and cross-user database and file policy boundaries",
+				"Verify controller storage parity and round trip over local TLS",
+				"Verify AWS delivery contracts without credentials",
+			}},
 		},
 	},
 	"qualification": {

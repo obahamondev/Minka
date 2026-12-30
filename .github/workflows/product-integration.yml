@@ -46,3 +46,18 @@ jobs:
           go mod download
           go mod verify
           GOPROXY=off bash ci/check-postgres.sh
+      - name: Verify AWS delivery contracts without credentials
+        working-directory: integrations/aws
+        env:
+          GOTOOLCHAIN: local
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_CONFIG_FILE: /dev/null
+          AWS_SHARED_CREDENTIALS_FILE: /dev/null
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go mod download
+          go mod verify
+          GOPROXY=off go vet -mod=readonly ./...
+          GOPROXY=off go test -mod=readonly -count=1 -v ./...
+          git diff --exit-code -- go.mod go.sum
