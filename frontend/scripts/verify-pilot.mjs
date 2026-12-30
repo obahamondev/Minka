@@ -132,6 +132,57 @@ export async function checkPilot(browser, bin, root, out) {
       await expect(viewer.locator('a[href$="/job/' + job + '"]')).toHaveCount(1)
     await capture('pilot-qa')
     await auditPage(page, 'pilot-qa')
+    const handler = await read('pilot/main.go.txt')
+    const suite = await read('../pilots/PILOT-42/main_test.go')
+    for (const ac of h.Criteria) {
+      const button = viewer.locator('[data-case="' + ac.ID + '"]')
+      await button.press('Enter')
+      const selected = viewer.locator('#case-' + ac.ID)
+      await expect(selected).toBeVisible()
+      await expect(viewer.locator('.pj-trace:visible')).toHaveCount(1)
+      assert.equal(new URL(page.url()).hash, '#qa/' + ac.ID)
+      for (const [i, file, text] of [
+        [0, 'main.go', handler],
+        [1, 'main_test.go', suite],
+      ]) {
+        const href = await selected.locator('a').nth(i).getAttribute('href')
+        const [, a, b] = /#L(\d+)-L(\d+)$/.exec(href)
+        assert.equal(
+          href,
+          'https://github.com/obahamondev/Minka/blob/' +
+            h.SHA +
+            '/pilots/PILOT-42/' +
+            file +
+            '#L' +
+            a +
+            '-L' +
+            b,
+        )
+        const excerpt = await selected.locator('pre code').nth(i).textContent()
+        assert.equal(
+          excerpt,
+          text
+            .split('\n')
+            .slice(Number(a) - 1, Number(b))
+            .join('\n'),
+        )
+        if (i === 1) {
+          assert.ok(excerpt.startsWith('func ' + ac.Check + '('))
+          assert.ok(excerpt.includes(ac.ID))
+        } else
+          assert.ok(
+            excerpt.includes(
+              { 'AC-01': 'StatusOK', 'AC-02': 'StatusMethodNotAllowed', 'AC-03': 'NotFound' }[ac.ID],
+            ),
+          )
+      }
+      if (ac.ID === 'AC-02') {
+        await capture('pilot-trace')
+        await auditPage(page, 'pilot-trace')
+      }
+    }
+    await page.locator('[data-case="AC-03"]').press('Space')
+    await expect(viewer.locator('.pj-trace:visible')).toHaveCount(0)
     await page.locator('[data-offline-tests] summary').press('Space')
     const testBody = await page.locator('[data-offline-tests] pre code').textContent()
     assert.equal(testBody, await read('../pilots/PILOT-42/main_test.go'))
@@ -139,6 +190,10 @@ export async function checkPilot(browser, bin, root, out) {
     await page.locator('[data-offline-tests] summary').press('Space')
     await page.locator('[data-pilot-next]').click()
     await page.locator('[data-pilot-times] summary').press('Enter')
+    await expect(page.locator('.pj-periods rect')).toHaveCount(4)
+    await expect(page.locator('.pj-periods .measured')).toHaveCount(2)
+    await expect(page.locator('[data-pilot-times]')).toContainText('154.6 s')
+    await expect(page.locator('[data-pilot-times]')).toContainText('49.5 s')
     for (const point of [
       h.Spec.Started,
       h.Spec.Completed,
@@ -150,6 +205,14 @@ export async function checkPilot(browser, bin, root, out) {
     await page.locator('[data-pilot-times] summary').press('Enter')
     await page.locator('[data-pilot-tamper]').press('Space')
     await expect(page.locator('[data-integrity]')).toHaveAttribute('data-integrity', 'rejected')
+    const pins = viewer.locator('[data-verified-files] code')
+    const mutated = projection.stdout.replace('"Tokens": 1373,', '"Tokens": 1374,')
+    assert.notEqual(mutated, projection.stdout)
+    assert.deepEqual(
+      await pins.evaluateAll((xs) => xs.map((x) => x.title)),
+      [projection.stdout, handler, suite, mutated].map((v) => 'sha256:' + digest(v)),
+    )
+    await expect(viewer.locator('[data-verified-files]')).toContainText('1,374')
     await expect(viewer).toContainText('Release stays closed')
     const [download] = await Promise.all([page.waitForEvent('download'), page.locator('a[download]').click()])
     assert.equal(await read(await download.path()), projection.stdout)
@@ -166,6 +229,10 @@ export async function checkPilot(browser, bin, root, out) {
     await capture('pilot-mobile-es')
     await auditPage(page, 'pilot-mobile-es')
     await page.setViewportSize({ width: 320, height: 740 })
+    await page.goto(url + '#qa/AC-02')
+    await expect(page.locator('#case-AC-02')).toContainText('TestMethod')
+    await expect(page.locator('[data-case="AC-02"]')).toHaveAttribute('aria-expanded', 'true')
+    await noOverflow()
     for (const name of ['ticket', 'design', 'approval', 'development', 'qa', 'evidence']) {
       await page.locator('[data-step="' + name + '"]').click()
       await noOverflow()
@@ -253,6 +320,10 @@ export async function checkPilot(browser, bin, root, out) {
       'keyboard review shortcuts',
       'two directions in the design',
       'exact offline test source',
+      'three criteria map to exact candidate and acceptance source lines',
+      'QA deep link at 320px',
+      'browser hashes the source, independent tests, original and one-token mutation',
+      'four intervals keep unknown time separate from model turns',
       'receipt intervals',
       'inert fallback with JavaScript disabled',
       'readable fallback colors and mobile digest wrapping',

@@ -20,6 +20,7 @@ assert.equal(receipt.Candidate, 'sha256:' + sha(await readFile('pilot/main.go.tx
 const testFile = 'pilots/PILOT-42/main_test.go'
 const testSHA = sha(await readFile('../' + testFile))
 assert.equal(testSHA, '36668047fc41166469242b3e1f3eddb12607378605ff2391e86f753d9d44f090')
+assert.ok((await readFile('pilot/integrity.ts', 'utf8')).includes("testDigest = 'sha256:" + testSHA + "'"))
 assert.ok(
   (await readFile('../.github/workflows/pilot-portable.yml', 'utf8'))
     .split('\n')

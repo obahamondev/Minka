@@ -17,6 +17,21 @@ import { linkInProject, matchesRevision, readRevision, revisionHref } from '../a
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, safeReview, authorizationTarget, issueURL, receiptLinks } from '../app/api.ts'
+import { checkBundle } from '../pilot/integrity.ts'
+
+test('The offline review rejects any substituted report, implementation or QA input', async () => {
+  const read = path => readFile(new URL(path, import.meta.url), 'utf8')
+  const files = await Promise.all([
+    read('../../internal/portable/history/pilot-42.json'),
+    read('../pilot/main.go.txt'),
+    read('../../pilots/PILOT-42/main_test.go'),
+  ])
+  assert.ok(await checkBundle(...files))
+  for (const [i, body] of files.entries()) {
+    const changed = files.with(i, body.slice(0, -1) + ' ')
+    assert.equal(await checkBundle(...changed), null)
+  }
+})
 
 test('A link refusal rechecks only the current session, never the password or the provider', async (t) => {
   let response

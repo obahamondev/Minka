@@ -24,7 +24,7 @@ import {
   TicketCheck,
   X,
 } from 'lucide-vue-next'
-import { historyDigest, verifyReport } from './integrity'
+import { checkBundle, historyDigest } from './integrity'
 import report from '../../internal/portable/history/pilot-42.json'
 import projection from '../../internal/portable/history/pilot-42.json?raw'
 import candidate from './main.go.txt?raw'
@@ -58,6 +58,28 @@ const elapsed = (v: { Started: string; Completed: string }) => Date.parse(v.Comp
 const duration = (ms: number) =>
   (ms / 1000).toLocaleString(locale.value, { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' s'
 const measured = elapsed(report.Spec) + elapsed(report.Development)
+const started = Date.parse(report.Spec.Started)
+const span = Date.parse(report.Completed) - started
+const interval = (a: string, b: string) => Date.parse(b) - Date.parse(a)
+const periods = computed(
+  () =>
+    [
+      [tr('Design', 'Diseño'), report.Spec.Started, report.Spec.Completed, report.Spec.Tokens],
+      [tr('Between turns', 'Entre turnos'), report.Spec.Completed, report.Development.Started, null],
+      [
+        tr('Development', 'Desarrollo'),
+        report.Development.Started,
+        report.Development.Completed,
+        report.Development.Tokens,
+      ],
+      [
+        tr('Until checks finished', 'Hasta el fin de QA y build'),
+        report.Development.Completed,
+        report.Completed,
+        null,
+      ],
+    ] as const,
+)
 const active = ref(0)
 const tab = ref(0)
 const exact = ref(false)
@@ -68,17 +90,13 @@ const source = repo + '/blob/' + report.SHA + '/pilots/PILOT-42/'
 const testURL = source + 'main_test.go'
 const jobURL = repo + '/actions/runs/' + report.Run + '/job/'
 const verdict = ref<'idle' | 'checking' | 'rejected' | 'blocked'>('idle')
+const proof = ref<Awaited<ReturnType<typeof checkBundle>>>(null)
 async function tamperTest() {
   verdict.value = 'checking'
-  const copy = projection.replace(
-    '"Tokens": ' + report.Tokens + ',',
-    '"Tokens": ' + (report.Tokens + 1) + ',',
-  )
+  proof.value = null
   try {
-    verdict.value =
-      copy !== projection && (await verifyReport(projection)) && !(await verifyReport(copy))
-        ? 'rejected'
-        : 'blocked'
+    proof.value = await checkBundle(projection, candidate, checks)
+    verdict.value = proof.value ? 'rejected' : 'blocked'
   } catch {
     verdict.value = 'blocked'
   }
@@ -113,13 +131,29 @@ const tabs = computed(() => [
 const keys = ['ticket', 'design', 'approval', 'development', 'qa', 'evidence'] as const
 const sections = ['functional', 'architecture', 'data', 'spec'] as const
 const design = report.Design
-const timings = computed(
-  () =>
-    [
-      [tr('Design', 'Diseño'), report.Spec],
-      [tr('Development', 'Desarrollo'), report.Development],
-    ] as const,
-)
+// These line ranges refer only to the two digest-pinned files in this pilot.
+// They are a reading guide, never a claim of instrumented code coverage.
+const ranges: Record<string, [number, number, number, number]> = {
+  'AC-01': [16, 18, 9, 19],
+  'AC-02': [11, 15, 20, 26],
+  'AC-03': [7, 10, 27, 33],
+}
+const cases = report.Criteria.map((ac) => {
+  const [a, b, c, d] = ranges[ac.ID]!
+  return {
+    ...ac,
+    handler: candidate
+      .split('\n')
+      .slice(a - 1, b)
+      .join('\n'),
+    test: checks
+      .split('\n')
+      .slice(c - 1, d)
+      .join('\n'),
+    lines: [a, b, c, d],
+  }
+})
+const trace = ref('')
 const hashes = computed(() => [
   [tr('Public report', 'Informe público'), historyDigest],
   [tr('Receipt file', 'Archivo del recibo'), report.ReceiptSHA256],
@@ -151,9 +185,19 @@ const stats = computed(() => [
 const doc = (en: string, es: string) => (exact.value ? en : tr(en, es))
 function setHash() {
   if (props.modal) return
-  const suffix = active.value === 1 ? '/' + sections[tab.value] : ''
+  const suffix =
+    active.value === 1
+      ? '/' + sections[tab.value]
+      : active.value === 4 && trace.value
+        ? '/' + trace.value
+        : ''
   const h = '#' + keys[active.value] + suffix
   if (location.hash !== h) location.hash = h
+}
+function selectCase(id: string) {
+  trace.value = trace.value === id ? '' : id
+  setHash()
+  if (trace.value) nextTick(() => document.getElementById('case-' + id)?.scrollIntoView({ block: 'nearest' }))
 }
 function go(i: number, focus = true, write = true) {
   if (i < 0 || i >= steps.value.length) return
@@ -202,6 +246,7 @@ function route() {
   const step = keys.findIndex((k) => k === name)
   const i = sections.findIndex((k) => k === section)
   if (step === 1 && i !== -1) tab.value = i
+  if (step === 4) trace.value = cases.find((ac) => ac.ID === section)?.ID ?? ''
   if (step !== active.value) go(Math.max(0, step), false, false)
 }
 function selectTab(i: number, e?: KeyboardEvent) {
@@ -610,13 +655,64 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
                   ><ArrowUpRight :size="15"
                 /></a>
               </div>
-              <div v-for="ac in report.Criteria" :key="ac.ID" class="pj-check">
-                <Check :size="17" />
-                <div>
-                  <code>{{ ac.Input }}</code
-                  ><small>{{ ac.ID }} · {{ ac.Check }}</small>
-                </div>
-                <code>{{ ac.Expected }}</code>
+              <p class="pj-note">
+                {{
+                  tr(
+                    'Select a criterion to compare the change with its independent test.',
+                    'Elige un criterio para comparar el cambio con su prueba independiente.',
+                  )
+                }}
+              </p>
+              <div v-for="ac in cases" :key="ac.ID" class="pj-match">
+                <button
+                  class="pj-check"
+                  type="button"
+                  :data-case="ac.ID"
+                  :aria-controls="'case-' + ac.ID"
+                  :aria-expanded="trace === ac.ID"
+                  @click="selectCase(ac.ID)"
+                >
+                  <Check :size="17" aria-hidden="true" />
+                  <span>
+                    <code>{{ ac.Input }}</code
+                    ><small>{{ ac.ID }} · {{ ac.Check }}</small>
+                  </span>
+                  <code>{{ ac.Expected }}</code>
+                  <ChevronRight :size="16" aria-hidden="true" />
+                </button>
+                <section
+                  v-show="trace === ac.ID"
+                  :id="'case-' + ac.ID"
+                  class="pj-trace"
+                  :aria-label="ac.ID + ' · ' + ac.Check"
+                >
+                  <div
+                    v-for="[file, start, end, body] in [
+                      ['main.go', ac.lines[0], ac.lines[1], ac.handler],
+                      ['main_test.go', ac.lines[2], ac.lines[3], ac.test],
+                    ]"
+                    :key="file"
+                  >
+                    <a :href="source + file + '#L' + start + '-L' + end" target="_blank" rel="noreferrer">
+                      {{ file }} · L{{ start }}–{{ end }}<ArrowUpRight :size="14" />
+                    </a>
+                    <pre
+                      tabindex="0"
+                      role="region"
+                      :aria-label="ac.ID + ' · ' + file"
+                    ><code>{{body}}</code></pre>
+                  </div>
+                  <p class="pj-note">
+                    {{ tr('Both files at', 'Ambos archivos en') }} <code>{{ short(report.SHA) }}</code
+                    >.
+                    {{
+                      tr(
+                        'Selected lines for review. The job reports a pass for this test, without line coverage.',
+                        'Líneas seleccionadas para revisión. El trabajo confirmó el resultado de la prueba sin medir cobertura por línea.',
+                      )
+                    }}
+                  </p>
+                </section>
               </div>
               <details data-offline-tests>
                 <summary>
@@ -657,27 +753,41 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
               </div>
               <details data-pilot-times>
                 <summary>{{ tr('Recorded times · UTC', 'Horarios registrados · UTC') }}</summary>
+                <div class="pj-period-heading">
+                  <strong>{{
+                    tr('First turn to checks complete', 'Del primer turno al fin de los controles')
+                  }}</strong>
+                  <code>{{ duration(span) }}</code>
+                </div>
+                <svg class="pj-periods" viewBox="0 0 1000 14" preserveAspectRatio="none" aria-hidden="true">
+                  <rect
+                    v-for="[label, start, end, count] in periods"
+                    :key="label"
+                    :x="(1000 * (Date.parse(start) - started)) / span"
+                    :width="(1000 * interval(start, end)) / span"
+                    height="14"
+                    :class="{ measured: count !== null }"
+                  />
+                </svg>
                 <dl class="pj-event-summary">
-                  <div v-for="[label, interval] of timings" :key="label">
-                    <dt>{{ label }}</dt>
+                  <div v-for="[label, start, end, count] of periods" :key="label">
+                    <dt>
+                      {{ label }} <small v-if="count !== null">· {{ fmt(count) }} tokens</small>
+                    </dt>
                     <dd>
-                      <time :datetime="interval.Started">{{ utc(interval.Started).slice(0, 8) }}</time> –
-                      <time :datetime="interval.Completed">{{ utc(interval.Completed).slice(0, 8) }}</time> ·
-                      {{ duration(elapsed(interval)) }}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>{{ tr('Checks complete', 'Fin de los controles') }}</dt>
-                    <dd>
-                      <time :datetime="report.Completed">{{ utc(report.Completed) }}</time>
+                      <span>{{ utc(start).slice(0, 8) }}</span> –
+                      <time :datetime="end">{{ utc(end).slice(0, 8) }}</time> ·
+                      {{ duration(interval(start, end)) }}
                     </dd>
                   </div>
                 </dl>
                 <p class="pj-note">
+                  <time :datetime="report.Spec.Started">{{ utc(report.Spec.Started) }}</time> →
+                  {{ utc(report.Completed) }}.
                   {{
                     tr(
-                      'The receipt omits the decision time. The interval between turns cannot be attributed to the reviewer.',
-                      'El recibo omite la hora de la decisión. El intervalo entre turnos no se puede atribuir al revisor.',
+                      'Teal marks model turns. Other intervals have no attribution. The receipt omits the decision time and CI start.',
+                      'El turquesa indica turnos del modelo. Los demás intervalos carecen de atribución. El recibo omite la hora de aprobación e inicio de CI.',
                     )
                   }}
                 </p>
@@ -687,8 +797,8 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
                 <p>
                   {{
                     tr(
-                      'Change the total by one token in a local copy. Compare both files with the published SHA-256.',
-                      'Suma un token en una copia local. Compara los dos archivos con el SHA-256 publicado.',
+                      'Check the report, code and tests. Add one token to a copy and compare its SHA-256 with the original.',
+                      'Comprueba informe, código y pruebas. Suma un token a una copia y compara su SHA-256 con el original.',
                     )
                   }}
                 </p>
@@ -709,11 +819,30 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
                   }}</template>
                   <template v-else-if="verdict === 'blocked'">{{
                     tr(
-                      'Verification unavailable. Check the original file in the CLI.',
-                      'Verificación no disponible. Comprueba el original con la CLI.',
+                      'Could not verify all files. Check the original file in the CLI.',
+                      'No se pudieron verificar todos los archivos. Comprueba el original con la CLI.',
                     )
                   }}</template>
                 </p>
+                <dl class="pj-results" v-if="proof" data-verified-files>
+                  <div
+                    v-for="[label, digest] in [
+                      [tr('Report', 'Informe') + ' · ' + fmt(report.Tokens), historyDigest],
+                      ['main.go', proof.code],
+                      ['main_test.go', proof.suite],
+                      [tr('Altered copy', 'Copia alterada') + ' · ' + fmt(report.Tokens + 1), proof.copy],
+                    ]"
+                    :key="label"
+                  >
+                    <dt>{{ label }}</dt>
+                    <dd>
+                      <code :title="digest">{{ short(digest!) }}</code>
+                      <strong>{{
+                        digest === proof.copy ? tr('Rejected', 'Rechazada') : tr('Match', 'Coincide')
+                      }}</strong>
+                    </dd>
+                  </div>
+                </dl>
               </div>
               <div class="pj-state">
                 <LockKeyhole :size="22" />

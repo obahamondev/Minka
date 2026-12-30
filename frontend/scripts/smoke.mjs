@@ -1297,6 +1297,7 @@ try {
       'pilot-ticket',
       'pilot-design',
       'pilot-qa',
+      'pilot-trace',
       'pilot-rejection',
       'pilot-mobile-es',
       'entry',
@@ -1311,7 +1312,8 @@ try {
       'recorded-mobile',
     ])
     result.checks.push(
-      'Automated WCAG checks across 16 rendered states, with incomplete rules kept for manual review',
+      'Automated WCAG checks across ' + result.accessibility.observations.length +
+        ' rendered states, with incomplete rules kept for manual review',
     )
     await verifyTour(browser, out, result)
   }

@@ -504,13 +504,49 @@
 .pj-jobs small {
   font: 500 12px var(--pj-mono);
 }
-.pj-check {
+.pj button.pj-check {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr);
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  width: 100%;
+  text-align: left;
   align-items: center;
   gap: 12px;
-  padding: 14px 0;
+  padding: 13px 9px;
   border-bottom: 1px solid var(--pj-line);
+}
+.pj button.pj-check[aria-expanded='true'] {
+  background: var(--pj-tint);
+  color: var(--pj-brand);
+}
+.pj-check[aria-expanded='true'] svg:last-child {
+  transform: rotate(90deg);
+}
+.pj-trace {
+  min-width: 0;
+  padding: 13px;
+  margin-top: 5px;
+  border-radius: 12px;
+  background: var(--pj-well);
+  scroll-margin: 16px;
+}
+.pj-trace > div + div {
+  margin-top: 12px;
+  border-top: 1px solid var(--pj-line);
+  padding-top: 12px;
+}
+.pj-trace pre {
+  padding: 7px 0 2px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: none;
+  tab-size: 2;
+  line-height: 1.45;
+}
+.pj-trace a {
+  font: 600 13px/1.6 var(--pj-mono);
+}
+.pj-trace > div:first-child a {
+  color: var(--pj-positive);
 }
 .pj-check small {
   display: block;
@@ -671,9 +707,13 @@
     display: block;
     margin-top: 3px;
   }
-  .pj-check {
-    grid-template-columns: auto 1fr;
+  .pj button.pj-check {
+    grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 5px 10px;
+  }
+  .pj-check svg:last-child {
+    grid-column: 3;
+    grid-row: 1;
   }
   .pj-check > code {
     justify-self: start;
@@ -918,4 +958,54 @@
   margin: 0;
   color: var(--pj-muted);
   font: 500 13px/1.7 var(--pj-mono);
+}
+.pj-period-heading,
+.pj-results > div,
+.pj-results dd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.pj-period-heading {
+  margin: 18px 0 8px;
+}
+.pj-periods {
+  display: block;
+  width: 100%;
+  height: 14px;
+  border-radius: 5px;
+  overflow: hidden;
+  fill: var(--pj-line);
+  stroke: var(--pj-paper);
+  stroke-width: 2;
+}
+.pj-periods rect.measured {
+  fill: var(--pj-brand);
+}
+.pj-results {
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: var(--pj-well);
+  font-size: 14px;
+  margin-bottom: 0;
+}
+.pj-results > div {
+  padding: 8px 0;
+}
+.pj-results > div + div {
+  border-top: 1px solid var(--pj-line);
+}
+.pj-results dd {
+  margin: 0;
+  color: var(--pj-muted);
+}
+.pj-results strong {
+  color: var(--pj-positive);
+  text-align: right;
+  min-width: 75px;
+}
+.pj-results > div:last-child strong {
+  color: var(--pj-link);
 }
