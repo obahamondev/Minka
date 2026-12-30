@@ -46,6 +46,9 @@ func (s trackerSummary) reference(g trackerGrant) tracker.IssueReceipt {
 	return r
 }
 func (s trackerSummary) valid(g trackerGrant) bool {
+	if g.Issue != nil && !g.Issue.Matches(s.ID, s.Number) {
+		return false
+	}
 	return (s.Seen == "" || slug.MatchString(s.Seen) && len(s.Seen) == 26) && s.reference(g).Matches(g.binding(), g.target()) && domain.Digest(s.Revision) &&
 		(s.Title == "" || visibleTitle(g, s.Title)) && (s.SourceState == "" || slug.MatchString(s.SourceState)) && (s.State == "ready" || s.State == "closed" || s.State == "open" || s.State == "unknown") &&
 		(s.Ticket == "" || slug.MatchString(s.Ticket) && len(s.Ticket) == 26) &&

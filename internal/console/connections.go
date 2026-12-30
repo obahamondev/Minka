@@ -13,6 +13,9 @@ import (
 )
 
 type connectionView struct {
+	IssueNumber int64 `json:"issue_number,omitempty"`
+	ReadUntil   int64 `json:"read_until,omitempty"`
+
 	Provider   string              `json:"provider"`
 	Scope      string              `json:"scope,omitempty"`
 	Status     string              `json:"status"`
@@ -37,6 +40,13 @@ func (q *request) connection(p Plan) (connectionView, error) {
 	g, ok := q.grantFor(p)
 	if !ok {
 		return v, nil
+	}
+	if l := g.Issue; l != nil {
+		v.IssueNumber, v.ReadUntil = l.Number, l.Until
+		if !g.active(q.now) {
+			v.Status, v.Next = "reader_expired", "ask_administrator"
+			return v, nil
+		}
 	}
 	var raw []byte
 	v.Next = "connect_tracker"
@@ -103,7 +113,7 @@ func probe(q *request) (any, error) {
 		return nil, domain.ErrStale
 	}
 	g, ok := q.grantFor(p)
-	if !ok {
+	if !ok || !g.active(q.now) {
 		return nil, domain.ErrWait
 	}
 	prior, e := q.connection(p)
@@ -122,7 +132,7 @@ func probe(q *request) (any, error) {
 	id := rand.Text()
 	_, e = q.tx.Exec(`INSERT INTO connections VALUES(?,?,?,?,?,?,'checking',NULL,?,?)
  ON CONFLICT(workspace,project,version,actor) DO UPDATE SET pin=excluded.pin,probe=excluded.probe,status='checking',
- receipt=NULL,updated=excluded.updated,expires=excluded.expires`, q.w, q.p, p.Version, g.Actor, g.pin(), id, q.now, q.now+30)
+ receipt=NULL,updated=excluded.updated,expires=excluded.expires`, q.w, q.p, p.Version, g.Actor, g.pin(), id, q.now, g.expires(q.now+30))
 	if e != nil {
 		return nil, e
 	}
@@ -158,7 +168,7 @@ func probe(q *request) (any, error) {
 			}
 			res, e := q.tx.Exec(`UPDATE connections SET status=?,receipt=?,updated=?,expires=?
  WHERE workspace=? AND project=? AND version=? AND actor=? AND pin=? AND probe=? AND status='checking' AND expires>?`,
-				state, payload, q.now, until, q.w, q.p, p.Version, g.Actor, g.pin(), id, q.now)
+				state, payload, q.now, g.expires(until), q.w, q.p, p.Version, g.Actor, g.pin(), id, q.now)
 			if e != nil {
 				return e
 			}
@@ -195,7 +205,7 @@ func (q *request) scoped(ctx context.Context, p Plan, g trackerGrant, fn func() 
 		if current.Digest != p.Digest {
 			return domain.ErrStale
 		}
-		if active, ok := q.grantFor(current); !ok || active.pin() != g.pin() {
+		if active, ok := q.grantFor(current); !ok || !active.active(q.now) || active.pin() != g.pin() {
 			return domain.ErrDenied
 		}
 		return fn()

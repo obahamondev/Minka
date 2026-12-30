@@ -54,7 +54,7 @@ func (c Client) githubItem(ctx context.Context, v githubIssue) (domain.Item, err
 	if v.Dependencies != nil && v.Dependencies.Blocked != nil && *v.Dependencies.Blocked == 0 {
 		i.DependenciesKnown = true
 	}
-	if !i.DependenciesKnown && i.Dispatchable {
+	if !i.DependenciesKnown && i.Dispatchable && c.GitHubOnly == nil {
 		var deps []githubIssue
 		if e = c.call(ctx, "GET", "/issues/"+i.External+"/dependencies/blocked_by?per_page=100", nil, &deps, false); e != nil {
 			if !errors.Is(e, NotFound) && !errors.Is(e, Denied) {

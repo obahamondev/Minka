@@ -28,6 +28,10 @@ func (c Client) Probe(ctx context.Context, branch string) (Connection, error) {
 	if err != nil || c.PublicRead || c.Credentials == nil || !c.Target.ValidFor(b) {
 		return Connection{}, Denied
 	}
+	if c.GitHubOnly != nil {
+		conn, _, err := c.ReadGitHubIssue(ctx, branch)
+		return conn, err
+	}
 	return c.readScope(ctx, b, branch)
 }
 
@@ -71,6 +75,7 @@ func (c Client) readScope(ctx context.Context, b Binding, branch string) (Connec
 			Issues             bool   `json:"has_issues"`
 			Archived, Disabled bool
 			Private            *bool
+			Owner              struct{ ID int64 }
 		}
 		if err := c.call(ctx, "GET", "", nil, &repo, false); err != nil {
 			return Connection{}, err
@@ -78,12 +83,18 @@ func (c Client) readScope(ctx context.Context, b Binding, branch string) (Connec
 		if repo.ID < 1 || repo.Name != b.Scope || !repo.Issues || repo.Archived || repo.Disabled || c.PublicRead && (repo.Private == nil || *repo.Private) {
 			return Connection{}, Denied
 		}
-		var issues []json.RawMessage
-		if err := c.call(ctx, "GET", "/issues?state=all&per_page=1", nil, &issues, false); err != nil {
-			return Connection{}, err
-		}
-		if issues == nil || len(issues) > 1 {
-			return Connection{}, Malformed
+		if l := c.GitHubOnly; l != nil {
+			if repo.Private == nil || !*repo.Private || repo.Owner.ID != l.OwnerID || strconv.FormatInt(repo.ID, 10) != c.Target.ResourceID {
+				return Connection{}, Denied
+			}
+		} else {
+			var issues []json.RawMessage
+			if err := c.call(ctx, "GET", "/issues?state=all&per_page=1", nil, &issues, false); err != nil {
+				return Connection{}, err
+			}
+			if issues == nil || len(issues) > 1 {
+				return Connection{}, Malformed
+			}
 		}
 		var ref struct {
 			Ref    string

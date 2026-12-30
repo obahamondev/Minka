@@ -92,7 +92,7 @@ func startTrackerSync(q *request) (any, error) {
 	id := rand.Text()
 	_, e = q.tx.Exec(`INSERT INTO tracker_polls VALUES(?,?,?,?,?,?,?,'syncing','',?,?)
  ON CONFLICT(workspace,project,version,actor,pin) DO UPDATE SET probe=excluded.probe,attempt=excluded.attempt,
- status='syncing',until_time=excluded.until_time,updated=excluded.updated`, q.w, q.p, p.Version, g.Actor, g.pin(), input.Probe, id, q.now+30, q.now)
+ status='syncing',until_time=excluded.until_time,updated=excluded.updated`, q.w, q.p, p.Version, g.Actor, g.pin(), input.Probe, id, g.expires(q.now+30), q.now)
 	if e != nil {
 		return nil, e
 	}
@@ -116,11 +116,15 @@ func startTrackerSync(q *request) (any, error) {
 		if err == nil {
 			defer closeKeys()
 			var fresh tracker.Connection
-			fresh, err = client.Probe(bounded, p.Config.Branch)
+			if g.Issue != nil {
+				fresh, page, err = client.ReadGitHubIssue(bounded, p.Config.Branch)
+			} else {
+				fresh, err = client.Probe(bounded, p.Config.Branch)
+			}
 			if err == nil && (!verified(p, g, fresh) || domain.Key(fresh) != domain.Key(pin)) {
 				err = domain.ErrStale
 			}
-			if err == nil {
+			if err == nil && g.Issue == nil {
 				page, err = client.Discover(bounded, s.cursor)
 			}
 		}
@@ -138,7 +142,7 @@ func startTrackerSync(q *request) (any, error) {
 					state, cursor = "synced", page.Next
 				} else if state == "check_access" || state == "scope_changed" || state == "rate_limited" {
 					if _, e := q.tx.Exec("UPDATE connections SET status=?,receipt=NULL,updated=?,expires=?"+pollScope+" AND probe=?",
-						state, q.now, until, q.w, q.p, p.Version, g.Actor, g.pin(), input.Probe); e != nil {
+						state, q.now, g.expires(until), q.w, q.p, p.Version, g.Actor, g.pin(), input.Probe); e != nil {
 						return e
 					}
 				}

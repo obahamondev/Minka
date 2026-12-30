@@ -55,6 +55,8 @@ type Binding struct {
 	PublisherID                                                             int64 `json:",omitempty"`
 }
 type Client struct {
+	GitHubOnly  *GitHubReader
+	exactRead   bool
 	Target      Target // Optional private controls for the console's pre-registered destination.
 	JiraBasic   bool   // Only for private Atlassian site credentials (base64 email + API token).
 	PublicRead  bool
@@ -119,6 +121,9 @@ func (c Client) call(ctx context.Context, method, path string, payload, out any,
 }
 
 func (c Client) exchange(ctx context.Context, method, path string, payload, out any, scope string) error {
+	if c.GitHubOnly != nil && !c.permitsRead(method, path, payload, scope) {
+		return Denied
+	}
 	base, e := c.base()
 	if e != nil {
 		return e
@@ -162,6 +167,11 @@ func (c Client) exchange(ctx context.Context, method, path string, payload, out 
 			return Denied
 		}
 		defer clear(token)
+		// Reject classic, OAuth and installation credentials. This prefix does
+		// not prove the grants, which are checked separately by the operator.
+		if c.GitHubOnly != nil && (!bytes.HasPrefix(token, []byte("github_pat_")) || !c.GitHubOnly.Active(c.now().Unix())) {
+			return Denied
+		}
 	}
 	var raw []byte
 	if payload != nil {

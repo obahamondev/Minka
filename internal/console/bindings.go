@@ -20,6 +20,8 @@ import (
 // This registry is installed by the operator. The API accepts only an alias.
 // Scope includes an individual actor, not every editor of a project.
 type trackerGrant struct {
+	Issue *tracker.GitHubIssueLimit `json:"github_issue,omitempty"`
+
 	Workspace     string `json:"workspace"`
 	Project       string `json:"project"`
 	Actor         string `json:"actor"`
@@ -66,7 +68,24 @@ func (g trackerGrant) repository() string {
 }
 func (g trackerGrant) pin() string { return domain.Key("scope.v1", g) }
 func (g trackerGrant) key() string { return domain.Key(g.Workspace, g.Project, g.Actor, g.Alias) }
+func (g trackerGrant) reader() *tracker.GitHubReader {
+	if g.Issue == nil {
+		return nil
+	}
+	return &tracker.GitHubReader{GitHubIssueLimit: *g.Issue, Branch: g.Branch, Head: g.Base}
+}
+func (g trackerGrant) active(now int64) bool { return g.Issue == nil || g.Issue.Active(now) }
+func (g trackerGrant) expires(at int64) int64 {
+	if g.Issue != nil {
+		return min(at, g.Issue.Until)
+	}
+	return at
+}
+
 func (g trackerGrant) valid() bool {
+	if g.Issue != nil && (g.Provider != "github" || !g.Issue.Valid() || g.Create != "" || g.Branch == "" || g.Base == "") {
+		return false
+	}
 	for _, id := range []string{g.Workspace, g.Project, g.Actor} {
 		if !slug.MatchString(id) || len(id) != 26 {
 			return false
@@ -180,6 +199,9 @@ func OpenTrackerBindings(dir string) (*TrackerBindings, error) {
 		// cannot silently select another site, board or provider project.
 		key := domain.Key(g.Workspace, g.Project, g.Alias)
 		dest := domain.Key(g.Provider, g.Scope, g.Resource, g.Tenant, g.Board, g.LinearProject, g.Ready)
+		if l := g.Issue; l != nil {
+			dest = domain.Key(dest, l.OwnerID, l.ID, l.Number, g.Branch, g.Base)
+		}
 		if prior, ok := destinations[key]; ok && prior != dest {
 			return nil, domain.ErrInvalid
 		}
@@ -298,7 +320,7 @@ func (q *request) trackerClient(ctx context.Context, p Plan, g trackerGrant, wri
 		}
 		return nil
 	}
-	c := tracker.Client{Binding: g.binding(), Target: g.target(), Credentials: k, Transport: b.transport, JiraBasic: g.Provider == "jira"}
+	c := tracker.Client{Binding: g.binding(), Target: g.target(), Credentials: k, Transport: b.transport, JiraBasic: g.Provider == "jira", GitHubOnly: g.reader(), Now: q.c.s.now}
 	return c, k.close, nil
 }
 
@@ -322,6 +344,7 @@ func trackerOptions(q *request) (any, error) {
 			if err != nil {
 				return nil, err
 			}
+
 			out := object{"setup": setup, "alias": g.Alias, "provider": g.Provider, "scope": g.Scope, "resource_id": g.Resource, "create_configured": g.Create != "", "show_titles": g.ShowTitles}
 			for k, v := range map[string]string{"tenant": g.Tenant, "repository": g.repository(), "branch": g.Branch, "base_sha": g.Base, "board_id": g.Board, "project_id": g.LinearProject, "issue_type_id": g.IssueType} {
 				if v != "" {

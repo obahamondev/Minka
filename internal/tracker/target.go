@@ -46,7 +46,7 @@ func (t Target) ValidFor(b Binding) bool {
 }
 
 func (c Client) canPublish() bool {
-	if c.PublicRead || c.Credentials == nil || c.Binding.AllowComments || !c.Target.ValidFor(c.Binding) {
+	if c.GitHubOnly != nil || c.PublicRead || c.Credentials == nil || c.Binding.AllowComments || !c.Target.ValidFor(c.Binding) {
 		return false
 	}
 	switch c.Binding.Provider {

@@ -84,7 +84,12 @@ func (f *testTracker) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		switch r.Method + " " + r.URL.RequestURI() {
 		case "GET " + base:
-			return result(200, object{"id": 73, "full_name": g.Scope, "has_issues": true})
+			return result(200, object{"id": 73, "full_name": g.Scope, "has_issues": true, "owner": object{"id": 42}, "private": true})
+		case "GET " + base + "/issues/9":
+			if g.Issue == nil {
+				f.t.Fatal("unregistered direct read")
+			}
+			return result(200, issue)
 		case "GET " + base + "/issues?state=all&per_page=1":
 			return result(200, []object{})
 		case "GET " + base + "/git/ref/heads/main":
@@ -200,6 +205,12 @@ func (f *testTracker) install(a *installation, g trackerGrant) {
 	f.read, f.write = "test-read", "test-create"
 	switch g.Provider {
 	case "github":
+		if g.Issue != nil {
+			f.read = "github_" + "pat_" + f.read
+			if err := os.WriteFile(filepath.Join(a.bindings.path, g.Read), []byte(f.read), 0600); err != nil {
+				f.t.Fatal(err)
+			}
+		}
 		f.read, f.write = "Bearer "+f.read, "Bearer "+f.write
 	case "jira":
 		basic := func(file, sample string) string {

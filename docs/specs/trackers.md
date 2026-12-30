@@ -72,7 +72,19 @@ Use a single destination per project alias across actors. Optional `repository`,
 | Jira Cloud | Set `tenant` to the site label, `scope` to the uppercase project key, `resource_id` to the numeric project ID and optionally `board_id` to the numeric board ID. Supply site-compatible Basic credentials as base64 of the service email, a colon and an API token. Restrict the service account to browsing the intended project and selected board. | Set `publisher_subject` to the verified Jira account ID and `issue_type_id` to a numeric top-level issue type. The publisher must be active, with browse and create permissions for the exact project. Creation targets the project. A board filter can exclude new issues. |
 | Linear | Use the exact team ID in `scope` and `resource_id`. Supply a dedicated read key. An optional `project_id` additionally requires proof that the team belongs to the project. | Set `project_id` and `publisher_subject` to the project and active Linear user IDs. Give the publisher only the reads needed to verify identity and membership plus permission to create issues in the selected team. |
 
-All provider IDs in the registry are strings except GitHub's `publisher_id`. Use one credential value per reference file with an optional trailing LF. `create_ref` is opt-in and must be distinct from `read_ref` in filename and value. Every read and create registration is independent of [interactive login](login-providers.md). File references and credential bytes never appear in API responses.
+Top-level provider IDs in the registry are strings except GitHub's `publisher_id`. Use one credential value per reference file with an optional trailing LF. `create_ref` is opt-in and must be distinct from `read_ref` in filename and value. Every read and create registration is independent of [interactive login](login-providers.md). File references and credential bytes never appear in API responses.
+
+### One private GitHub issue
+
+For a bounded test, set `github_issue` on the operator's read-only grant. Pin the branch and base commit. The following example shows the extra object only. Its example window has expired.
+
+```json
+{"github_issue":{"owner_id":42,"number":9,"id":551,"issued":1700000000,"until":1700001800}}
+```
+
+The three identities are positive integers. The last two fields are Unix seconds with a maximum lifetime of one hour, inclusive start and exclusive end. Each explicit connection check or sync performs at most three authenticated GETs, in order. First verify the private repository, numeric owner and repository IDs, then the pinned ref and commit, then the exact issue number and native ID. Any change stops the read. Listing, search, dependency expansion, comments, publication, redirects and a missing private flag are denied. Missing blocker evidence remains unknown. The operator checks the actual fine-grained GitHub permissions separately. GitHub grants read rights at repository level. Minka restricts its own requests to these routes. Revoking this registration does not delete the provider token.
+
+The connection, selected observation and preview expire no later than the grant. A committed command can return HTTP 200 with `X-Minka-Reconciliation: pending` after interruption. Read the connection status before retrying. Reusing the key only acknowledges the original attempt. The test transport proves the boundaries and replay behavior, while live provider evidence requires a separate owner-authorized run.
 
 ### First issue from the control API
 
