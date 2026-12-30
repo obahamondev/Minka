@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as pause } from 'node:timers/promises'
 import { chromium, expect } from '@playwright/test'
-import { auditPage, verifiedScans } from './accessibility.mjs'
+import { auditPage, receiptContrast, verifiedScans } from './accessibility.mjs'
 
 const sha = (b) => 'sha256:' + createHash('sha256').update(b).digest('hex')
 const ui = (p, id) => p.locator('[data-ui="' + id + '"]')
@@ -395,6 +395,33 @@ export async function localJourney(bin, out) {
     await expect(ui(c, 'trace-digest')).toHaveText(log.evidence)
     await expect(c.locator('.lr-check-trace')).toContainText('Recibo local verificado')
     await observe(c, 'local-receipt-mobile-es')
+    log.receiptContrast = { dark: await receiptContrast(d), light: await receiptContrast(c) }
+    for (const width of [320, 390, 440]) {
+      await c.setViewportSize({ width, height: 844 })
+      for (const locale of ['es', 'en']) {
+        await expect(c.locator('html')).toHaveAttribute('lang', locale)
+        const toolbar = await c.locator('.lr-tabs button').evaluateAll((items) => {
+          const rows = new Map()
+          for (const button of items) {
+            const box = button.getBoundingClientRect()
+            if (
+              box.left < 0 ||
+              box.right > innerWidth ||
+              box.height < 44 ||
+              box.width < 44 ||
+              button.scrollWidth > button.clientWidth + 1
+            )
+              return []
+            const y = Math.round(box.top)
+            rows.set(y, (rows.get(y) || 0) + 1)
+          }
+          return Array.from(rows.values())
+        })
+        assert.deepEqual(toolbar, [3, 3], 'All ticket actions accessible at ' + width + ' in ' + locale)
+        await ui(c, 'lang').click()
+      }
+    }
+    await c.setViewportSize({ width: 390, height: 844 })
     await view(d, 'history')
     log.checks.push(
       'restart at release gate',
@@ -402,6 +429,7 @@ export async function localJourney(bin, out) {
       'mobile Spanish and light theme',
       'manual rollback and independent ECONNREFUSED',
       'wrong checksum and changed reviewer rejected, original event log matches both roles',
+      'balanced 44px controls at 320, 390 and 440 CSS pixels in ES and EN, receipt contrast in both themes',
     )
     await d.locator('[data-event="changes_requested"]').click()
     await expect(ui(d, 'latest')).toBeVisible()

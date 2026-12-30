@@ -215,13 +215,13 @@
   }
 }
 @container (width < 465px) {
-  .lr-tabs {
+  .lr-details > .lr-tabs {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     padding: 4px 7px;
   }
-  .lr-tabs button {
-    min-height: 42px;
+  .lr-details > .lr-tabs button {
+    min-height: 44px;
     padding: 6px 4px;
   }
   .lr-package {

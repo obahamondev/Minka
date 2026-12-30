@@ -7,12 +7,48 @@ const rules = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']
 const reports = []
 let inspector
 
+// The generic audit leaves color-mix() backgrounds for review. Check the
+// actual solid-color layers on the receipt and navigation in each theme.
+// Report aggregate ratios only. Never serialize text or selectors.
+export async function receiptContrast(page) {
+  const stats = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const ctx = canvas.getContext('2d', { willReadFrequently: true })
+    const luminance = () => {
+      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data
+      if (a !== 255) throw Error('unknown background')
+      const linear = (v) => (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4)
+      return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    }
+    const elements = document.querySelectorAll('.lr-tabs button, .lr-check-trace :is(p,code,b,button)')
+    const ratios = Array.from(elements, (el) => {
+      const stack = []
+      for (let ancestor = el; ancestor; ancestor = ancestor.parentElement) {
+        const style = getComputedStyle(ancestor)
+        if (style.backgroundImage !== 'none' || style.opacity !== '1') throw Error('manual contrast check required')
+        stack.unshift(style.backgroundColor)
+      }
+      ctx.clearRect(0, 0, 1, 1)
+      function paint(color) {
+        ctx.fillStyle = color
+        ctx.fillRect(0, 0, 1, 1)
+      }
+      stack.forEach(paint)
+      const bg = luminance()
+      paint(getComputedStyle(el).color)
+      const fg = luminance()
+      return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
+    })
+    return { samples: ratios.length, minimum: Math.floor(Math.min(...ratios) * 100) / 100 }
+  })
+  assert.ok(stats.samples >= 11 && stats.minimum >= 4.5, 'Receipt text contrast below WCAG AA')
+  return stats
+}
+
 export async function auditPage(page, name) {
   if (process.env.MINKA_VERIFY_TOUR !== '1') return
-  inspector ??= await readFile(
-    new URL('../quality/node_modules/axe-core/axe.min.js', import.meta.url),
-    'utf8',
-  )
+  inspector ??= await readFile(new URL('../quality/node_modules/axe-core/axe.min.js', import.meta.url), 'utf8')
   await page.evaluate(() => document.fonts.ready)
   if (!(await page.evaluate(() => typeof window.axe !== 'undefined'))) await page.evaluate(inspector)
   const result = await page.evaluate(async (tags) => {
