@@ -381,6 +381,12 @@ export async function localJourney(bin, out) {
       await ui(c, 'source-import').click()
       await ui(c, 'confirm').click()
       await stage(c, 'awaiting_review')
+      if (provider === 'jira') {
+        await d.locator('[data-ticket="LAB-2"]').click()
+        await stage(d, 'awaiting_review')
+        await ui(d, 'approve').click()
+        await expect(ui(d, 'decide')).toBeEnabled()
+      }
       await ui(c, 'ticket-source').click()
       await c.locator('.lr-experiments summary').click()
       if (provider === 'jira') {
@@ -390,6 +396,13 @@ export async function localJourney(bin, out) {
       }
       await ui(c, 'source-accept').click()
       await stage(c, 'canceled')
+      if (provider === 'jira') {
+        await expect(ui(d, 'decide')).toBeDisabled()
+        await expect(d.locator('dialog[open] [role="alert"]')).toBeVisible()
+        await d.keyboard.press('Escape')
+        await expect(ui(d, 'decide')).toHaveCount(0)
+        log.checks.push('changed source disables open review via SSE')
+      }
     }
     await ui(d, 'board').click()
     await expect(d.locator('[data-card]')).toHaveCount(3)
@@ -426,6 +439,9 @@ export async function localJourney(bin, out) {
         'local-decision',
         'local-code',
         'local-checks',
+        'local-delivery',
+        'local-plan',
+        'local-plan-mobile-es',
         'local-live',
         'local-mobile-es',
         'local-history',

@@ -129,8 +129,9 @@ const path = computed(() => [
           download="validation.oci.tar"
           data-artifact="validation.oci.tar"
           class="lr-link"
-          :aria-label="tr('Download QA image', 'Descargar imagen de QA')"
-          ><Download :size="15" />OCI · {{ (arm.bytes / 1048576).toFixed(1) }} MiB</a
+          ><Download :size="15" /><span class="sr-only"
+            >{{ tr('Download QA image', 'Descargar imagen de QA') }} </span
+          >OCI · {{ (arm.bytes / 1048576).toFixed(1) }} MiB</a
         >
         <span v-else class="lr-chip">{{ tr('Pending', 'Pendiente') }}</span>
         <section class="lr-span">
@@ -214,7 +215,7 @@ const path = computed(() => [
           )
         }}
       </p>
-      <div class="lr-cloud-map" aria-label="AWS">
+      <div class="lr-cloud-map" role="group" aria-label="AWS">
         <span
           ><Container :size="19" />OCI<small>{{ arm ? 'ARM64' : tr('Pending', 'Pendiente') }}</small></span
         >
