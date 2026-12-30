@@ -33,7 +33,9 @@ Each command contacts only the selected public provider, without a login, cookie
 
 ## GitHub TEST without issue creation
 
-Get one owner decision covering the dedicated TEST origin, named testers, the repository and the read of a synthetic page. The reader can see up to 50 issues per page plus dependency lookups. Use a repository containing only designated test data. Reserve the reviewer as a separate admin or owner. Keep all credentials and local IDs in the operator channel.
+For one existing, private synthetic GitHub issue use the [temporary Mac reader](#one-issue-on-a-stopped-test-installation). **I2** can run under the existing local TEST owner without OAuth, a public callback or a new app. The OAuth instructions below apply to **I1**. A connector linked to another application cannot lend Minka its credentials.
+
+For the wider, hosted exercise get one owner decision covering the dedicated TEST origin, named testers, the repository and the read of a synthetic page. The reader can see up to 50 issues per page plus dependency lookups. Use a repository containing only designated test data. Reserve the reviewer as a separate admin or owner. Keep all credentials and local IDs in the operator channel.
 
 | Purpose | Minimum registration and data |
 | --- | --- |
@@ -151,3 +153,28 @@ Use `-require-create` only when you intend to publish an issue after an explicit
 Exit 1 means a required registration, reference, scope or input is missing or invalid. Exit 0 covers the selected file metadata only. An empty install leaves unrequested providers optional. `live_verified` remains false and `provider_requests` remains zero. Secret content, discovery, sign-in, remote scopes and revocation must be tested separately. After changing an operator registration, restart with the reviewed configuration. An issue write requires its own explicit confirmation even after successful sign-in and connection.
 
 The command never grants access to Codex or a worker. Keep the official model session entirely separate.
+
+## One issue on a stopped TEST installation
+
+The owner uses `GitHub.command` in a versioned Mac package. Keep `Start.command` for a separate **synthetic** workshop. Neither shell can authorize a worker. This reader requires macOS 14+, Apple Silicon and the system Python 3 from Apple's developer tools. The Go controller and WebKit verify the private leaf on the ephemeral IPv4 loopback port. No system certificate, trust exception, public host, port forwarding or web sign-in is involved.
+
+An operator installs a **metadata-only** `request.json` at `~/Library/Application Support/Minka Reader/` with directory mode 0700 and file mode 0600. Never include a token, account password or credential reference in this file, the distribution or a screenshot.
+
+| Field | Required value |
+| --- | --- |
+| `controller_sha` | Exact 40-character verified revision shared by the clean controller and UI |
+| `control` | Canonical absolute path to the stopped TEST control directory, owned privately by this account |
+| `deadline` | Approved absolute UTC cutoff in Unix seconds, checked again when starting |
+| `owner_id`, `number`, `id` | GitHub numeric repository owner, issue number and immutable numeric issue ID |
+| `registration.workspace`, `project`, `actor` | Existing TEST workspace, project and sole owner IDs, each inside `registration` |
+| `registration.alias`, `scope`, `resource_id` | Registered reader alias, exact owner/repo and decimal repository ID as a string |
+| `registration.branch`, `base_sha`, `revision` | Literal branch, independently reviewed branch tip and positive integer registration revision |
+
+1. Check the downloaded package's independent digest. In the package directory run `bash GitHub.command --check`. It verifies the signed binaries, matching assets, exclusive access, schema, ownership and compatible local policy, with no login or token. It does not migrate the database or contact GitHub. An active session, extra owner, other project, changed branch or incompatible plan blocks the check. Preserve the installation and resolve the discrepancy before proceeding.
+2. Only the authorized repository owner should create a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new) for **only this repository**, shortest offered expiry, **Metadata, Issues, Contents read-only**. Confirm that no account or write permission is selected. This repository-level grant is broader than one issue. Minka further restricts requests to three exact GETs per check or sync: repository identity, the pinned ref and the one issue. It neither enumerates issues nor follows redirects or dependency links. A token prefix cannot attest to permissions. Preserve separate sanitized provider evidence and revoke immediately after the exercise.
+3. Run `bash GitHub.command` and enter the new token only in its hidden local prompt. A private pipe supplies it to one process, with a 30-minute maximum or the earlier cutoff. A consumed registration cannot be reused. Never put the value in a shell command, chat, browser or file. In the native window sign in with the existing local Minka TEST account. Check the issue, owner/repository, branch, base and local-only policy. Pin only on first setup.
+4. **Verify issue → Sync → Import issue → Use editable TEST criteria → Preview import.** Edit the local draft as needed. Remote text stays out. The issue state and unresolved dependencies remain visible. Explicit confirmation creates a single local ticket. The browser compares the acknowledged command with its original key, then with a fresh key. The server requires the same actor, prior body, ticket and sealed import for either comparison. A comparison cannot create a new ticket. Look for the matching HTTP 200 and HTTP 409 in the inspector. Interrupted checks stay unconfirmed. Inspect the board before any retry.
+5. **Return to issue → Sync.** Match issue ID, revision and SHA to an independent authorized read. Revoke the fine-grained token **in GitHub**. While the local grant and probe are still valid, sync once more. Verify unavailable access, hidden provider data and one durable ticket. A provider denial by itself does not establish revocation. A timeout or expiry does not qualify. Sign out and quit. Quitting clears the local session and stops the listener, but does not revoke the upstream token.
+6. The corresponding private `read-*` folder holds the single-use metadata, public leaf, preflight, sanitized HTTP window and report. After an eligible import it also contains `access.json` with the commit, window digest and historical `tracker.single_issue` checks. A failed sync clears the current probe. No current access is inferred from earlier successes. Keep the independent provider observations separate. All local records say `live_verified=false`. The records do not prove I1, authorize transfer to a worker or qualify a cloud release.
+
+For a reproducible offline recheck use `minka access-evidence -single-reader -state "$CONTROL" -tracker-bindings "$SESSION_DIR" -workspace "$WORKSPACE" -project "$PROJECT" -actor "$ACTOR" -digest "$PIN" < "$SESSION_DIR/http.jsonl"` with the same clean executable and observed digest. The current directory must be stopped. The command resolves exactly one import under that grant. It will not infer identity from another profile.
