@@ -92,8 +92,8 @@ const issueText = computed(() => {
   switch (entryIssue.value) {
     case 'credentials':
       return tr(
-        'Check your username and password and try again.',
-        'Revisa tu usuario y contraseña e inténtalo de nuevo.',
+        'Minka couldn’t start a session. Check your local sign-in details. If they’re correct, ask the operator to check the sign-in report.',
+        'Minka no pudo iniciar la sesión. Revisa tus datos locales. Si son correctos, pide al operador que consulte el informe de acceso.',
       )
     case 'limit':
       return tr(
@@ -1322,8 +1322,8 @@ onBeforeUnmount(() => {
             <p class="muted">
               {{
                 tr(
-                  'Sign in to review your projects and tickets.',
-                  'Inicia sesión para revisar tus proyectos y tickets.',
+                  'Use the account created for this Minka installation. Keep provider passwords and tokens out of this form.',
+                  'Usa la cuenta creada para esta instalación de Minka. Evita introducir claves de otros servicios o tokens.',
                 )
               }}
             </p>
@@ -1343,7 +1343,7 @@ onBeforeUnmount(() => {
                   required
                   autocomplete="username" /></label
               ><label
-                >{{ tr('Password', 'Contraseña')
+                >{{ tr('Local Minka password', 'Contraseña local de Minka')
                 }}<input
                   name="password"
                   required

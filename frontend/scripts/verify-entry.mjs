@@ -50,6 +50,7 @@ export async function checkEntry(page, origin, out, checks) {
   await expect(page.locator('html')).toHaveAttribute('lang', 'es')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
   await expect(page.getByRole('heading', { name: 'Bienvenido' })).toBeVisible()
+  await expect(page.getByLabel('Contraseña local de Minka', { exact: true })).toHaveAttribute('type', 'password')
   await expect(page.getByRole('button', { name: 'Iniciar sesión' })).toBeInViewport()
   await capture('entry-mobile-es')
   await auditPage(page, 'entry-mobile-es')
@@ -74,7 +75,7 @@ export async function checkRejectedLogin(page, origin, generated) {
     { times: 1 },
   )
   await page.getByLabel('Username').fill('operator')
-  const field = page.getByLabel('Password')
+  const field = page.getByLabel('Local Minka password', { exact: true })
   await field.fill(generated)
   try {
     await field.press('Enter')
@@ -84,8 +85,42 @@ export async function checkRejectedLogin(page, origin, generated) {
   } finally {
     done.resolve()
   }
-  await expect(page.getByRole('alert')).toContainText('Check your username and password')
+  await expect(page.getByRole('alert')).toContainText('ask the operator to check the sign-in report')
+  assert.equal((await page.getByRole('alert').innerText()).includes(generated), false)
+  await expect(page.getByRole('alert')).not.toContainText(/credential_check|account_read|session_commit|audit_read/)
   await expect(field).toBeFocused()
   await expect(page.locator('.sidebar')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled()
+}
+
+export async function checkRejectedLink(page, origin, generated) {
+  const responses = []
+  let external = 0
+  const block = async route => {
+    external++
+    await route.abort()
+  }
+  const observe = response => {
+    const { pathname } = new URL(response.url())
+    if (pathname === '/api/v1/auth/link/github/start' || pathname === '/api/v1/session')
+      responses.push([response.request().method(), response.status()])
+  }
+  await page.route('https://github.com/**', block)
+  page.on('response', observe)
+  try {
+    await page.getByRole('button', { name: 'Link identity' }).click()
+    const field = page.getByLabel('Current Minka password')
+    await field.fill(generated)
+    await field.press('Enter')
+    await expect(page.getByRole('alert')).toContainText('Minka session is still active')
+    await expect(field).toHaveValue('')
+    await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+    assert.equal(new URL(page.url()).origin, origin)
+    assert.equal(external, 0)
+    assert.deepEqual(responses, [['POST', 401], ['GET', 200]])
+    await page.locator('.provider').getByRole('button', { name: 'Cancel' }).click()
+  } finally {
+    page.off('response', observe)
+    await page.unroute('https://github.com/**', block)
+  }
 }

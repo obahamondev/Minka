@@ -10,7 +10,7 @@ import { createHash, randomBytes, X509Certificate } from 'node:crypto'
 import { request } from 'node:https'
 import { chromium, expect } from '@playwright/test'
 import { checkPilot, checkPilotDialog } from './verify-pilot.mjs'
-import { checkEntry, checkRejectedLogin } from './verify-entry.mjs'
+import { checkEntry, checkRejectedLogin, checkRejectedLink } from './verify-entry.mjs'
 import { verifyTour } from './guide/export.mjs'
 import { auditPage, verifiedScans } from './accessibility.mjs'
 const bin = resolve(process.env.MINKA_BINARY || '../bin/minka')
@@ -113,7 +113,17 @@ const result = { browser: 'Chromium', provider_turns: 0, deployments: 0, checks:
 try {
   provision('init', 'operator', owner)
   provision('add', 'observer', other)
-  proc = spawn(bin, ['serve', '-listen', '127.0.0.1:0', '-state', privateState], {
+  // A throwaway registration exercises local reauthentication only. The test
+  // never approves an identity, follows a provider URL or installs a reader.
+  const providersFile = join(root, 'providers.json')
+  const testReference = join(root, 'test-only.ref')
+  await writeFile(testReference, pw(), { mode: 0o600, flag: 'wx' })
+  await writeFile(
+    providersFile,
+    JSON.stringify({ github: { client_id: 'synthetic-only', client_secret_file: testReference } }),
+    { mode: 0o600, flag: 'wx' },
+  )
+  proc = spawn(bin, ['serve', '-listen', '127.0.0.1:0', '-state', privateState, '-login-providers', providersFile], {
     cwd: root,
     env: { PATH: process.env.PATH, HOME: root, LANG: 'C' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -181,6 +191,8 @@ try {
   await expect(setup).toHaveAttribute('data-step', 'create_or_select_workspace')
   await auditPage(page, 'onboarding')
   await page.screenshot({ path: join(out, 'minka-onboarding.png'), animations: 'disabled' })
+  await checkRejectedLink(page, origin, pw())
+  result.checks.push('A rejected local link confirmation rechecks the same session once without an OAuth redirect or password replay')
   await setup.getByRole('button', { name: 'Choose workspace' }).click()
   await expect(page.getByLabel('Workspace name')).toBeFocused()
   result.checks.push('Packaged SPA login against Go session API')

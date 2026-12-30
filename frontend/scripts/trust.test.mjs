@@ -18,6 +18,52 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, safeReview, authorizationTarget, issueURL, receiptLinks } from '../app/api.ts'
 
+test('A link refusal rechecks only the current session, never the password or the provider', async (t) => {
+  let response
+  let calls
+  const c = new Client()
+  const s = { user: { id: 'test-actor' }, csrf: 'fresh' }
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    calls.push(path)
+    if (path.endsWith('/start') || path.endsWith('/confirm')) {
+      assert.equal(options.method, 'POST')
+      return Response.json({ code: 'authentication_required' }, { status: 401 })
+    }
+    assert.equal(path, '/api/v1/session')
+    assert.equal(options.body, undefined)
+    assert.equal(options.mode, 'same-origin')
+    assert.equal(options.cache, 'no-store')
+    return response()
+  })
+  const start = '/api/v1/auth/link/github/start'
+  const attempt = async (providerReply, code, path = start) => {
+    calls = []
+    c.session = s
+    response = providerReply
+    await assert.rejects(c.request(path, { method: 'POST', body: '{}' }), { code })
+    assert.deepEqual(calls, path === start ? [path, '/api/v1/session'] : [path])
+  }
+  await attempt(() => Response.json(s), 'link_not_started')
+  assert.equal(c.session, s)
+  for (const read of [
+    () => Response.json({ ...s, csrf: 'rotated' }),
+    () => Response.json({ ...s, user: { id: 'other' } }),
+    () => Response.json({}, { status: 401 }),
+    () => { throw Error('offline') },
+  ]) {
+    await attempt(read, 'authentication_required')
+    assert.equal(c.session, null)
+  }
+  const replacement = { ...s, csrf: 'renewed' }
+  await attempt(() => {
+    c.session = replacement
+    return Response.json(s)
+  }, 'session_changed')
+  assert.equal(c.session, replacement)
+  await attempt(null, 'authentication_required', '/api/v1/auth/link/github/confirm')
+  assert.equal(c.session, null)
+})
+
 import { sequenceChange, needsRead } from '../app/eventCursor.ts'
 test('SSE echoes stay quiet, gaps reconcile, and bursts retain a newer target during reads', () => {
   const event = { workspace: 'w', project: 'p', sequence: 9 }

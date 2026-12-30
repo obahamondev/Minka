@@ -133,7 +133,17 @@ export class Client {
       try {
         error = await res.json()
       } catch {}
-      if (res.status === 401 && sent === this.session) this.clear()
+      if (res.status === 401 && sent === this.session) {
+        // A denied password confirmation need not invalidate the browser's
+        // existing session. Re-read it once. Never retry a credential POST.
+        if (sent && init.method === 'POST' && /^\/api\/v1\/auth\/link\/(github|google|microsoft)\/start$/.test(path)) {
+          const check = await this.get<Session>('/api/v1/session').catch(() => null)
+          if (this.session && this.session !== sent) throw new ApiError(409, 'session_changed')
+          if (this.session === sent && check?.user?.id === sent.user.id && check?.csrf === sent.csrf)
+            throw new ApiError(401, 'link_not_started')
+        }
+        this.clear()
+      }
       throw new ApiError(
         res.status,
         error.code || 'request_failed',

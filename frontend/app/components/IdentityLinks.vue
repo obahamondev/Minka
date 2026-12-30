@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
-import { api, enc, authorizationTarget, type Client, type Provider } from '../api'
+import { api, enc, authorizationTarget, ApiError, type Client, type Provider } from '../api'
 import Button from './ui/button/Button.vue'
 import Badge from './ui/badge/Badge.vue'
 import Card from './ui/card/Card.vue'
@@ -17,6 +17,7 @@ const pick = ref('')
 const acknowledged = ref(false)
 const password = ref('')
 const saving = ref(false)
+const refused = ref(false)
 const now = ref(Date.now())
 const timer = setInterval(() => (now.value = Date.now()), 5000)
 let generation = 0
@@ -26,6 +27,7 @@ function clear() {
   acknowledged.value = false
   password.value = ''
   saving.value = false
+  refused.value = false
 }
 watch(() => [props.providers, props.sessionVersion], clear)
 onBeforeUnmount(() => {
@@ -51,6 +53,7 @@ async function send(p: Provider) {
     confirmation ? { confirmation_id: confirmation.confirmation_id } : { password: password.value },
   )
   password.value = ''
+  refused.value = false
   saving.value = true
   try {
     // Passwords and one-time confirmations must never enter the POST replay cache.
@@ -66,7 +69,10 @@ async function send(p: Provider) {
       location.assign(authorizationTarget(p.provider, answer.authorization_url, location.origin))
     else throw new Error('Link not confirmed')
   } catch (e) {
-    if (generation === token) emit('fail', e)
+    if (generation !== token) return
+    if (!confirmation && e instanceof ApiError && e.code === 'link_not_started' && props.client.session === session)
+      refused.value = true
+    else emit('fail', e)
   } finally {
     if (generation === token) saving.value = false
   }
@@ -141,8 +147,15 @@ async function send(p: Provider) {
             v-model="password"
             autocomplete="current-password"
             maxlength="1024"
+            @input="refused = false"
             :disabled="saving || busy"
         /></label>
+        <p v-if="refused" role="alert" class="alert danger">
+          {{ tr(
+            'Your Minka session is still active. Linking did not start. Use the local Minka password and keep provider credentials private.',
+            'Tu sesión de Minka sigue activa. La vinculación no se inició. Usa la contraseña local de Minka y conserva en privado las claves del proveedor.',
+          ) }}
+        </p>
         <div class="inline-form">
           <Button type="submit" variant="primary" :disabled="saving || busy || !password">{{
             tr('Continue to provider', 'Continuar al proveedor')
