@@ -164,6 +164,12 @@ const waiting = computed(() =>
 const modal = ref<HTMLDialogElement>()
 const runtime = ref<HTMLDialogElement>()
 const pendingDecision = ref<{ item: Entry; action: Action }>()
+const decisionBlocked = computed(() => {
+  const decision = pendingDecision.value
+  if (!decision || !current.value || disabled.value || decision.item.subject !== entry.value?.subject) return true
+  if (decision.action === 'cancel') return false
+  return expired.value || (decision.action !== 'reject' && (blockedSource.value || !!snap.value?.active))
+})
 const reason = ref('scope')
 const inspector = ref<InstanceType<typeof LocalEvidence>>()
 const formSubject = ref('')
@@ -228,8 +234,8 @@ const nextStep = computed(() => {
       )
     case 'packaging':
       return tr(
-        'Binding source, tests, executable and receipts into one package.',
-        'Reuniendo código, pruebas, ejecutable y comprobantes en un paquete.',
+        'Compiling the ARM64 test image offline and sealing the service package.',
+        'Compilando la imagen ARM64 de pruebas sin red y sellando el paquete del servicio.',
       )
     case 'starting':
       return tr(
@@ -334,7 +340,7 @@ function ask(action: Action) {
 }
 function decide() {
   const d = pendingDecision.value
-  if (!d || d.item.subject !== entry.value?.subject || !current.value || disabled.value) return
+  if (!d || decisionBlocked.value) return
   modal.value?.close()
   void submit(prepare(d.action, reason.value))
 }
@@ -850,7 +856,7 @@ Cache-Control: no-store
                   <Button
                     v-if="expired && author"
                     variant="primary"
-                    :disabled="disabled"
+                    :disabled="disabled || (state === 'awaiting_release' && blockedSource)"
                     data-ui="renew"
                     @click="state === 'awaiting_review' ? openForm('revise') : submit(prepare('renew_release'))"
                     >{{ actionText.renew_release }}</Button
@@ -939,8 +945,8 @@ Cache-Control: no-store
         <p v-if="pendingDecision.action === 'approve'">
           {{
             tr(
-              'Authorize one bounded Go implementation, a build and independent tests. A separate decision is required to start the service.',
-              'Autoriza una implementación Go acotada, una compilación y pruebas independientes. El inicio del servicio requiere otra decisión.',
+              'Generate one Go file, build it and package the independent tests as an ARM64 image. Starting the service requires another decision.',
+              'Genera un archivo Go, compílalo y empaqueta las pruebas independientes en una imagen ARM64. Iniciar el servicio requiere otra decisión.',
             )
           }}
         </p>
@@ -985,15 +991,13 @@ Cache-Control: no-store
           ><code>{{ pendingDecision.item.subject }}</code>
         </div>
         <p v-if="pendingDecision.item.subject !== entry?.subject || expired" role="alert">{{ label('stale') }}</p>
+        <p v-else-if="decisionBlocked && blockedSource" role="alert">{{ label('source_blocked') }}</p>
+        <p v-else-if="decisionBlocked && snap?.active" role="alert">{{ label('busy') }}</p>
         <div class="lr-group">
           <Button
             :variant="pendingDecision.action === 'cancel' ? 'danger' : 'primary'"
             data-ui="decide"
-            :disabled="
-              pendingDecision.item.subject !== entry?.subject ||
-              disabled ||
-              (expired && pendingDecision.action !== 'cancel')
-            "
+            :disabled="decisionBlocked"
             @click="decide"
             ><Check :size="15" />{{ tr('Confirm', 'Confirmar') }} · {{ label(role) }}</Button
           >
@@ -1038,7 +1042,7 @@ Cache-Control: no-store
             <dd>{{ tr('Disconnected', 'Desconectados') }}</dd>
           </div>
           <div>
-            <dt>Docker · Linux worker</dt>
+            <dt>{{ tr('Local Docker and Linux worker', 'Docker local y worker Linux') }}</dt>
             <dd>{{ tr('Disabled', 'Desactivados') }}</dd>
           </div>
           <div>

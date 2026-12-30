@@ -94,6 +94,7 @@ type Receipt = {
 type Decision = { actor: string; subject: string; version: number; at: number; expires: number }
 type Row = {
   id: string
+  expires?: number
   title: string
   stage: string
   path: string
@@ -125,6 +126,16 @@ export type Ticket = Omit<Row, 'title' | 'path'> & {
   build?: Receipt
   qa?: Receipt
   package?: string
+  validation_image?: {
+    compile: Receipt
+    archive: string
+    tests: string
+    manifest: string
+    config: string
+    executable: string
+    platform: 'linux/arm64'
+    bytes: number
+  }
   launch: {
     address?: string
     deadline?: number
@@ -134,6 +145,7 @@ export type Ticket = Omit<Row, 'title' | 'path'> & {
 }
 export type Entry = {
   ticket: Ticket
+  delivery?: DeliveryPlan
   subject: string
   events: Array<{
     sequence: number
@@ -152,6 +164,36 @@ export type Entry = {
   source?: string
   tests: string
   current: boolean
+}
+export type DeliveryPlan = {
+  controller: string
+  cdk_inputs: string
+  check_template: string
+  service_template: string
+  estimate: { source: string; region: string; seconds: number; compute_usd: string }
+  run?: number
+  attempt?: number
+  ci_proof?: string
+  ci_source?: string
+  template_job?: number
+  image_job?: number
+  matched_check?: {
+    checks: number
+    rebuilds: number
+    sbom_sha256: string
+    scan: {
+      trivy: string
+      db_updated: string
+      packages: number
+      high_or_critical: number
+      other_findings: number
+      secrets: number
+    }
+  }
+  image_state: 'pending' | 'unscanned' | 'archived_match' | 'different_artifact'
+  cloud_budget_usd: number
+  cloud_authorized: false
+  blocks: string[]
 }
 export type Action =
   | 'create'

@@ -279,6 +279,40 @@ export async function localJourney(bin, out) {
     log.qa = receipt.ticket.qa
     log.package = receipt.ticket.package
     log.usage = receipt.usage
+    await view(a, 'delivery')
+    const image = receipt.ticket.validation_image
+    assert.equal(image.platform, 'linux/arm64')
+    assert.equal(image.purpose, 'acceptance-only')
+    assert.equal(image.compile.SHA, receipt.ticket.candidate.Head)
+    assert.equal(image.tests, receipt.ticket.design.test_hash)
+    assert.match(image.manifest, /^sha256:[0-9a-f]{64}$/)
+    assert.equal(sha(await download(a, 'validation.oci.tar')), image.archive)
+    assert.equal(receipt.delivery.controller, log.operator)
+    assert.equal(receipt.delivery.cloud_authorized, false)
+    assert.equal(receipt.delivery.cloud_budget_usd, 0)
+    assert.equal(receipt.delivery.estimate.actual_usd, null)
+    assert.equal(receipt.delivery.estimate.total_usd, null)
+    // The test transport changes the response from healthy to ready. A CI
+    // record for /pulse -> healthy cannot qualify this new candidate.
+    await expect(ui(a, 'ci-match')).toHaveCount(0)
+    await expect(ui(a, 'no-ci-match')).toBeVisible()
+    await observe(a, 'local-delivery')
+    log.validation = {
+      manifest: image.manifest,
+      test_digest: image.tests,
+      archive: image.archive,
+      scan: receipt.delivery.image_state,
+    }
+    await ui(a, 'delivery-aws').focus()
+    await a.keyboard.press('Enter')
+    await expect(ui(a, 'aws-blocked')).toBeVisible()
+    await expect(ui(a, 'example-cost')).toContainText('0.000493749')
+    await expect(a.locator('.lr-hold li')).toHaveCount(8)
+    await observe(a, 'local-plan')
+    log.checks.push(
+      'same SHA and locked tests in the QA-only OCI archive',
+      'cloud plan shows zero budget and no activation',
+    )
     await stop()
     const [c, d] = await start()
     await stage(d, 'awaiting_release')
@@ -300,6 +334,10 @@ export async function localJourney(bin, out) {
     await expect(c.locator('html')).toHaveAttribute('lang', 'es')
     await expect(c.locator('html')).toHaveAttribute('data-theme', 'light')
     await observe(c, 'local-mobile-es')
+    await view(c, 'delivery')
+    await ui(c, 'delivery-aws').click()
+    await expect(ui(c, 'aws-blocked')).toContainText('bloqueada')
+    await observe(c, 'local-plan-mobile-es')
     await ui(c, 'rollback').click()
     await stage(d, 'rolled_back')
     await assert.rejects(() => probe(url), { code: 'ECONNREFUSED' })
@@ -309,6 +347,8 @@ export async function localJourney(bin, out) {
     const final = JSON.parse(finalData.toString())
     assert.equal(final.ticket.launch.closed, true)
     assert.equal(final.ticket.package, log.package)
+    assert.equal(final.ticket.validation_image.manifest, log.validation.manifest)
+    assert.equal(final.delivery.cloud_authorized, false)
     assert.equal(final.ticket.launch.checks.length, 3)
     assert.equal(final.events.filter((e) => e.action === 'spec_approved').length, 1)
     assert.equal(final.events.filter((e) => e.action === 'candidate_recorded').length, 1)

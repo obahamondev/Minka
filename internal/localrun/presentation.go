@@ -52,7 +52,20 @@ func (e *engine) presentationReceipt(ctx context.Context, w io.Writer, diagnosti
 	if err != nil {
 		return err
 	}
+	var hooks int
+	if o := t.Doc.Origin; o != nil {
+		source, err := e.j.source(tx, o.Provider, t.Updated)
+		if err != nil || o.Mode != "synthetic" || o.Provider != "github" || o.External != "21" || source.Ticket != t.ID || source.Hooks != 1 ||
+			source.current(o, t.Doc.Draft, t.Updated) != nil {
+			return domain.ErrCorrupt
+		}
+		hooks = source.Hooks
+	}
+	if e.j.hosted != nil && (plan.Check == nil || hooks != 1) {
+		return domain.ErrCorrupt
+	}
 	return json.NewEncoder(w).Encode(map[string]any{
+		"origin": t.Doc.Origin, "unique_hooks": hooks,
 		"delivery": plan,
 		"profile":  Profile, "synthetic": true, "native_checks": steps, "platform": t.Profile.Platform, "controller": t.Profile.Operator,
 		"shell": ShellHash, "toolchain": t.Profile.Toolchain, "id": t.ID, "revision": t.Revision,

@@ -103,6 +103,7 @@ const canImport = computed(
     selected.value.origin?.state === 'ready' &&
     !busy.value &&
     (!same.value ||
+      (row.value?.stage === 'awaiting_review' && !!row.value.expires && props.now >= row.value.expires) ||
       ['rejected', 'canceled', 'failed', 'interrupted', 'rolled_back'].includes(row.value?.stage || '')),
 )
 const note = computed(() => (props.notice?.provider === props.provider ? props.notice.code : ''))

@@ -9,6 +9,7 @@ import {
   Clock3,
   Database,
   Download,
+  PackageCheck,
   FileCode2,
   FileText,
   GitCommitHorizontal,
@@ -21,6 +22,7 @@ import {
   TestTubeDiagonal,
 } from 'lucide-vue-next'
 import { labels, short, stamp, type Entry } from '../local'
+import LocalDelivery from './LocalDelivery.vue'
 const props = defineProps<{
   entry: Entry
   lang: 'en' | 'es'
@@ -39,6 +41,7 @@ const steps = computed(() => [
   { key: 'design', name: tr('Design', 'Diseño'), icon: Network },
   { key: 'code', name: tr('Code', 'Código'), icon: Braces },
   { key: 'checks', name: tr('Checks', 'Pruebas'), icon: TestTubeDiagonal },
+  { key: 'delivery', name: tr('Delivery', 'Entrega'), icon: PackageCheck },
   { key: 'history', name: tr('Activity', 'Actividad'), icon: History },
 ])
 const choices = computed(() => [
@@ -160,10 +163,7 @@ function showTests() {
           <button class="lr-link" @click="section = 'design'">
             {{ tr('Inspect design', 'Ver diseño') }} <ArrowRight :size="14" />
           </button>
-          <button
-            class="lr-link"
-            @click="showTests"
-          >
+          <button class="lr-link" @click="showTests">
             {{ tr('Read the tests', 'Leer las pruebas') }} <ArrowRight :size="14" />
           </button>
         </div>
@@ -335,6 +335,7 @@ function showTests() {
           >
         </details>
       </section>
+      <LocalDelivery v-else-if="section === 'delivery'" :entry="entry" :lang="lang" :download="download" />
       <section v-else>
         <div class="lr-between">
           <h2>{{ tr('Immutable history', 'Historial inmutable') }}</h2>
