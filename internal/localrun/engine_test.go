@@ -1,0 +1,144 @@
+package localrun
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/obahamondev/Minka/internal/domain"
+)
+
+func waitFor(t *testing.T, e *engine, id, stage string) Ticket {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), workTTL+10*time.Second)
+	defer cancel()
+	for {
+		e.mu.Lock()
+		changed := e.notified
+		ticket, _, err := e.j.head(e.j.db, id)
+		ready := ticket.Stage == stage && (stage == live || e.busy == "")
+		e.mu.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ready {
+			return ticket
+		}
+		if ticket.Stage == failed || ticket.Stage == uncertain || ticket.Stage == interrupted || ticket.Stage == stopped && stage == live {
+			t.Fatalf("wanted %s, reached %s (%s)", stage, ticket.Stage, ticket.Problem)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("timeout at %s waiting for %s", ticket.Stage, stage)
+		case <-changed:
+		}
+	}
+}
+
+func TestRealLocalLifecycle(t *testing.T) {
+	if testing.Short() {
+		t.Skip("real offline Go build, test and bounded local process")
+	}
+	root := testRoot(t)
+	ctx := t.Context()
+	e, err := openEngine(ctx, root, testProfile.Operator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if e != nil {
+			e.close()
+		}
+	}()
+	act := func(who string, a Command) Result {
+		t.Helper()
+		result, err := e.submit(ctx, who, a)
+		if err != nil {
+			t.Fatalf("%s: %v", a.Action, err)
+		}
+		return result
+	}
+	in := newCommand(t, e.j.profile, sample)
+	id := act(creator, in).ID
+	spec := waitFor(t, e, id, awaiting)
+	// A power loss after the approval transaction but before the first job.
+	approval := cmd(spec, "approve")
+	_, abandoned, err := e.j.execute(ctx, reviewer, approval, time.Now().UnixMilli(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.close()
+	e, err = openEngine(ctx, root, testProfile.Operator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	interruptedTicket := waitFor(t, e, id, interrupted)
+	if !act(reviewer, approval).Replay || !act(creator, in).Replay {
+		t.Fatal("lost reply was not reconciled")
+	}
+	if err = e.step(ctx, &abandoned, "late_candidate", building); !errors.Is(err, domain.ErrStale) {
+		t.Fatal("stale attempt could write", err)
+	}
+	act(creator, cmd(interruptedTicket, "retry"))
+	done := waitFor(t, e, id, staged)
+	if done.Approval == nil || done.Attempt != 2 || done.Candidate == nil || !validReceipt(done, done.Build, 0) || !validReceipt(done, done.QA, 3) || !domain.Digest(done.Package) {
+		t.Fatal("incomplete proof")
+	}
+	t.Logf("candidate %s, build %d ms, QA %d ms, %d passed, package %s", done.Candidate.Head, done.Build.DurationMS, done.QA.DurationMS, done.QA.Passed, done.Package)
+	if _, err = e.submit(ctx, creator, cmd(done, "release")); !errors.Is(err, domain.ErrDenied) {
+		t.Fatal("creator release", err)
+	}
+	wrong := cmd(done, "release")
+	wrong.Subject = spec.subject()
+	if _, err = e.submit(ctx, reviewer, wrong); !errors.Is(err, domain.ErrStale) {
+		t.Fatal("reused design approval", err)
+	}
+	launch := cmd(done, "release")
+	act(reviewer, launch)
+	current := waitFor(t, e, id, live)
+	if len(current.Launch.Checks) != 3 || !loopback(current.Launch.Address) || current.Launch.Closed {
+		t.Fatal("bad launch proof")
+	}
+	if !act(reviewer, launch).Replay {
+		t.Fatal("duplicate launch")
+	}
+	client := &http.Client{Timeout: time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
+	resp, err := client.Get("http://" + current.Launch.Address + sample.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil || resp.StatusCode != 200 || strings.TrimSpace(string(body)) != "{\"status\":\"healthy\"}" {
+		t.Fatal("independent HTTP probe", err)
+	}
+	act(creator, cmd(current, "rollback"))
+	after := waitFor(t, e, id, stopped)
+	if !after.Launch.Closed || !closed(current.Launch.Address) || after.Problem != "" {
+		t.Fatalf("closure missing %s", after.Problem)
+	}
+	if !act(reviewer, launch).Replay {
+		t.Fatal("reused release after rollback")
+	}
+	if x, _, err := e.j.head(e.j.db, id); err != nil || x.Stage != stopped {
+		t.Fatal("inconsistent state", err)
+	}
+	if err = e.j.audit(); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestPortReusedNeverClaimsClosure(t *testing.T) {
+	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	if closed(ln.Addr().String()) || closed("localhost:8443") || closed("0.0.0.0:4321") || closed("127.0.0.1:80") {
+		t.Fatal("false closure")
+	}
+}
