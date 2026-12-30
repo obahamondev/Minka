@@ -11,6 +11,7 @@ import {
   CircleAlert,
   CircleCheck,
   Clock3,
+  Columns3,
   FileCheck2,
   FileText,
   FlaskConical,
@@ -20,6 +21,7 @@ import {
   Inbox,
   KeyRound,
   Laptop,
+  Link2,
   ListChecks,
   LoaderCircle,
   LockKeyhole,
@@ -36,10 +38,25 @@ import {
   Undo2,
   X,
 } from 'lucide-vue-next'
-import { labels, short, stamp, useLocal, type Action, type Entry } from '../local'
+import {
+  labels,
+  pinCurrent,
+  providerName,
+  short,
+  stamp,
+  useLocal,
+  type Action,
+  type Entry,
+  type Provider,
+  type Source,
+  type Origin,
+} from '../local'
 import LocalEvidence from './LocalEvidence.vue'
+import LocalSources from './LocalSources.vue'
+import LocalBoard from './LocalBoard.vue'
 import Button from './ui/button/Button.vue'
 import '../assets/local.css'
+import '../assets/local-sources.css'
 
 const {
   auth,
@@ -55,6 +72,10 @@ const {
   now,
   unsure,
   replayed,
+  sourceNotice,
+  unresolved,
+  findSourceDelivery,
+  syncSource,
   author,
   ticket,
   draft,
@@ -70,6 +91,11 @@ const {
 } = useLocal()
 const lang = ref<'en' | 'es'>('en')
 const dark = ref(true)
+const panel = ref<'ticket' | 'board' | 'sources'>('ticket')
+const provider = ref<Provider>('github')
+const boundSource = (origin: Origin) => snap.value?.sources.find((s) => s.target.provider === origin.provider)
+const staleOrigin = (origin?: Origin) => !!origin && !pinCurrent(boundSource(origin), origin, now.value)
+const blockedSource = computed(() => staleOrigin(ticket.value?.design.origin))
 const tr = (en: string, es: string) => (lang.value === 'en' ? en : es)
 const label = (id: string) => labels[id]?.[lang.value === 'es' ? 1 : 0] || id.replaceAll('_', ' ')
 const role = computed(() => auth.value?.session.role || '')
@@ -86,7 +112,7 @@ const work = computed(() =>
 )
 const alertState = (stage: string) =>
   ['failed', 'rejected', 'interrupted', 'canceled', 'closure_unconfirmed'].includes(stage)
-const disabled = computed(() => pending.value || !!unsure.value)
+const disabled = computed(() => pending.value || !!unsure.value || !!unresolved.value)
 const navigation = computed(() => !!snap.value?.tickets.length)
 const canRevise = computed(
   () =>
@@ -141,7 +167,10 @@ const pendingDecision = ref<{ item: Entry; action: Action }>()
 const reason = ref('scope')
 const inspector = ref<InstanceType<typeof LocalEvidence>>()
 const formSubject = ref('')
-const revisionChanged = computed(() => form.value === 'revise' && entry.value?.subject !== formSubject.value)
+const revisionChanged = computed(
+  () =>
+    (form.value === 'revise' && entry.value?.subject !== formSubject.value) || staleOrigin(preview.value?.origin),
+)
 const actionText = computed(() => ({
   approve: tr('Approve design', 'Aprobar diseño'),
   release: tr('Launch locally', 'Iniciar en local'),
@@ -245,6 +274,11 @@ const nextStep = computed(() => {
 })
 function openForm(kind: 'create' | 'revise') {
   if (disabled.value) return
+  if (kind === 'revise' && ticket.value?.design.origin) {
+    openSources(ticket.value.design.origin.provider)
+    return
+  }
+  panel.value = 'ticket'
   formSubject.value = entry.value?.subject || ''
   draft.value =
     kind === 'revise' && ticket.value
@@ -259,6 +293,39 @@ function openForm(kind: 'create' | 'revise') {
   error.value = ''
   replayed.value = false
 }
+function focusScreen() {
+  void nextTick(() => document.querySelector<HTMLElement>('.lr-content h1')?.focus())
+}
+function openSources(which: Provider = provider.value) {
+  provider.value = which
+  panel.value = 'sources'
+  focusScreen()
+}
+function openBoard() {
+  panel.value = 'board'
+  focusScreen()
+}
+async function intake(s: Source) {
+  if (!s.draft || !s.origin || disabled.value || !author.value) return
+  if (s.ticket) {
+    await choose(s.ticket)
+    if (!entry.value?.current || entry.value.ticket.id !== s.ticket) return
+  }
+  formSubject.value = entry.value?.subject || ''
+  draft.value = { ...s.draft }
+  preview.value = undefined
+  replayed.value = false
+  await previewDraft(s)
+  if (preview.value) {
+    form.value = s.ticket ? 'revise' : 'create'
+    panel.value = 'ticket'
+    focusScreen()
+  }
+}
+function editDraft() {
+  if (preview.value?.origin) openSources(preview.value.origin.provider)
+  else preview.value = undefined
+}
 function ask(action: Action) {
   if (!entry.value || disabled.value || !current.value) return
   pendingDecision.value = { action, item: entry.value }
@@ -272,6 +339,7 @@ function decide() {
   void submit(prepare(d.action, reason.value))
 }
 async function view(id: string, version = 0) {
+  panel.value = 'ticket'
   await choose(id, version)
   await nextTick()
   document.querySelector<HTMLElement>('#local-ticket')?.focus()
@@ -347,7 +415,16 @@ function leave() {
     </div>
     <div v-if="error" role="alert" class="lr-notice">
       <CircleAlert :size="18" /><span>{{ label(error) }}</span>
-      <template v-if="unsure">
+      <Button
+        v-if="unresolved"
+        data-ui="source-reconcile"
+        size="sm"
+        :disabled="pending"
+        @click="findSourceDelivery"
+      >
+        {{ tr('Check saved sync and retry if missing', 'Verificar y reintentar si falta la lectura') }}
+      </Button>
+      <template v-else-if="unsure">
         <Button size="sm" :disabled="pending" @click="reconcile(false)">{{
           tr('Check saved result', 'Verificar resultado')
         }}</Button>
@@ -355,13 +432,9 @@ function leave() {
           tr('Recheck and retry same key', 'Verificar y reintentar con la misma clave')
         }}</Button>
       </template>
-      <Button
-        v-else-if="error !== 'session'"
-        size="sm"
-        :disabled="pending"
-        @click="reconnect"
-        >{{ tr('Reconnect', 'Reconectar') }}</Button
-      >
+      <Button v-else-if="error !== 'session'" size="sm" :disabled="pending" @click="reconnect">{{
+        tr('Reconnect', 'Reconectar')
+      }}</Button>
     </div>
     <div v-if="auth && snap" class="lr-shell">
       <aside class="lr-side" :aria-label="tr('Local tickets', 'Tickets locales')">
@@ -375,10 +448,28 @@ function leave() {
           v-if="author"
           variant="primary"
           data-ui="new"
-          :disabled="disabled || form === 'create'"
+          :disabled="disabled || (panel === 'ticket' && form === 'create' && !preview?.origin)"
           @click="openForm('create')"
           ><Plus :size="17" />{{ tr('New ticket', 'Nuevo ticket') }}</Button
         >
+        <nav class="lr-areas" :aria-label="tr('Workspace views', 'Vistas del espacio')">
+          <button
+            data-ui="board"
+            :aria-current="panel === 'board' ? 'page' : undefined"
+            :disabled="disabled"
+            @click="openBoard"
+          >
+            <Columns3 :size="16" />{{ tr('Board', 'Tablero') }}
+          </button>
+          <button
+            data-ui="sources"
+            :aria-current="panel === 'sources' ? 'page' : undefined"
+            :disabled="disabled"
+            @click="openSources()"
+          >
+            <Link2 :size="16" />{{ tr('Sources', 'Fuentes') }}
+          </button>
+        </nav>
         <div class="lr-between">
           <span class="lr-kicker">{{ tr('Tickets', 'Tickets') }}</span
           ><small>{{ snap.tickets.length }}</small>
@@ -387,7 +478,7 @@ function leave() {
           <button
             v-for="row in snap.tickets"
             :key="row.id"
-            :aria-current="selected === row.id && !form ? 'page' : undefined"
+            :aria-current="panel === 'ticket' && selected === row.id && !form ? 'page' : undefined"
             :disabled="disabled"
             :data-ticket="row.id"
             @click="view(row.id)"
@@ -401,7 +492,7 @@ function leave() {
                 }"
             /></span>
             <b>{{ row.title }}</b
-            ><small>{{ label(row.stage) }}</small>
+            ><small>{{ row.origin ? providerName[row.origin.provider] + ' · ' : '' }}{{ label(row.stage) }}</small>
           </button>
           <p v-if="!navigation" class="lr-dim">{{ tr('No tickets yet', 'Aún no hay tickets') }}</p>
         </nav>
@@ -416,7 +507,7 @@ function leave() {
         </div>
       </aside>
       <main class="lr-content">
-        <div v-if="replayed" class="lr-group lr-good" role="status" data-ui="reconciled">
+        <div v-if="replayed && panel === 'ticket'" class="lr-group lr-good" role="status" data-ui="reconciled">
           <CircleCheck :size="16" />{{
             tr(
               'Recovered the saved result. No duplicate work.',
@@ -424,7 +515,31 @@ function leave() {
             )
           }}
         </div>
-        <section v-if="form && author" class="lr-compose">
+        <LocalSources
+          v-if="panel === 'sources'"
+          :snapshot="snap"
+          :lang="lang"
+          :provider="provider"
+          :author="author"
+          :now="now"
+          :notice="sourceNotice"
+          :disabled="disabled"
+          @select="provider = $event"
+          @sync="syncSource"
+          @preview="intake"
+          @visit="view"
+        />
+        <LocalBoard
+          v-else-if="panel === 'board'"
+          :lang="lang"
+          :snapshot="snap"
+          :disabled="disabled"
+          :author="author"
+          @visit="view"
+          @create="openForm('create')"
+          @sources="openSources()"
+        />
+        <section v-else-if="form && author" class="lr-compose">
           <div class="lr-kicker lr-group">
             <PencilLine :size="15" />{{
               form === 'create'
@@ -432,7 +547,7 @@ function leave() {
                 : ticket?.id + ' · ' + tr('New revision', 'Nueva revisión')
             }}
           </div>
-          <h1>
+          <h1 tabindex="-1">
             {{
               preview
                 ? tr('Review the request', 'Revisa la solicitud')
@@ -447,8 +562,15 @@ function leave() {
               )
             }}
           </p>
+          <div v-if="!preview" class="lr-entry-choices">
+            <span class="lr-group"><Laptop :size="15" />{{ tr('Create locally', 'Crear en local') }}</span>
+            <button class="lr-link" data-ui="import-from" @click="openSources()">
+              <Link2 :size="15" />{{ tr('Import a test issue', 'Importar un ticket de prueba') }}
+              <ChevronRight :size="14" />
+            </button>
+          </div>
           <div class="lr-composer">
-            <form v-if="!preview" class="lr-card lr-inset lr-form" @submit.prevent="previewDraft">
+            <form v-if="!preview" class="lr-card lr-inset lr-form" @submit.prevent="previewDraft()">
               <label
                 >{{ tr('Ticket title', 'Título del ticket')
                 }}<input
@@ -499,6 +621,11 @@ function leave() {
             <section v-else class="lr-card lr-inset">
               <p class="lr-kicker">{{ tr('Planned checks', 'Pruebas previstas') }}</p>
               <h2>{{ preview.draft.title }}</h2>
+              <div v-if="preview.origin" class="lr-source-pin" data-ui="preview-source">
+                <FlaskConical :size="14" />{{ providerName[preview.origin.provider] }} ·
+                {{ preview.origin.external }} · {{ tr('Synthetic', 'Sintético') }} · r{{ preview.origin.serial }} ·
+                <code>{{ short(preview.origin.content) }}</code>
+              </div>
               <div class="lr-checks">
                 <div v-for="c in preview.checks" :key="c.id" class="lr-between mono">
                   <span>{{ c.request }}</span
@@ -526,8 +653,8 @@ function leave() {
                     )
                   }}
                 </p>
-                <p v-if="revisionChanged" role="alert">{{ label('stale') }}</p>
               </div>
+              <p v-if="revisionChanged" role="alert">{{ label('stale') }}</p>
               <div class="lr-group">
                 <Button
                   variant="primary"
@@ -536,7 +663,9 @@ function leave() {
                   @click="confirmTicket"
                   >{{ actionText[form] }} <ArrowRight :size="16"
                 /></Button>
-                <Button :disabled="disabled" @click="preview = undefined">{{ tr('Edit', 'Editar') }}</Button>
+                <Button :disabled="disabled" @click="editDraft">{{
+                  preview.origin ? tr('Back to source', 'Volver a la fuente') : tr('Edit', 'Editar')
+                }}</Button>
               </div>
             </section>
             <aside class="lr-terminal">
@@ -573,6 +702,18 @@ Cache-Control: no-store
                 }}
               </div>
               <h1 id="local-ticket" tabindex="-1">{{ ticket.design.draft.title }}</h1>
+              <button
+                v-if="ticket.design.origin"
+                data-ui="ticket-source"
+                class="lr-link lr-source-pin"
+                @click="openSources(ticket.design.origin.provider)"
+              >
+                <FlaskConical :size="14" />{{ providerName[ticket.design.origin.provider] }} ·
+                {{ ticket.design.origin.external }} · {{ tr('Synthetic', 'Sintético') }} · r{{
+                  ticket.design.origin.serial
+                }}
+                · {{ short(ticket.design.origin.content) }} <ChevronRight :size="15" />
+              </button>
               <div class="lr-group lr-route">
                 <b class="mono">GET {{ ticket.design.draft.path }}</b
                 ><ArrowRight :size="14" /><code>200 · {{ ticket.design.draft.status }}</code>
@@ -653,7 +794,7 @@ Cache-Control: no-store
                     :size="19"
                   />{{ label(state) }}
                 </h2>
-                <p>{{ nextStep }}</p>
+                <p>{{ blockedSource && state.startsWith('awaiting') ? label('source_blocked') : nextStep }}</p>
                 <p v-if="ticket.problem" class="lr-warning">{{ label(ticket.problem) }}</p>
                 <code v-if="state === 'live'" class="lr-live-address" data-ui="address"
                   >http://{{ ticket.launch.address }}{{ ticket.design.draft.path }}</code
@@ -676,7 +817,7 @@ Cache-Control: no-store
                       v-if="state === 'awaiting_review'"
                       variant="primary"
                       data-ui="approve"
-                      :disabled="disabled || !!snap.active"
+                      :disabled="disabled || !!snap.active || blockedSource"
                       @click="ask('approve')"
                       ><BadgeCheck :size="17" />{{ actionText.approve }}</Button
                     >
@@ -684,7 +825,7 @@ Cache-Control: no-store
                       v-else
                       variant="primary"
                       data-ui="release"
-                      :disabled="disabled || !!snap.active"
+                      :disabled="disabled || !!snap.active || blockedSource"
                       @click="ask('release')"
                       ><Laptop :size="17" />{{ actionText.release }}</Button
                     >
@@ -701,7 +842,7 @@ Cache-Control: no-store
                       ticket.attempt < 3
                     "
                     variant="primary"
-                    :disabled="disabled || !!snap.active"
+                    :disabled="disabled || !!snap.active || blockedSource"
                     data-ui="retry"
                     @click="submit(prepare('retry'))"
                     ><RefreshCw :size="15" />{{ actionText.retry }}</Button
@@ -908,15 +1049,10 @@ Cache-Control: no-store
         <small>{{ tr('Controller revision', 'Revisión del controlador') }}</small
         ><code>{{ auth.profile.operator }}</code>
         <div class="lr-group">
-          <Button
-            data-ui="refresh"
-            @click="refreshStatus"
+          <Button data-ui="refresh" @click="refreshStatus"
             ><RefreshCw :size="14" />{{ tr('Refresh', 'Actualizar') }}</Button
           >
-          <Button
-            :disabled="disabled"
-            data-ui="logout"
-            @click="leave"
+          <Button :disabled="disabled" data-ui="logout" @click="leave"
             ><LogOut :size="14" />{{ tr('End this session', 'Cerrar esta sesión') }}</Button
           >
         </div>

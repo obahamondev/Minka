@@ -151,6 +151,24 @@ export async function localJourney(bin, out) {
     await ui(a, 'preview').focus()
     await a.keyboard.press('Enter')
     await expect(ui(a, 'confirm')).toBeVisible()
+    // First inspect a hand-authored request, then import the single issue.
+    // Only the test transport is synthetic. Use the installed API and journal.
+    await ui(a, 'sources').click()
+    await expect(a.locator('[data-provider="github"]')).toHaveAttribute('aria-pressed', 'true')
+    await ui(a, 'source-connect').focus()
+    await a.keyboard.press('Enter')
+    await expect(ui(a, 'source-import')).toBeEnabled()
+    await a.locator('.lr-experiments summary').click()
+    await ui(a, 'source-deliver').click()
+    await expect(ui(a, 'hook-count')).toContainText('· 1')
+    await ui(a, 'source-deliver').click()
+    await expect(ui(a, 'source-note')).toContainText('Duplicate ignored')
+    await expect(ui(a, 'hook-count')).toContainText('· 1')
+    await ui(a, 'source-refresh').click()
+    await expect(ui(a, 'source-note')).toContainText('Up to date')
+    await observe(a, 'local-sources')
+    await ui(a, 'source-import').click()
+    await expect(ui(a, 'preview-source')).toContainText('GitHub Issues')
     // Drop only the browser's return value after the real API commits. No
     // substitute response is constructed. The client must query its delivery.
     await a.evaluate(() => {
@@ -159,6 +177,13 @@ export async function localJourney(bin, out) {
         const r = await original(...args)
         if (r.url.endsWith('/commands') && r.ok) {
           window.fetch = original
+          const command = JSON.parse(args[1].body)
+          const same = await original(...args)
+          const again = await original(args[0], {
+            ...args[1],
+            body: JSON.stringify({ ...command, key: crypto.randomUUID() }),
+          })
+          window.importChecks = [same.status, (await same.json()).replay, again.status]
           throw new TypeError('lost acknowledgement')
         }
         return r
@@ -166,6 +191,8 @@ export async function localJourney(bin, out) {
     })
     await ui(a, 'confirm').click()
     await expect(ui(a, 'reconciled')).toBeVisible()
+    assert.deepEqual(await a.evaluate(() => window.importChecks), [200, true, 409])
+    await expect(ui(b, 'ticket-source')).toContainText('GitHub Issues')
     await expect(a.locator('[data-ticket]')).toHaveCount(1)
     await stage(b, 'awaiting_review')
     await expect(ui(a, 'approve')).toHaveCount(0)
@@ -180,8 +207,12 @@ export async function localJourney(bin, out) {
     await ui(b, 'decide').click()
     await stage(a, 'rejected')
     await ui(a, 'revise').click()
-    await ui(a, 'title').fill('Readiness check with method coverage')
-    await ui(a, 'preview').click()
+    await a.locator('.lr-experiments summary').click()
+    await ui(a, 'source-change').click()
+    await ui(a, 'source-accept').click()
+    await expect(a.locator('.lr-issue')).toContainText('r2')
+    await ui(a, 'source-import').click()
+    await expect(ui(a, 'preview-source')).toContainText('r2')
     await ui(a, 'confirm').click()
     await stage(b, 'awaiting_review')
     const review = await download(b, 'review.zip')
@@ -205,6 +236,25 @@ export async function localJourney(bin, out) {
     const pack = await download(a, 'package.zip')
     const receipt = JSON.parse((await download(a, 'evidence.json')).toString())
     assert.equal(receipt.ticket.revision, 2)
+    const source = receipt.ticket.design.origin
+    assert.equal(source.mode, 'synthetic')
+    assert.equal(source.provider, 'github')
+    assert.equal(source.serial, 2)
+    assert.equal(source.external, '21')
+    assert.equal(receipt.ticket.design.draft.status, 'ready')
+    log.issue = {
+      mode: source.mode,
+      provider: source.provider,
+      native: source.native,
+      external: source.external,
+      revision: source.revision,
+      content: source.content,
+    }
+    log.checks.push(
+      'signed event delivered twice, normalized once',
+      'idempotent import replay and HTTP 409 under a new key',
+      'revised issue bound to the same ticket',
+    )
     assert.equal(receipt.ticket.design.manifest, manifest)
     assert.equal(receipt.ticket.design.archive, sha(review))
     assert.equal(receipt.ticket.package, sha(pack))
@@ -241,7 +291,7 @@ export async function localJourney(bin, out) {
     const url = await ui(c, 'address').textContent()
     assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/pulse$/)
     const observed = await probe(url)
-    assert.deepEqual(observed, { status: 200, body: '{"status":"healthy"}', cache: 'no-store' })
+    assert.deepEqual(observed, { status: 200, body: '{"status":"ready"}', cache: 'no-store' })
     await view(c, 'checks')
     await observe(c, 'local-live')
     await ui(c, 'lang').click()
@@ -276,6 +326,44 @@ export async function localJourney(bin, out) {
     await expect(ui(d, 'latest')).toBeVisible()
     await ui(d, 'latest').click()
     await stage(d, 'rolled_back')
+    await ui(c, 'sources').click()
+    await observe(c, 'local-source-mobile')
+    await ui(c, 'source-revoke').click()
+    await ui(c, 'source-accept').click()
+    await expect(ui(c, 'source-connect')).toBeVisible()
+    await expect(ui(c, 'source-import')).toHaveCount(0)
+    await ui(d, 'sources').click()
+    await expect(d.locator('[data-provider="github"]')).toContainText('Reader revoked')
+    await expect(ui(d, 'source-connect')).toHaveCount(0)
+    for (const provider of ['jira', 'linear']) {
+      await c.locator('[data-provider="' + provider + '"]').click()
+      await ui(c, 'source-connect').click()
+      await ui(c, 'source-import').click()
+      await ui(c, 'confirm').click()
+      await stage(c, 'awaiting_review')
+      await ui(c, 'ticket-source').click()
+      await c.locator('.lr-experiments summary').click()
+      if (provider === 'jira') {
+        await ui(c, 'source-change').click()
+      } else {
+        await ui(c, 'source-expire').click()
+      }
+      await ui(c, 'source-accept').click()
+      await stage(c, 'canceled')
+    }
+    await ui(d, 'board').click()
+    await expect(d.locator('[data-card]')).toHaveCount(3)
+    await observe(d, 'local-board')
+    await ui(d, 'board-search').fill('OPS-22')
+    await expect(d.locator('[data-card]')).toHaveCount(1)
+    await d.locator('[data-card="LAB-2"]').click()
+    await stage(d, 'canceled')
+    await expect(ui(d, 'approve')).toHaveCount(0)
+    log.checks.push(
+      'revoked source propagated across sessions',
+      'Jira change and Linear expiry fence pending decisions',
+      'board filters by original external ID',
+    )
     await ui(c, 'runtime').click()
     await ui(c, 'logout').click()
     await expect(c.getByRole('alert')).toBeVisible()
@@ -290,6 +378,9 @@ export async function localJourney(bin, out) {
     if (process.env.MINKA_VERIFY_TOUR === '1')
       log.accessibility = verifiedScans([
         'local-create',
+        'local-sources',
+        'local-source-mobile',
+        'local-board',
         'local-review',
         'local-design',
         'local-decision',

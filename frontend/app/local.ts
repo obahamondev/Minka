@@ -1,8 +1,65 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 
 export type Draft = { title: string; path: string; status: string }
+export type Provider = 'github' | 'jira' | 'linear'
+export const providerName = { github: 'GitHub Issues', jira: 'Jira', linear: 'Linear' }
+type Mapping = { provider: Provider; scope: string; native: string; external: string; resource: string }
+export type Origin = Mapping & {
+  mode: 'synthetic'
+  raw_state: string
+  state: string
+  revision: string
+  content: string
+  grant: number
+  serial: number
+  updated: number
+}
+export type Source = {
+  target: Mapping & { ready: string; path: string }
+  version: number
+  origin?: Origin
+  draft?: Draft
+  reads?: string[]
+  access: 'disconnected' | 'revoked' | 'expired' | 'reading'
+  expires?: number
+  retry_at?: number
+  observed?: number
+  last?: string
+  hooks: number
+  ticket?: string
+}
+export type SourceAction =
+  | 'connect'
+  | 'revoke'
+  | 'expire'
+  | 'refresh'
+  | 'deliver'
+  | 'change'
+  | 'close'
+  | 'reopen'
+  | 'throttle'
+type SourceCommand = {
+  key: string
+  workspace: string
+  mode: 'synthetic'
+  provider: Provider
+  version: number
+  action: SourceAction
+}
+type SourceResult = { outcome: string; replay: boolean }
+export const pinCurrent = (source: Source | undefined, origin: Origin, at: number) =>
+  !!source &&
+  source.access === 'reading' &&
+  (source.expires || 0) > at &&
+  !source.retry_at &&
+  source.origin?.grant === origin.grant &&
+  source.origin?.serial === origin.serial &&
+  source.origin?.content === origin.content &&
+  source.origin?.revision === origin.revision &&
+  origin.state === 'ready'
 export type Review = {
   draft: Draft
+  origin?: Origin
   requirement: string
   checks: Array<{ id: string; request: string; status: number; json_status?: string; check: string }>
   pin: string
@@ -43,8 +100,16 @@ type Row = {
   updated: number
   version: number
   revision: number
+  origin?: Origin
 }
-type Snapshot = { profile: Profile; sequence: number; tickets: Row[]; active?: string; at: number }
+export type Snapshot = {
+  profile: Profile
+  sequence: number
+  tickets: Row[]
+  sources: Source[]
+  active?: string
+  at: number
+}
 export type Ticket = Omit<Row, 'title' | 'path'> & {
   created: number
   profile: Profile
@@ -109,6 +174,7 @@ type Command = {
   version?: number
   reason?: string
   draft?: Draft
+  origin?: Origin
   preview?: string
 }
 type Delivery = { id: string; replay: boolean }
@@ -117,6 +183,39 @@ const api = '/api/v1/local/'
 export const short = (s?: string) => (s ? s.replace(/^sha256:/, '').slice(0, 10) : '—')
 export const stamp = (n: number) => new Date(n).toLocaleTimeString('en-GB', { hour12: false })
 export const labels: Record<string, [string, string]> = {
+  source_revoked: [
+    'Reader revoked. Reconnect and request a fresh revision.',
+    'Lectura revocada. Reconecta y solicita una nueva revisión.',
+  ],
+  source_expired: [
+    'Reader expired. Reconnect before importing a revision.',
+    'Lectura vencida. Reconecta antes de importar una revisión.',
+  ],
+  source_changed: [
+    'The issue changed. Inspect the incoming version before requesting a fresh review.',
+    'El ticket de origen cambió. Examina la versión entrante antes de pedir otra revisión.',
+  ],
+  source_blocked: [
+    'Review paused. Check the source version, access and retry time.',
+    'Revisión en pausa. Comprueba la versión, el acceso y el tiempo de reintento.',
+  ],
+  observed: ['Read verified in the test adapter', 'Lectura verificada en el adaptador de prueba'],
+  received: ['Signed event accepted', 'Evento firmado aceptado'],
+  duplicate: [
+    'Duplicate ignored. The event was already processed.',
+    'Duplicado ignorado. El evento ya había sido procesado.',
+  ],
+  unchanged: ['Up to date. No change to the ticket.', 'Al día. El ticket sigue igual.'],
+  rate_limited: [
+    'Rate limit reached. Last observation retained.',
+    'Límite de solicitudes alcanzado. Se conserva la última lectura.',
+  ],
+  reading: ['Read only', 'Solo lectura'],
+  disconnected: ['Disconnected', 'Desconectado'],
+  revoked: ['Reader revoked', 'Lectura revocada'],
+  expired: ['Read expired', 'Lectura vencida'],
+  ready: ['Ready', 'Listo'],
+  closed: ['Closed', 'Cerrado'],
   intake: ['Ticket created', 'Ticket creado'],
   triage: ['Triage complete', 'Clasificación lista'],
   awaiting_review: ['Design review', 'Revisión de diseño'],
@@ -222,6 +321,8 @@ export function useLocal() {
   const now = ref(Date.now())
   const unsure = ref<Command>()
   const replayed = ref(false)
+  const sourceNotice = ref<{ provider: Provider; code: string }>()
+  const unresolved = ref<SourceCommand>()
   const author = computed(() => auth.value?.session.role === 'creator')
   const scope = computed(() => api + auth.value?.profile.workspace + '/')
   const ticket = computed(() => entry.value?.ticket)
@@ -334,12 +435,12 @@ export function useLocal() {
     replayed.value = false
     await refresh()
   }
-  async function previewDraft() {
+  async function previewDraft(source?: Source) {
     if (pending.value) return
     pending.value = true
     try {
       error.value = ''
-      preview.value = await request<Review>(scope.value + 'preview', draft.value)
+      preview.value = await request<Review>(scope.value + 'preview', { ...draft.value, origin: source?.origin })
     } catch (e) {
       report(e)
     } finally {
@@ -360,6 +461,7 @@ export function useLocal() {
     }
     if (action === 'create' || action === 'revise') {
       a.draft = { ...preview.value!.draft }
+      a.origin = preview.value!.origin
       a.preview = preview.value!.pin
     }
     if (action === 'reject') a.reason = reason
@@ -425,6 +527,51 @@ export function useLocal() {
       report(e)
     }
   }
+  async function sourceCommand(command: SourceCommand, check: boolean) {
+    if (pending.value || !author.value || unsure.value) return
+    pending.value = true
+    error.value = ''
+    sourceNotice.value = undefined
+    try {
+      let result: SourceResult | undefined
+      if (check) {
+        try {
+          result = await request<SourceResult>(scope.value + 'source-deliveries/' + command.key)
+        } catch (e) {
+          if (describe(e) !== 'missing') throw e
+        }
+      }
+      result ??= await request<SourceResult>(scope.value + 'sources', command)
+      unresolved.value = undefined
+      sourceNotice.value = { provider: command.provider, code: result.outcome }
+    } catch (e) {
+      if (['network', 'internal', 'reconcile'].includes(describe(e))) {
+        unresolved.value = command
+        error.value = 'pending'
+      } else {
+        unresolved.value = undefined
+        report(e)
+      }
+    } finally {
+      if (auth.value) await refresh()
+      pending.value = false
+    }
+  }
+  async function syncSource(s: Source, a: SourceAction) {
+    if (!auth.value || unresolved.value) return
+    const command: SourceCommand = {
+      action: a,
+      provider: s.target.provider,
+      version: s.version,
+      mode: 'synthetic',
+      workspace: auth.value.profile.workspace,
+      key: crypto.randomUUID(),
+    }
+    await sourceCommand(command, false)
+  }
+  async function findSourceDelivery() {
+    if (unresolved.value) await sourceCommand(unresolved.value, true)
+  }
   function download(name: string) {
     const v = entry.value
     return v ? scope.value + 'artifacts/' + v.ticket.id + '/' + v.ticket.version + '/' + v.subject + '/' + name : ''
@@ -455,6 +602,10 @@ export function useLocal() {
     now,
     unsure,
     replayed,
+    sourceNotice,
+    unresolved,
+    findSourceDelivery,
+    syncSource,
     author,
     ticket,
     draft,
