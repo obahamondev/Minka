@@ -77,6 +77,7 @@ for revision in "$baseline" "$GITHUB_SHA"; do
       printf '%s  %s\n' "$expected" "$name" >> "$RUNNER_TEMP/plans/SHA256SUMS"
     done
     (cd "$RUNNER_TEMP/plans"; sha256sum --check --strict SHA256SUMS)
+    diff -u ci/qualify-plans.sha256 "$RUNNER_TEMP/plans/SHA256SUMS"
     printf '%s\n' "$GITHUB_SHA" > "$RUNNER_TEMP/plans/controller-commit.txt"
   fi
   run_test TestOfflineTemplate | tee "$dst/test.log"

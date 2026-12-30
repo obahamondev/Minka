@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/obahamondev/Minka"
@@ -41,7 +42,7 @@ var suites = map[string]suiteContract{
 	},
 	"qualification": {
 		".github/workflows/minka-qualification.yml",
-		[]string{"ci/qualify-image.sh", "ci/qualify-arm.sh", "ci/qualify-cdk.sh", "ci/qualify-template.go.txt", "ci/qualify-scan.sh", "ci/prepare-operator.sh", "ci/check-console.go", "Dockerfile", ".dockerignore", "frontend/scripts/bundle.mjs", "frontend/scripts/pilot.mjs", "ci/qualify-cdk.sha256"},
+		[]string{"ci/qualify-image.sh", "ci/qualify-arm.sh", "ci/qualify-cdk.sh", "ci/qualify-template.go.txt", "ci/qualify-scan.sh", "ci/prepare-operator.sh", "ci/check-console.go", "Dockerfile", ".dockerignore", "frontend/scripts/bundle.mjs", "frontend/scripts/pilot.mjs", "ci/qualify-cdk.sha256", "ci/qualify-plans.sha256"},
 		[]requiredJob{
 			{"race", []string{"Pin the revision and verify locked Go modules", "Verify the controller under the Go race detector"}},
 			{"template", []string{"Synthesize and compare CDK templates without network or account", "Preserve the two execution-blocked, account-neutral review plans"}},
@@ -73,6 +74,42 @@ type SuiteJob struct {
 	Started, Completed time.Time
 	Steps              []string
 }
+
+// ReviewArchiveMatches checks the internal consistency of an offline copy,
+// including the reviewed workflow inputs in this binary. It conveys no
+// identity, online status, provider or release permission.
+func (r SuiteReceipt) ReviewArchiveMatches(suite, revision string) bool {
+	spec, ok := suites[suite]
+	if !ok || r.Suite != suite || r.Branch != ReviewBranch || r.Repository != IntegrationRepo ||
+		!domain.SHA(revision) || r.SHA != revision || r.Workflow != spec.workflow || r.Conclusion != "success" ||
+		r.Run < 1 || r.Attempt < 1 || len(r.Jobs) != len(spec.jobs) || len(r.Inputs) != len(spec.inputs)+1 ||
+		r.URL != fmt.Sprintf("https://github.com/%s/actions/runs/%d/attempts/%d", IntegrationRepo, r.Run, r.Attempt) {
+		return false
+	}
+	proof := r.Proof
+	r.Proof = ""
+	if !domain.Digest(proof) || proof != domain.Key("minka.ci.suite.v1", r) {
+		return false
+	}
+	ids := map[int64]bool{}
+	for i, want := range spec.jobs {
+		j := r.Jobs[i]
+		if j.ID < 1 || ids[j.ID] || j.Name != want.name || !slices.Equal(j.Steps, want.steps) ||
+			j.Started.IsZero() || j.Completed.Before(j.Started) ||
+			j.URL != fmt.Sprintf("https://github.com/%s/actions/runs/%d/job/%d", IntegrationRepo, r.Run, j.ID) {
+			return false
+		}
+		ids[j.ID] = true
+	}
+	for _, path := range append([]string{spec.workflow}, spec.inputs...) {
+		b, err := minka.IntegrationInput(path)
+		if err != nil || r.Inputs[path] != domain.Hash(b) {
+			return false
+		}
+	}
+	return true
+}
+
 type suiteRepo struct {
 	FullName string `json:"full_name"`
 	Private  *bool

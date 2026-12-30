@@ -8,7 +8,7 @@ test "$GITHUB_REPOSITORY" = obahamondev/Minka
 test "$GITHUB_REF" = refs/heads/codex/readiness-review
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 test "$(uname -m)" = aarch64
-test "$(go env GOVERSION)" = go1.27.4
+test "$(go env GOVERSION)" = go1.26.12
 test -z "$(git status --porcelain)"
 go mod download
 go mod verify
@@ -75,7 +75,7 @@ docker run --rm --pull=never --network=none --ipc=none --read-only --cap-drop=AL
   --security-opt=no-new-privileges=true --pids-limit=48 --cpus=1 --memory=128m --memory-swap=128m \
   "$config" | tee checks.log
 test "$(grep -c '^--- PASS: ' checks.log)" = 3
-test "$(sort -u checks.log | grep -c '^--- PASS: ')" = 3
+test "$(awk '/^--- PASS: / {print $3}' checks.log | sort -u | wc -l)" = 3
 test "$(tail -1 checks.log)" = PASS
 jq -c --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" \
   --arg checks "$(digest checks.log)" --arg sbom "$(digest validation.cdx.json)" --slurpfile scan scan.json '

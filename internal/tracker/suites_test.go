@@ -108,6 +108,17 @@ func TestSuiteReceipt(t *testing.T) {
 						if e != nil || !domain.Digest(r.Proof) || len(r.Jobs) != len(spec.jobs) || len(r.Inputs) != len(spec.inputs)+1 || reads != 2 || r.Attempt != 1 {
 							t.Fatal("missing evidence", e)
 						}
+						if r.ReviewArchiveMatches(suite, sha) != (requested == ReviewBranch) || r.ReviewArchiveMatches(suite, strings.Repeat("0", 40)) {
+							t.Fatal("offline evidence crossed the branch or revision")
+						}
+						if requested == ReviewBranch {
+							r.Jobs[0].Steps = nil
+							r.Proof = ""
+							r.Proof = domain.Key("minka.ci.suite.v1", r)
+							if r.ReviewArchiveMatches(suite, sha) {
+								t.Fatal("archived proof omitted a required step")
+							}
+						}
 					} else if e == nil || r.Proof != "" {
 						t.Fatal("accepted incomplete proof")
 					}
