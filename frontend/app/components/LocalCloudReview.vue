@@ -11,7 +11,7 @@ import {
   ShieldCheck,
 } from 'lucide-vue-next'
 import { short, type Entry, type DeliveryPlan } from '../local'
-import { verifyCloudReview } from '../cloudReview'
+import { releaseGates, verifyCloudReview } from '../cloudReview'
 
 const props = defineProps<{
   entry: Entry
@@ -263,7 +263,7 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
       }}
     </h3>
     <ul>
-      <li v-for="b in selected?.blocked_by ?? p.blocks" :key="b">
+      <li v-for="b in selected?.blocked_by ?? releaseGates(service)" :key="b">
         <LockKeyhole :size="13" aria-hidden="true" />{{ cloudBlocks[b] || b }}
       </li>
     </ul>

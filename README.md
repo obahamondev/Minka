@@ -33,7 +33,7 @@ bash Start.command --fresh
 
 1. Choose **Sources → GitHub Issues** and connect the synthetic reader. Preview the sample and confirm it once. A direct local request, Jira and Linear examples are also available.
 2. Press **⌘2** for the reviewer. Inspect the design, exact revision and three acceptance cases before deciding. Compare the generated diff with the build and QA commit. **Delivery** identifies whether the ARM64 test image matches the archived CI scan, down to its digest.
-3. Authorize one local launch separately. Inspect HTTP 200, 405 and 404, roll back, then choose **Delivery → Local evidence → Verify receipt**. Download the event log. It records the source, decisions, commit, tests, artifact, checks and closure. The [AWS review](infra/cdk/REVIEW.md) stays offline.
+3. Authorize one local launch separately. Inspect HTTP 200, 405 and 404, roll back, then choose **Delivery → Local evidence → Verify receipt**. Download the event log. It records the source, decisions, commit, tests, artifact, checks and closure. For the [AWS review](infra/cdk/REVIEW.md) choose **Delivery → AWS plan → Verify plans offline**. Compare the two templates, switch to Service and check why the QA image is ineligible. Save the review alongside the event log for the same ticket version.
 
 Press **⌘1** to return to the creator and **⌘Q** to stop. Use `bash Start.command` without flags for a persistent private SQLite workspace. [Rehearsal, verification and cleanup](desktop/START.md) · [Acceptance cases](docs/specs/local-operator.md).
 

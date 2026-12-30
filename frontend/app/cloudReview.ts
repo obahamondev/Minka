@@ -44,6 +44,13 @@ const gates = [
   'release_decision',
 ]
 
+export function releaseGates(service: boolean) {
+  const extra = service
+    ? ['service_image', 'previous_healthy_digest', 'independent_health']
+    : ['bounded_runner']
+  return [...gates, ...extra]
+}
+
 // Match both reviewed template bytes against the controller snapshot. Verify the
 // actual substitutions separately. A new checksum over a different target or
 // over a local approval relabelled as AWS permission must not pass this check.
@@ -66,9 +73,6 @@ async function checkTarget(entry: Entry, target: TargetReview, service: boolean)
   const unresolved = Object.keys(target.template.Parameters)
     .filter((key) => !Object.hasOwn(inputs, key))
     .sort()
-  const extra = service
-    ? ['service_image', 'previous_healthy_digest', 'independent_health']
-    : ['bounded_runner']
   const resources = target.template.Resources
   const rule = target.template.Rules.NoExecution.Assertions
   if (
@@ -77,7 +81,7 @@ async function checkTarget(entry: Entry, target: TargetReview, service: boolean)
     (await hashBytes(bytes.buffer)) !== pin ||
     !same(inputs, target.bound) ||
     !same(target.unresolved, unresolved) ||
-    !same(target.blocked_by, [...gates, ...extra]) ||
+    !same(target.blocked_by, releaseGates(service)) ||
     !same(rule[0]?.Assert['Fn::Equals'], ['preview', 'authorized']) ||
     resources.Task?.Type !== 'AWS::ECS::TaskDefinition' ||
     resources.ExecutionRole?.Type !== 'AWS::IAM::Role' ||

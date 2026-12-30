@@ -57,7 +57,7 @@ final class Rehearsal {
         click(1,"delivery","[data-view=delivery]")
         wait(1,"image","!!document.querySelector('[data-artifact=\"validation.oci.tar\"]') && /^sha256:[a-f0-9]{64}$/.test(document.querySelector('[data-ui=oci-digest]')?.textContent || '')")
         tap(1,"delivery-aws")
-        wait(1,"blocked-cloud","!!document.querySelector('[data-ui=aws-blocked]') && document.querySelectorAll('.lr-hold li').length === 8")
+        wait(1,"blocked-cloud","!!document.querySelector('[data-ui=aws-blocked]') && document.querySelectorAll('.lr-hold li').length === 10")
         tap(1,"plan-check")
         wait(1,"reviewed-templates","!!document.querySelector('[data-ui=plan-match]') && /^sha256:[a-f0-9]{64}$/.test(document.querySelector('[data-ui=plan-digest]')?.textContent || '')")
         tap(1,"target-service")

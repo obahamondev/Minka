@@ -14,3 +14,11 @@ Before any new implementation could obtain release approval, an operator would n
 A three-minute validation task at the [US East (N. Virginia) ARM sample rates](https://aws.amazon.com/fargate/pricing/) illustrates CPU and memory only. 180 × (0.25 × $0.0000089944 + 0.5 × $0.0000009889) = $0.000493749. Billing starts at image pull with a one-minute Linux minimum. Registry, retained data, networking, load balancing, logs, storage beyond the allowance, service overlap and taxes are excluded. No account quote, total or spend approval is available.
 
 References include the [ECS execution role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html) and [deployment circuit breaker](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/deployment-circuit-breaker.html).
+
+## Inspect a ticket without AWS credentials
+
+After local QA, choose **Delivery → AWS plan → Verify plans offline**. The operator replays the exact ticket version, checks the design and any local release decision against adjacent events, verifies the package and recreates the validation archive from its bounded in-memory layer. No code from an archive runs. The browser compares the exported JSON, both template checksums, bound inputs, missing fields and blockers with its current snapshot. A template mismatch or a stale snapshot stops export.
+
+**Save review** and download **Event log** at the same version. The `evidence_sha256` field of `aws-review.json` must equal the hash of the event log bytes. CI compares both `ci/plans` files with the canonical offline CDK output. This is a consistency check. Identity, effective permissions, live routes, scan freshness, an account-specific change set and release authority each require independent evidence. An archived scan can match the QA container while the protected release gate remains closed.
+
+The CHECK review binds only Candidate, Design, Ticket and the immutable QA ManifestDigest. SERVICE leaves ManifestDigest and TargetGroup unresolved. Network, cluster, bootstrap and registry parameters remain unresolved for both. The planner has no account selector, SDK connection, task runner, publish operation or apply button. An interrupted check is read-only and safe to repeat.
