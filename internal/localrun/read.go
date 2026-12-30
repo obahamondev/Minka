@@ -12,18 +12,20 @@ import (
 )
 
 type TicketSummary struct {
-	ID       string `json:"id"`
-	Version  int    `json:"version"`
-	Revision int    `json:"revision"`
-	Title    string `json:"title"`
-	Path     string `json:"path"`
-	Stage    string `json:"stage"`
-	Updated  int64  `json:"updated"`
+	ID       string  `json:"id"`
+	Version  int     `json:"version"`
+	Revision int     `json:"revision"`
+	Title    string  `json:"title"`
+	Path     string  `json:"path"`
+	Stage    string  `json:"stage"`
+	Updated  int64   `json:"updated"`
+	Origin   *Origin `json:"origin,omitempty"`
 }
 type Snapshot struct {
 	Profile  ProfileInfo     `json:"profile"`
 	Sequence int64           `json:"sequence"`
 	Tickets  []TicketSummary `json:"tickets"`
+	Sources  []Source        `json:"sources"`
 	Active   string          `json:"active,omitempty"`
 	At       int64           `json:"at"`
 }
@@ -52,16 +54,23 @@ func (e *engine) snapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	seq, err := seqOf(tx)
+	seq, err := cursorOf(tx)
 	if err != nil {
 		return Snapshot{}, err
 	}
 	snap := Snapshot{Profile: e.j.profile, Sequence: seq, At: time.Now().UnixMilli(), Tickets: []TicketSummary{}}
+	for _, p := range catalogs {
+		state, err := e.j.source(tx, p.Provider, snap.At)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		snap.Sources = append(snap.Sources, state)
+	}
 	for _, t := range all {
 		if t.ID == e.busy && active(t.Stage) {
 			snap.Active = t.ID
 		}
-		snap.Tickets = append(snap.Tickets, TicketSummary{t.ID, t.Version, t.Revision, t.Doc.Draft.Title, t.Doc.Draft.Path, t.Stage, t.Updated})
+		snap.Tickets = append(snap.Tickets, TicketSummary{t.ID, t.Version, t.Revision, t.Doc.Draft.Title, t.Doc.Draft.Path, t.Stage, t.Updated, t.Doc.Origin})
 	}
 	return snap, nil
 }

@@ -56,6 +56,7 @@ func profile(workspace, rev, base string) ProfileInfo {
 
 type Preview struct {
 	Draft       Draft             `json:"draft"`
+	Origin      *Origin           `json:"origin,omitempty"`
 	Requirement string            `json:"requirement"`
 	Triage      phase.Triage      `json:"triage"`
 	Checks      []pilot.Criterion `json:"checks"`
@@ -86,6 +87,12 @@ func (d Draft) item(p ProfileInfo, ticket string, rev int, at time.Time) (domain
 	return i, i.Validate()
 }
 func (d Draft) preview(p ProfileInfo) (Preview, error) {
+	return d.fromSource(p, nil)
+}
+func (d Draft) fromSource(p ProfileInfo, origin *Origin) (Preview, error) {
+	if origin != nil && !origin.valid(d) {
+		return Preview{}, domain.ErrDenied
+	}
 	i, err := d.item(p, "LAB-1", 1, time.Unix(1, 0).UTC())
 	if err != nil {
 		return Preview{}, err
@@ -102,7 +109,7 @@ func (d Draft) preview(p ProfileInfo) (Preview, error) {
 	if route, err := triage.RouteFor(i); err != nil || route != "implement" {
 		return Preview{}, domain.ErrDenied
 	}
-	out := Preview{Draft: d, Requirement: i.Body, Triage: triage, Checks: checks, TestHash: domain.Hash(tests)}
+	out := Preview{Draft: d, Origin: origin, Requirement: i.Body, Triage: triage, Checks: checks, TestHash: domain.Hash(tests)}
 	out.Pin = domain.Key("local.preview.v1", p, out)
 	return out, nil
 }
@@ -110,7 +117,10 @@ func (d Draft) preview(p ProfileInfo) (Preview, error) {
 // The review package and independent tests are fixed before a candidate exists.
 // Only the typed path and value become literals in generated code.
 func compileReview(p ProfileInfo, d Draft, ticket string, rev int, at time.Time) (review, error) {
-	v, err := d.preview(p)
+	return reviewFrom(p, d, ticket, rev, at, nil)
+}
+func reviewFrom(p ProfileInfo, d Draft, ticket string, rev int, at time.Time, origin *Origin) (review, error) {
+	v, err := d.fromSource(p, origin)
 	if err != nil {
 		return review{}, fmt.Errorf("preview: %w", err)
 	}

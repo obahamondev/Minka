@@ -13,17 +13,18 @@ import (
 )
 
 type Command struct {
-	Workspace string `json:"workspace"`
-	Key       string `json:"key"`
-	Action    string `json:"action"`
-	Ticket    string `json:"ticket,omitempty"`
-	Version   int    `json:"version,omitempty"`
-	Revision  int    `json:"revision,omitempty"`
-	Manifest  string `json:"manifest,omitempty"`
-	Subject   string `json:"subject,omitempty"`
-	Draft     *Draft `json:"draft,omitempty"`
-	Preview   string `json:"preview,omitempty"`
-	Reason    string `json:"reason,omitempty"`
+	Workspace string  `json:"workspace"`
+	Key       string  `json:"key"`
+	Action    string  `json:"action"`
+	Ticket    string  `json:"ticket,omitempty"`
+	Version   int     `json:"version,omitempty"`
+	Revision  int     `json:"revision,omitempty"`
+	Manifest  string  `json:"manifest,omitempty"`
+	Subject   string  `json:"subject,omitempty"`
+	Draft     *Draft  `json:"draft,omitempty"`
+	Origin    *Origin `json:"origin,omitempty"`
+	Preview   string  `json:"preview,omitempty"`
+	Reason    string  `json:"reason,omitempty"`
 }
 
 type Result struct {
@@ -66,16 +67,30 @@ func (c *change) submit(a Command, t Ticket) error {
 	if a.Draft == nil || !domain.Digest(a.Preview) {
 		return domain.ErrInvalid
 	}
+	if t.ID != "" {
+		stored := t.Doc.Origin
+		if (stored == nil) != (a.Origin == nil) || stored != nil && (a.Origin.Provider != stored.Provider || a.Origin.Native != stored.Native) {
+			return domain.ErrDenied
+		}
+	}
+	if err := c.j.checkSource(c.tx, a.Origin, *a.Draft, t.ID, c.now); err != nil {
+		return err
+	}
 	if t.ID == "" {
 		id, err := c.nextID()
 		if err != nil {
 			return err
 		}
 		t.ID = id
+		if a.Origin != nil {
+			if _, err = c.tx.Exec("INSERT INTO source_imports VALUES(?,?,?)", a.Origin.Provider, a.Origin.Native, id); err != nil {
+				return err
+			}
+		}
 	} else if active(t.Stage) || t.Revision >= 20 {
 		return domain.ErrConflict
 	}
-	doc, err := compileReview(c.j.profile, *a.Draft, t.ID, t.Revision+1, time.UnixMilli(c.now).UTC())
+	doc, err := reviewFrom(c.j.profile, *a.Draft, t.ID, t.Revision+1, time.UnixMilli(c.now).UTC(), a.Origin)
 	if err != nil {
 		return err
 	}
@@ -154,8 +169,13 @@ func (c *change) apply(actor string, a Command) error {
 	if a.Action == "revise" {
 		return c.submit(a, t)
 	}
-	if a.Draft != nil || a.Preview != "" {
+	if a.Draft != nil || a.Preview != "" || a.Origin != nil {
 		return domain.ErrInvalid
+	}
+	if a.Action == "approve" || a.Action == "release" || a.Action == "renew_release" || a.Action == "retry" {
+		if err := c.j.checkSource(c.tx, t.Doc.Origin, t.Doc.Draft, t.ID, c.now); err != nil {
+			return err
+		}
 	}
 	if t.Profile != c.j.profile && a.Action != "rollback" && a.Action != "cancel" {
 		return domain.ErrStale

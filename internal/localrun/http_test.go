@@ -126,6 +126,9 @@ func TestLocalBrowserBoundary(t *testing.T) {
 	do(a, prefix+"foreign/snapshot", nil, 404, nil)
 	do(a, "/api/v1/workspaces", nil, 404, nil)
 	do(b, scope+"preview", sample, 403, nil)
+	testOp := SourceCommand{nonce(), j.profile.Workspace, "synthetic", "github", 0, "connect"}
+	do(b, scope+"sources", testOp, 403, nil)
+	do(a, scope+"sources", map[string]string{"access_token": "invalid"}, 400, nil)
 	do(a, scope+"preview", sample, 200, nil)
 	draft := newCommand(t, j.profile, sample)
 	do(a, scope+"commands", draft, 200, nil)
@@ -165,6 +168,36 @@ func TestLocalBrowserBoundary(t *testing.T) {
 	do(b, scope+"commands", cmd(entry.Ticket, "approve"), 401, nil)
 	do(b, scope+"snapshot", nil, 401, nil)
 	do(a, scope+"snapshot", nil, 200, nil)
+	do(a, scope+"sources", testOp, 200, nil)
+	do(a, scope+"source-deliveries/"+testOp.Key, nil, 200, nil)
+	do(b, scope+"sources", testOp, 401, nil)
+	_, raw := do(a, scope+"snapshot", nil, 200, nil)
+	var snap Snapshot
+	if domain.Strict(raw, &snap) != nil || len(snap.Sources) != 3 || snap.Sequence != 4 || snap.Sources[0].Origin == nil {
+		t.Fatal("missing tracker snapshot")
+	}
+	src := snap.Sources[0]
+	_, raw = do(a, scope+"preview", map[string]any{"title": src.Draft.Title, "path": src.Draft.Path, "status": src.Draft.Status, "origin": src.Origin}, 200, nil)
+	var pre Preview
+	if domain.Strict(raw, &pre) != nil || pre.Origin == nil || *pre.Origin != *src.Origin {
+		t.Fatal("preview lost the binding")
+	}
+	ticket := fromTicket(t, j, src, Ticket{})
+	do(a, scope+"commands", ticket, 200, nil)
+	_, raw = do(a, scope+"commands", ticket, 200, nil)
+	if !bytes.Contains(raw, []byte(`"replay":true`)) {
+		t.Fatal("failed replay")
+	}
+	ticket.Key = nonce()
+	do(a, scope+"commands", ticket, 409, nil)
+	testOp.Action = "revoke"
+	testOp.Key = nonce()
+	testOp.Version = 1
+	do(a, scope+"sources", testOp, 200, nil)
+	testOp.Action = "refresh"
+	testOp.Key = nonce()
+	testOp.Version = 2
+	do(a, scope+"sources", testOp, 403, nil)
 }
 func TestProtectedHandoff(t *testing.T) {
 	root := testRoot(t)

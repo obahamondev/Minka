@@ -222,17 +222,51 @@ func (wb *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reject(w, domain.ErrDenied)
 			return
 		}
-		var d Draft
+		var d struct {
+			Draft
+			Origin *Origin `json:"origin,omitempty"`
+		}
 		if domain.Strict(b, &d) != nil {
 			reject(w, domain.ErrInvalid)
 			return
 		}
-		v, err := d.preview(p)
+		if d.Origin != nil {
+			src, err := wb.e.j.source(wb.e.j.db, d.Origin.Provider, time.Now().UnixMilli())
+			if err != nil {
+				reject(w, err)
+				return
+			}
+			if err = src.current(d.Origin, d.Draft, time.Now().UnixMilli()); err != nil {
+				reject(w, err)
+				return
+			}
+		}
+		v, err := d.Draft.fromSource(p, d.Origin)
 		if err != nil {
 			reject(w, err)
 			return
 		}
 		send(w, 200, v)
+	case "sources":
+		var a SourceCommand
+		if domain.Strict(b, &a) != nil {
+			reject(w, domain.ErrInvalid)
+			return
+		}
+		wb.mu.Lock()
+		current, ok := wb.sessions[k]
+		if !ok || current.done != s.done || time.Now().UnixMilli() >= current.Expires {
+			wb.mu.Unlock()
+			reject(w, domain.ErrDenied)
+			return
+		}
+		result, err := wb.e.sourceAction(r.Context(), s.Role, a, time.Now().UnixMilli())
+		wb.mu.Unlock()
+		if err != nil {
+			reject(w, err)
+			return
+		}
+		send(w, 200, result)
 	case "commands":
 		var a Command
 		if domain.Strict(b, &a) != nil {
@@ -278,6 +312,17 @@ func (wb *web) read(w http.ResponseWriter, r *http.Request, s session, route str
 			return
 		}
 		send(w, 200, Result{id, true})
+	case len(parts) == 2 && parts[0] == "source-deliveries":
+		if s.Role != creator || !keyPattern.MatchString(parts[1]) {
+			reject(w, domain.ErrDenied)
+			return
+		}
+		var outcome string
+		if err := j.db.QueryRowContext(r.Context(), "SELECT outcome FROM source_deliveries WHERE k=?", parts[1]).Scan(&outcome); err != nil {
+			reject(w, err)
+			return
+		}
+		send(w, 200, SourceResult{true, outcome})
 	case (len(parts) == 2 || len(parts) == 3) && parts[0] == "tickets":
 		v := 0
 		if len(parts) == 3 {
@@ -345,7 +390,7 @@ func (wb *web) stream(w http.ResponseWriter, r *http.Request, s session, from st
 		wb.e.mu.Lock()
 		next := wb.e.notified
 		closing := wb.e.closing
-		n, err := seqOf(wb.e.j.db)
+		n, err := cursorOf(wb.e.j.db)
 		wb.e.mu.Unlock()
 		if closing || err != nil || cursor > n {
 			if !started {

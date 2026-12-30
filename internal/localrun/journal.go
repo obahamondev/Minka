@@ -66,7 +66,7 @@ func (t Ticket) subject() string {
 }
 
 func (t Ticket) verifyReview() (review, error) {
-	r, err := compileReview(t.Profile, t.Doc.Draft, t.ID, t.Revision, time.UnixMilli(t.At).UTC())
+	r, err := reviewFrom(t.Profile, t.Doc.Draft, t.ID, t.Revision, time.UnixMilli(t.At).UTC(), t.Doc.Origin)
 	if err != nil || domain.Key(t.Doc) != domain.Key(r.doc) {
 		return review{}, domain.ErrCorrupt
 	}
@@ -191,7 +191,7 @@ func openJournal(root, operator, base string) (*journal, error) {
 			return nil, e
 		}
 		defer tx.Rollback()
-		if _, e = tx.Exec(schema); e != nil {
+		if _, e = tx.Exec(schema + sourceSchema); e != nil {
 			return nil, e
 		}
 		if _, e = tx.Exec("INSERT INTO installation VALUES(?,?)", "local-"+nonce()[:20], Profile); e != nil {
@@ -212,6 +212,22 @@ func openJournal(root, operator, base string) (*journal, error) {
 	j.profile = profile(id, operator, base)
 	if err = j.audit(); err != nil {
 		return nil, err
+	}
+	if !fresh {
+		tx, e := db.Begin()
+		if e != nil {
+			return nil, e
+		}
+		defer tx.Rollback()
+		if _, e = tx.Exec(sourceSchema); e != nil {
+			return nil, e
+		}
+		if e = j.auditSources(tx); e != nil {
+			return nil, e
+		}
+		if e = tx.Commit(); e != nil {
+			return nil, e
+		}
 	}
 	ok = true
 	return j, nil
