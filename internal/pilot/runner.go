@@ -145,18 +145,21 @@ func Record(ctx context.Context, dir, ticket string, changes map[string][]byte) 
 	return c, patch, nil
 }
 
+func (r Runner) initialize(ctx context.Context) (string, error) {
+	if e := os.WriteFile(filepath.Join(r.Dir, "go.mod"), []byte(Module), 0600); e != nil {
+		return "", e
+	}
+	for _, args := range [][]string{{"init", "--quiet", "--template=", "-b", "main"}, {"add", "go.mod"}, {"commit", "-qm", "Initialize sample Go module"}} {
+		if _, e := r.command(ctx, "git", args...); e != nil {
+			return "", e
+		}
+	}
+	return r.head(ctx)
+}
 func (r Runner) commit(ctx context.Context, ticket string, src []byte) (Candidate, error) {
 	var c Candidate
 	var e error
-	if e = os.WriteFile(filepath.Join(r.Dir, "go.mod"), []byte(Module), 0600); e != nil {
-		return c, e
-	}
-	for _, args := range [][]string{{"init", "--quiet", "--template=", "-b", "main"}, {"add", "go.mod"}, {"commit", "-qm", "Initialize sample Go module"}} {
-		if _, e = r.command(ctx, "git", args...); e != nil {
-			return c, e
-		}
-	}
-	if c.Base, e = r.head(ctx); e != nil {
+	if c.Base, e = r.initialize(ctx); e != nil {
 		return c, e
 	}
 	if _, e = r.command(ctx, "git", "switch", "-qc", "candidate/"+ticket[7:23]); e != nil {
