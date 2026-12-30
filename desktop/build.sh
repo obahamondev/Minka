@@ -63,6 +63,8 @@ node -e '
     throw Error("Wrong native build")
 ' "$out/version.json" "$sha" "$(go env GOVERSION)"
 install -m 0700 desktop/Start.command "$out/Start.command"
+install -m 0700 desktop/GitHub.command "$out/GitHub.command"
+install -m 0600 desktop/reader.py "$out/bin/reader.py"
 install -m 0600 desktop/START.md "$out/START.md"
 install -m 0600 frontend/bundle/_minka/notices.json "$out/notices/browser.json"
 install -m 0600 internal/design/icons/NOTICE.md "$out/notices/html5.md"
@@ -82,7 +84,7 @@ test -s "$out/notices/modules.txt"
 test -z "$(git status --porcelain --untracked-files=normal)"
 (
  cd "$out"
- find bin notices START.md Start.command version.json evidence.json -type f | LC_ALL=C sort |
+ find bin notices START.md Start.command GitHub.command version.json evidence.json -type f | LC_ALL=C sort |
    while IFS= read -r f; do shasum -a 256 "$f"; done > SHA256SUMS
  bash Start.command --verify
 )

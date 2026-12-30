@@ -8,8 +8,8 @@ import WebKit
 struct Launch: Decodable {
     let origin: String
     let leaf: Data
-    let creator: String
-    let reviewer: String
+    let creator: String?
+    let reviewer: String?
 }
 
 @MainActor
@@ -20,17 +20,25 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private let certificate: Data
     private var initial: Launch?
     private let check: Bool
+    private let reader: Bool
     private let parent = getppid()
     private var views = [WKWebView]()
     private var window: NSWindow!
     private var tabs: NSSegmentedControl!
     private var tester: Rehearsal?
 
-    init?(_ setup: Launch, check: Bool) {
+    init?(_ setup: Launch, check: Bool, reader: Bool) {
+        self.reader = reader
+        if reader {
+            // A real account signs in through the standard Minka control plane.
+            guard setup.creator == nil, setup.reviewer == nil else { return nil }
+        } else {
+            guard let creator = setup.creator, let reviewer = setup.reviewer, creator != reviewer,
+                  [creator, reviewer].allSatisfy({ $0.range(of: "^[a-f0-9]{48}$", options: .regularExpression) != nil })
+            else { return nil }
+        }
         guard let address = URL(string: setup.origin), let p = address.port,
               (1024...65535).contains(p), setup.origin == "https://127.0.0.1:\(p)",
-              setup.creator != setup.reviewer,
-              [setup.creator, setup.reviewer].allSatisfy({ $0.range(of: "^[a-f0-9]{48}$", options: .regularExpression) != nil }),
               SecCertificateCreateWithData(nil, setup.leaf as CFData) != nil else { return nil }
         host = "127.0.0.1"
         port = p
@@ -49,7 +57,7 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
         window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                           styleMask: [.titled,.closable,.miniaturizable,.resizable],
                           backing: .buffered, defer: false)
-        window.title = "Minka   ·   Local review"
+        window.title = reader ? "Minka   ·   GitHub TEST   ·   Read only / Solo lectura" : "Minka   ·   Local review"
         window.minSize = NSSize(width: 480, height: 540)
         window.isReleasedWhenClosed = false
         window.center()
@@ -60,12 +68,14 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
         tabs.translatesAutoresizingMaskIntoConstraints = false
         tabs.setAccessibilityLabel("Synthetic test sessions / Sesiones sintéticas de prueba")
         tabs.selectedSegment = 0
+        tabs.isHidden = reader
         body.addSubview(tabs)
         NSLayoutConstraint.activate([
             tabs.topAnchor.constraint(equalTo: body.topAnchor, constant: 8),
             tabs.centerXAnchor.constraint(equalTo: body.centerXAnchor)
         ])
-        for (index,grant) in [setup.creator,setup.reviewer].enumerated() {
+        let roles: [String?] = reader ? [nil] : [setup.creator, setup.reviewer]
+        for (index,grant) in roles.enumerated() {
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .nonPersistent()
             config.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -79,13 +89,13 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
             NSLayoutConstraint.activate([
                 view.leadingAnchor.constraint(equalTo: body.leadingAnchor),
                 view.trailingAnchor.constraint(equalTo: body.trailingAnchor),
-                view.topAnchor.constraint(equalTo: tabs.bottomAnchor, constant: 8),
+                view.topAnchor.constraint(equalTo: reader ? body.topAnchor : tabs.bottomAnchor, constant: reader ? 0 : 8),
                 view.bottomAnchor.constraint(equalTo: body.bottomAnchor)
             ])
             views.append(view)
-            guard let url = URL(string: setup.origin + "/local") else { exit(2) }
+            guard let url = URL(string: setup.origin + (reader ? "/" : "/local")) else { exit(2) }
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
-            request.setValue(grant, forHTTPHeaderField: "X-Minka-Launch")
+            if let grant = grant { request.setValue(grant, forHTTPHeaderField: "X-Minka-Launch") }
             view.load(request)
         }
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -93,13 +103,35 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
                 if let self = self, getppid() != self.parent { exit(0) }
             }
         }
-        if check {
+        if check && reader {
+            // Only the empty login surface is checked. Never read inputs,
+            // submit a credential, or contact GitHub on a native check.
+            checkReader(attempt: 0)
+        } else if check {
             tester = Rehearsal(views: views, choose: { [weak self] in self?.show($0) })
             tester?.start()
         } else {
             menu()
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private func checkReader(attempt: Int) {
+        guard attempt < 80 else { fail("reader-start"); return }
+        let test = """
+          !!document.querySelector('[data-testid="reader-entry"]') &&
+          !!document.querySelector('input[name="password"]') &&
+          !document.querySelector('.oauth,.lr')
+        """
+        views[0].evaluateJavaScript(test) { [weak self] value, _ in
+            if let visible = value as? Bool, visible {
+                FileHandle.standardOutput.write(Data("Minka reader · login surface verified\n".utf8))
+                exit(0)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                self?.checkReader(attempt: attempt+1)
+            }
         }
     }
 
@@ -115,6 +147,7 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
             edit.addItem(withTitle:name, action:Selector(action), keyEquivalent:key)
         }
         bar.addItem(withTitle:"Edit", action:nil, keyEquivalent:"").submenu = edit
+        if reader { NSApp.mainMenu = bar; return }
         let roles = NSMenu(title:"Sessions")
         for i in 0...1 {
             let item = roles.addItem(withTitle: i == 0 ? "Creator" : "Reviewer", action:#selector(selectRole(_:)), keyEquivalent:String(i+1))
@@ -143,13 +176,16 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private func allowed(_ url: URL?) -> Bool {
         guard let url = url, url.scheme == "https", url.host == host, url.port == port,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return false }
+        if reader { return url.path == "/" }
         return url.path == "/local" || (url.path.hasPrefix("/api/v1/local/") && url.path.contains("/artifacts/"))
     }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard allowed(action.request.url), action.request.httpMethod == "GET",
               action.targetFrame?.isMainFrame == true else { decisionHandler(.cancel); return }
-        if action.shouldPerformDownload {
+        if reader {
+            decisionHandler(action.shouldPerformDownload ? .cancel : .allow)
+        } else if action.shouldPerformDownload {
             decisionHandler(action.request.url?.path.contains("/artifacts/") == true ? .download : .cancel)
         } else {
             decisionHandler(action.request.url?.path == "/local" ? .allow : .cancel)
@@ -199,7 +235,7 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
-        guard !check, allowed(response.url), let http = response as? HTTPURLResponse, http.statusCode == 200,
+        guard !check, !reader, allowed(response.url), let http = response as? HTTPURLResponse, http.statusCode == 200,
               let name = response.url?.lastPathComponent,
               ["review.zip", "package.zip", "evidence.json", "validation.oci.tar"].contains(name) else {completionHandler(nil);return}
         let panel = NSSavePanel()
@@ -216,10 +252,13 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
 struct Main {
     @MainActor static func main() {
         let raw = FileHandle.standardInput.readDataToEndOfFile()
-        let test = CommandLine.arguments.dropFirst().elementsEqual(["--presentation-check"])
-        guard test || CommandLine.arguments.count == 1, raw.count < 8192,
+        let args = CommandLine.arguments.dropFirst()
+        let readTest = args.elementsEqual(["--reader-check"])
+        let reader = args.elementsEqual(["--reader"]) || readTest
+        let test = args.elementsEqual(["--presentation-check"]) || readTest
+        guard test || reader || args.isEmpty, raw.count < 8192,
               let input = try? JSONDecoder().decode(Launch.self, from:raw),
-              let desk = Desk(input, check:test) else {exit(2)}
+              let desk = Desk(input, check:test, reader:reader) else {exit(2)}
         let app = NSApplication.shared
         app.setActivationPolicy(test ? .accessory : .regular)
         app.delegate = desk
