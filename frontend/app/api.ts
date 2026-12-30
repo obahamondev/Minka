@@ -1,4 +1,6 @@
 import type { Session } from './types'
+
+export type ImportCheck = { ticket: string; replay: boolean; conflict: boolean }
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -166,6 +168,9 @@ export class Client {
     return this.request<T>(path, { signal })
   }
   async post<T>(path: string, input: unknown, auth = true): Promise<T> {
+    return (await this.submit<T>(path, input, auth)).value
+  }
+  private async submit<T>(path: string, input: unknown, auth: boolean) {
     const body = JSON.stringify(input)
     const actor = this.session
     let pending: PendingCommand | undefined
@@ -182,7 +187,7 @@ export class Client {
     try {
       const value = await this.request<T>(path, { method: 'POST', headers, body })
       if (pending) this.journal.acknowledge(pending)
-      return value
+      return { value, key: pending?.key, actor, body }
     } catch (e) {
       if (pending) {
         if (
@@ -203,6 +208,43 @@ export class Client {
       }
       throw e
     }
+  }
+  // A completed import stays completed if either optional check is interrupted.
+  // Neither diagnostic request can create a ticket or contact the provider.
+  async checkReadImport(path: string, input: Record<string, unknown>) {
+    if (!this.session || !/^\/api\/v1\/workspaces\/[A-Z2-7]{26}\/projects\/[A-Z2-7]{26}\/tracker\/imports$/.test(path))
+      throw new ApiError(403, 'invalid_scope')
+    const { value, key, actor, body } = await this.submit<Record<string, unknown>>(path, input, true)
+    const ticket = value.ticket
+    if (!actor || !key || typeof ticket !== 'string' || !/^[A-Z2-7]{26}$/.test(ticket) ||
+        value.observed_revision !== input.observed_revision || value.revision !== 1 ||
+        value.tracker_write !== false || value.execution_authorized !== false)
+      throw new ApiError(409, 'review_scope')
+    const check: ImportCheck = { ticket, replay: false, conflict: false }
+    const compare = async (id: string, status: number, result: string) => {
+      if (actor !== this.session) return false
+      const response = await fetch(path, {
+        method: 'POST', body, mode: 'same-origin', credentials: 'same-origin',
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000),
+        headers: {
+          'Content-Type': 'application/json', 'Idempotency-Key': id,
+          'X-Minka-Import-Check': ticket, 'X-CSRF-Token': actor.csrf,
+        },
+      })
+      if (actor !== this.session || response.status !== status ||
+          response.headers.get('X-Minka-Import-Check') !== result) return false
+      const checked = await response.json()
+      return status === 409 ? checked.code === 'review_current_version' :
+        checked.ticket === ticket && checked.revision === 1 && checked.observed_revision === input.observed_revision &&
+        checked.execution_authorized === false && checked.tracker_write === false
+    }
+    try {
+      check.replay = await compare(key, 200, 'replay')
+      if (check.replay) check.conflict = await compare(crypto.randomUUID(), 409, 'duplicate')
+    } catch {
+      // Report only the responses observed by this session. Never retry a POST here.
+    }
+    return { value, check }
   }
   clear() {
     this.session = null

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { labelFor } from '../labels'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { issueURL, type Client } from '../api'
+import { issueURL, type Client, type ImportCheck } from '../api'
 import type { Obj } from '../types'
 import Button from './ui/button/Button.vue'
 import Badge from './ui/badge/Badge.vue'
@@ -17,8 +17,9 @@ const props = defineProps<{
   fresh: boolean
   writable: boolean
   busy: boolean
+  privateReader?: boolean
 }>()
-const emit = defineEmits<{ fail: [e: unknown]; refresh: []; open: [ticket: string] }>()
+const emit = defineEmits<{ fail: [e: unknown]; refresh: []; open: [ticket: string]; checked: [result: ImportCheck] }>()
 const wording = (value: unknown) => labelFor(value, props.lang)
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const stamp = (t: number) => new Date(t * 1000).toLocaleString(props.lang === 'en' ? 'en-US' : 'es-PE')
@@ -26,7 +27,8 @@ const reading = ref(false),
   accepted = ref(false),
   page = ref<Obj | null>(null)
 const selected = ref('')
-function imported(ticket: string) {
+function imported(ticket: string, check?: ImportCheck) {
+  if (check) emit('checked', check)
   selected.value = ''
   emit('refresh')
   emit('open', ticket)
@@ -126,7 +128,10 @@ const block = computed(
           'Verification in progress. Refresh the receipt.',
           'Verificación en curso. Actualiza el recibo.',
         ),
-        check_access: tr(
+        check_access: props.privateReader ? tr(
+          'Access is unavailable. Further imports are blocked. A failed read alone cannot confirm revocation. Close this window when done.',
+          'No hay acceso. Se bloquean nuevas importaciones. Una lectura fallida por sí sola no acredita revocación. Al terminar, cierra la ventana.',
+        ) : tr(
           'Access is unavailable. Ask the operator to renew the grant.',
           'No hay acceso. Solicita al operador la renovación del permiso.',
         ),
@@ -309,7 +314,8 @@ watch(
         <ul class="flat-list" v-if="page">
           <li v-for="i in page.items" :key="i.id" class="item">
             <div>
-              <a v-if="destination(i)" :href="destination(i)" target="_blank" rel="noopener noreferrer">{{
+              <span v-if="privateReader" class="mono">#{{ i.number }} · </span>
+              <a v-else-if="destination(i)" :href="destination(i)" target="_blank" rel="noopener noreferrer">{{
                 i.number
               }}</a>
               <strong>{{ i.title || tr('Title withheld', 'Título reservado') }}</strong>
@@ -338,6 +344,7 @@ watch(
                 v-else
                 :key="base + i.observed_in + i.id"
                 :item="i"
+                :private-reader="privateReader"
                 :time="now"
                 :link="link"
                 :client="client"

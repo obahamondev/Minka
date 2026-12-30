@@ -67,7 +67,7 @@ import EntryPilot from './components/EntryPilot.vue'
 import Button from './components/ui/button/Button.vue'
 import Card from './components/ui/card/Card.vue'
 import Badge from './components/ui/badge/Badge.vue'
-import { Client, ApiError, api, enc, scoped, safeReview, authorizationTarget, type Provider } from './api'
+import { Client, ApiError, api, enc, scoped, safeReview, authorizationTarget, type Provider, type ImportCheck } from './api'
 import type {
   Obj,
   Project,
@@ -183,6 +183,7 @@ const nav = computed(() => [
   { id: 'settings', label: tr('Settings', 'Configuración'), icon: Settings },
   { id: 'approvals', label: tr('Approvals', 'Aprobaciones'), icon: InboxIcon },
 ])
+const importCheck = ref<ImportCheck | null>(null)
 const privateReader = computed(() => caps.value.private_reader === true)
 const canSync = computed(() =>
   ['owner', 'admin', 'editor'].includes(snapshot.value?.role || onboarding.value.role || ''),
@@ -336,6 +337,7 @@ let stream: EventSource | null = null,
   reconnectTimer: ReturnType<typeof setTimeout> | undefined,
   backoff = 1000
 function resetScope() {
+  importCheck.value = null
   pinned = null
   gen++
   onboarding.value = {}
@@ -502,6 +504,10 @@ async function loadMethods() {
   signInMethods.value = links.providers
 }
 function enterProject(o: Obj) {
+  if (privateReader.value) {
+    active.value = 'settings'
+    return
+  }
   // A revision deep link, when valid, takes precedence in openRevision.
   const needsSetup = [
     'configure_project',
@@ -981,6 +987,11 @@ function closeDetail(forget = true) {
   activity.value = null
   revisions.value = []
   selectedRevision.value = undefined
+}
+function returnToReader() {
+  closeDetail()
+  go('settings')
+  void focusSetup('tracker')
 }
 function closeTicketDialog() {
   confirmPublication.value = false
@@ -1593,6 +1604,7 @@ onBeforeUnmount(() => {
           </div>
           <template v-if="active === 'settings'">
             <SetupJourney
+              v-if="!privateReader || !hasPlan"
               :state="onboarding"
               :lang="lang"
               :busy="pending"
@@ -1742,9 +1754,14 @@ onBeforeUnmount(() => {
                   ><label
                     >{{ tr('Exact base SHA', 'SHA base exacto')
                     }}<input v-model="config.base_sha" required minlength="40" maxlength="40" /></label
-                  ><label
+                  >
+                </div>
+                <component :is="privateReader ? 'details' : 'div'" class="stack">
+                  <summary v-if="privateReader">{{ tr('Inactive workflow limits · no worker access', 'Límites inactivos del flujo · sin acceso al worker') }}</summary>
+                  <div class="form-grid">
+                  <label
                     >{{ tr('Model alias', 'Alias del modelo')
-                    }}<input v-model="config.model" required /></label
+                    }}<input v-model="config.model" :readonly="privateReader" required /></label
                   ><label
                     >{{ tr('Deployment target', 'Destino de despliegue')
                     }}<select v-model="config.target" :disabled="privateReader">
@@ -1752,12 +1769,12 @@ onBeforeUnmount(() => {
                         {{ t }}
                       </option>
                     </select></label
-                  ><label>{{ tr('Build', 'Compilación') }}<input v-model="config.build" required /></label
+                  ><label>{{ tr('Build', 'Compilación') }}<input v-model="config.build" :readonly="privateReader" required /></label
                   ><label
                     >{{ tr('Max turns', 'Turnos máximos')
                     }}<input
                       type="number"
-                      v-model.number="config.max_turns"
+                      v-model.number="config.max_turns" :readonly="privateReader"
                       min="1"
                       max="6"
                       required /></label
@@ -1765,23 +1782,28 @@ onBeforeUnmount(() => {
                     >{{ tr('Max tokens', 'Tokens máximos')
                     }}<input
                       type="number"
-                      v-model.number="config.max_tokens"
+                      v-model.number="config.max_tokens" :readonly="privateReader"
                       min="1"
                       max="18000"
                       required /></label
                   ><label
                     >{{ tr('Max wall seconds', 'Segundos máximos')
-                    }}<input type="number" v-model.number="config.max_seconds" min="1" max="1200" required
+                    }}<input type="number" v-model.number="config.max_seconds" :readonly="privateReader" min="1" max="1200" required
                   /></label>
                 </div>
                 <label
                   >{{ tr('Allowed checks (one per line)', 'Verificaciones permitidas (una por línea)')
-                  }}<textarea v-model="configureChecks" required rows="3" /></label
+                  }}<textarea v-model="configureChecks" :readonly="privateReader" required rows="3" /></label
                 ><label
                   >{{ tr('Allowed files (one per line)', 'Archivos permitidos (uno por línea)')
-                  }}<textarea v-model="configureFiles" required rows="3" />
+                  }}<textarea v-model="configureFiles" :readonly="privateReader" required rows="3" />
                 </label>
-                <div class="alert warning">
+                </component>
+                <div v-if="privateReader" class="alert">
+                  {{ tr('Local records only. This policy locks the repository, branch and commit. No code runs and no cloud spend is allowed.',
+                    'Solo registros locales. La política fija el repositorio, la rama y el commit. No habilita ejecución de código ni gasto en nube.') }}
+                </div>
+                <div v-else class="alert warning">
                   {{
                     tr(
                       'Manual approvals. Maximum cloud spend: $0. No automatic production execution.',
@@ -1829,6 +1851,8 @@ onBeforeUnmount(() => {
               :busy="pending"
               :fresh="snapshotFresh && onboarding.version === snapshot?.version"
               :writable="canSync"
+              :private-reader="privateReader"
+              @checked="importCheck = $event"
               @fail="fail"
               @refresh="refreshConnection"
               @open="inspectTicket"
@@ -2423,6 +2447,19 @@ onBeforeUnmount(() => {
             }}</Badge
             ><Badge>r{{ currentTicket.scope.revision }}</Badge>
           </div>
+          <section v-if="privateReader && importCheck && importCheck.ticket === selection"
+            class="reader-result stack" data-testid="reader-result" aria-live="polite">
+            <h3>{{ tr('Local intake checks', 'Controles de entrada local') }}</h3>
+            <div class="actions">
+              <Badge :tone="importCheck.replay ? 'success' : 'warning'">{{ importCheck.replay
+                ? tr('200 · Same ticket', '200 · Mismo ticket') : tr('Replay unconfirmed', 'Reintento sin confirmar') }}</Badge>
+              <Badge :tone="importCheck.conflict ? 'success' : 'warning'">{{ importCheck.conflict
+                ? tr('409 · Duplicate blocked', '409 · Duplicado bloqueado') : tr('Conflict unconfirmed', 'Conflicto sin confirmar') }}</Badge>
+            </div>
+            <p class="muted">{{ tr('Sync again to compare the source. Revoke the reader in GitHub, then sync once more to check that access is denied.',
+              'Sincroniza de nuevo para cotejar el origen. Revoca el lector en GitHub y vuelve a sincronizar una vez para comprobar la denegación.') }}</p>
+            <div><Button size="sm" @click="returnToReader">{{ tr('Return to issue', 'Volver a la incidencia') }}</Button></div>
+          </section>
           <p>{{ currentTicket.draft.context }}</p>
           <h3>{{ tr('Requirements', 'Requisitos') }}</h3>
           <ul class="bullets">

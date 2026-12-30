@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import Button from './ui/button/Button.vue'
-import { ApiError, type Client } from '../api'
+import { ApiError, type Client, type ImportCheck } from '../api'
 import type { Obj } from '../types'
 import { labelFor } from '../labels'
 const props = defineProps<{
@@ -13,8 +13,9 @@ const props = defineProps<{
   item: Obj
   fresh: boolean
   time: number
+  privateReader?: boolean
 }>()
-const emit = defineEmits<{ fail: [error: unknown]; cancel: []; imported: [ticket: string] }>()
+const emit = defineEmits<{ fail: [error: unknown]; cancel: []; imported: [ticket: string, check?: ImportCheck] }>()
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const title = ref(''),
   context = ref(''),
@@ -46,6 +47,15 @@ const ready = computed(() => {
   const d = entry.value.draft
   return props.fresh && !saving.value && d.title && d.context && d.requirements.length && d.criteria.length
 })
+function testDraft() {
+  if (!props.privateReader || title.value || context.value || requirements.value || criteria.value) return
+  // Operator-authored test scope, derived only from the allowed number.
+  title.value = tr('Verify GitHub intake', 'Verificar entrada de GitHub') + ' #' + props.item.number
+  context.value = tr('Local read-only integration test.', 'Prueba de integración local de solo lectura.')
+  requirements.value = tr('Link this issue to a single local ticket.', 'Vincular esta incidencia con un solo ticket local.')
+  criteria.value = tr('A retry returns the same ticket. A new duplicate is blocked.',
+    'Un reintento devuelve el mismo ticket. Se bloquea una nueva copia.')
+}
 function reset() {
   accepted.value = false
   review.value = null
@@ -78,7 +88,9 @@ async function send(confirm: boolean) {
   try {
     const body: Obj = { ...entry.value }
     if (confirm) Object.assign(body, { preview_digest: preview!.preview_digest, accepted: true })
-    const r = await props.client.post<Obj>(props.base + '/tracker/imports' + (confirm ? '' : '/preview'), body)
+    const path = props.base + '/tracker/imports'
+    const result = confirm && props.privateReader ? await props.client.checkReadImport(path, body) : null
+    const r: Obj = result?.value ?? await props.client.post<Obj>(path + (confirm ? '' : '/preview'), body)
     if (!live) return
     if (
       r.observed_revision !== body.observed_revision ||
@@ -89,7 +101,7 @@ async function send(confirm: boolean) {
     if (confirm) {
       if (r.revision !== 1 || typeof r.ticket !== 'string' || !/^[A-Z2-7]{26}$/.test(r.ticket))
         throw new ApiError(409, 'review_scope')
-      emit('imported', r.ticket)
+      emit('imported', r.ticket, result?.check)
       return
     }
     if (
@@ -129,6 +141,8 @@ async function send(confirm: boolean) {
         )
       }}
     </p>
+    <Button v-if="privateReader && !title && !context && !requirements && !criteria"
+      size="sm" @click="testDraft">{{ tr('Use editable TEST criteria', 'Usar criterios TEST editables') }}</Button>
     <label
       >{{ tr('Local title', 'Título local') }}<input maxlength="240" v-model="title" :disabled="saving" required
     /></label>
@@ -162,13 +176,17 @@ async function send(confirm: boolean) {
       </div>
       <label class="checkbox"
         ><input type="checkbox" v-model="accepted" :disabled="saving" />{{
-          tr(
+          privateReader ? tr(
+            'Import once and check both retries locally. No GitHub writes or agent runs.',
+            'Importar una vez y comprobar ambos reintentos localmente. Sin escrituras en GitHub ni ejecución de agentes.',
+          ) : tr(
             'I confirm a local import without provider writes or agent authorization',
             'Confirmo una importación local sin escrituras al proveedor ni autorización del agente',
           )
         }}</label
       >
     </template>
+    <p v-if="saving && review && privateReader" role="status">{{ tr('Saving your ticket and checking for duplicates…', 'Guardando el ticket y comprobando duplicados…') }}</p>
     <div class="actions">
       <Button :disabled="saving" @click="emit('cancel')">{{ tr('Cancel', 'Cancelar') }}</Button>
       <Button v-if="!review" :disabled="!ready" @click="send(false)">{{

@@ -106,6 +106,13 @@ try {
   trace.step = 'import-issue'
   await button('Import issue', link).click()
   const editor = link.locator('.intake')
+  if (input.single) {
+    await button('Use editable TEST criteria', editor).click()
+    await expect(editor.getByLabel('Local title')).toHaveValue('Verify GitHub intake #9')
+    await expect(editor.getByLabel('Local context')).toHaveValue('Local read-only integration test.')
+    await expect(button('Use editable TEST criteria', editor)).toHaveCount(0)
+    await expect(button('Preview import', editor)).toBeEnabled()
+  }
   await editor.getByLabel('Local title').fill('Check readiness')
   await editor.getByLabel('Local context').fill('A synthetic service needs an explicit health contract.')
   await editor.getByLabel(/Requirements/).fill('Expose a GET readiness response.')
@@ -120,31 +127,39 @@ try {
   await button('Preview import', editor).click()
   await editor.getByRole('checkbox').check()
   trace.step = 'accept-once'
-  await page.evaluate(() => {
-    const send = window.fetch.bind(window)
-    window.fetch = async (url, init) => {
-      const response = await send(url, init)
-      if (String(url).endsWith('/tracker/imports') && init?.method === 'POST' && response.ok) {
-        window.fetch = send
-        const data = await response.clone().json()
-        const replay = await send(url, init)
-        const headers = new Headers(init.headers)
-        headers.set('Idempotency-Key', crypto.randomUUID())
-        const duplicate = await send(url, { ...init, headers })
-        window.importObservation = {
-          accepted: response.status,
-          conflict: duplicate.status,
-          ticket: data.ticket,
-          replayed:
-            replay.ok &&
-            (await replay.json()).ticket === data.ticket &&
-            data.tracker_write === false &&
-            data.execution_authorized === false,
+  const audit = []
+  if (input.single) {
+    page.on('response', (resp) => {
+      if (resp.url().endsWith('/tracker/imports') && resp.request().method() === 'POST')
+        audit.push([resp.status(), resp.headers()['x-minka-import-check'] || 'commit'])
+    })
+  } else {
+    await page.evaluate(() => {
+      const send = window.fetch.bind(window)
+      window.fetch = async (url, init) => {
+        const response = await send(url, init)
+        if (String(url).endsWith('/tracker/imports') && init?.method === 'POST' && response.ok) {
+          window.fetch = send
+          const data = await response.clone().json()
+          const replay = await send(url, init)
+          const headers = new Headers(init.headers)
+          headers.set('Idempotency-Key', crypto.randomUUID())
+          const duplicate = await send(url, { ...init, headers })
+          window.importObservation = {
+            accepted: response.status,
+            conflict: duplicate.status,
+            ticket: data.ticket,
+            replayed:
+              replay.ok &&
+              (await replay.json()).ticket === data.ticket &&
+              data.tracker_write === false &&
+              data.execution_authorized === false,
+          }
         }
+        return response
       }
-      return response
-    }
-  })
+    })
+  }
   await confirm.click()
   trace.step = 'admission'
   if (input.single) await expect(button('New ticket')).toHaveCount(0)
@@ -153,13 +168,27 @@ try {
   await expect(page.locator('.kanban-ticket')).toHaveCount(1)
   await expect(page.locator('.kanban-col')).toHaveCount(7)
   await expect(inspector.locator('[data-blocker="worker_not_authorized"]')).toBeVisible()
-  const data = await page.evaluate(() => window.importObservation)
-  assert.ok(data.replayed)
-  assert.equal(data.conflict, 409)
-  Object.assign(trace, data)
-  await button('Close inspector').click()
+  if (input.single) {
+    trace.step = 'check-read-receipt'
+    const receipt = inspector.getByTestId('reader-result')
+    await expect(receipt).toContainText('200 · Same ticket')
+    await expect(receipt).toContainText('409 · Duplicate blocked')
+    assert.deepEqual(audit, [[200, 'commit'], [200, 'replay'], [409, 'duplicate']])
+    await button('Return to issue', receipt).click()
+    const rows = link.locator('li.item')
+    await expect(rows).toHaveCount(1)
+    const ticket = (await rows.textContent()).match(/Ticket · ([A-Z2-7]{26})/)?.[1]
+    assert.ok(ticket)
+    Object.assign(trace, { ticket, accepted: audit[0][0], conflict: audit[2][0], replayed: true })
+  } else {
+    const data = await page.evaluate(() => window.importObservation)
+    assert.ok(data.replayed)
+    assert.equal(data.conflict, 409)
+    Object.assign(trace, data)
+    await button('Close inspector').click()
+    await button('Settings').click()
+  }
   trace.step = 'durable-link'
-  await button('Settings').click()
   await expect(button('Inspect ticket', link)).toBeVisible()
   await expect(button('Import issue', link)).toHaveCount(0)
   trace.step = 'changed-upstream'
