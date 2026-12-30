@@ -197,6 +197,15 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 			if err = (&change{j: j, tx: tx}).verifyRelease(t); err != nil {
 				return nil, err
 			}
+		} else if t.Approval != nil {
+			if err = j.decision(tx, t, t.Approval, awaiting); err != nil {
+				return nil, err
+			}
+		}
+		if t.Release != nil {
+			if err = j.decision(tx, t, t.Release, staged); err != nil {
+				return nil, err
+			}
 		}
 		var plan *Delivery
 		if t.Profile == j.profile {

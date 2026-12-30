@@ -129,15 +129,30 @@ func (c *change) validArchive(t Ticket) error {
 // Validate against the immutable pre-decision row, not just fields copied
 // into the latest snapshot. A release is a different authorization purpose.
 func (j *journal) decision(q query, t Ticket, d *Decision, stage string) error {
-	if d == nil || d.Actor != reviewer || t.Creator == d.Actor || d.At >= d.Expires || d.Version >= t.Version {
+	if d == nil || d.Actor != reviewer || t.Creator == d.Actor || d.At >= d.Expires || d.Version < 1 || d.Version >= t.Version ||
+		(stage != awaiting && stage != staged) {
 		return domain.ErrDenied
 	}
-	before, _, err := readRow(q.QueryRow("SELECT "+fields+" FROM events WHERE ticket=? AND version=?", t.ID, d.Version), j.profile.Workspace)
+	before, prev, err := readRow(q.QueryRow("SELECT "+fields+" FROM events WHERE ticket=? AND version=?", t.ID, d.Version), j.profile.Workspace)
 	if err != nil || before.Stage != stage || before.Version != d.Version || before.subject() != d.Subject ||
 		before.Revision != t.Revision || before.Profile != t.Profile || before.Doc.Manifest != t.Doc.Manifest || before.Expires != d.Expires || before.Updated > d.At {
 		return domain.ErrStale
 	}
-	if stage == staged && (before.Package != t.Package || before.Binary != t.Binary || domain.Key(before.Candidate, before.Build, before.QA, before.Image) != domain.Key(t.Candidate, t.Build, t.QA, t.Image)) {
+	// A matching pre-decision subject alone cannot establish who approved
+	// it, whether they approved at all, or the actual time of the decision.
+	after, ev, err := readRow(q.QueryRow("SELECT "+fields+" FROM events WHERE ticket=? AND version=?", t.ID, d.Version+1), j.profile.Workspace)
+	if err != nil || ev.Previous != prev.Hash || ev.Actor != reviewer || ev.At != d.At ||
+		after.Revision != before.Revision || after.Doc.Manifest != before.Doc.Manifest || after.Profile != before.Profile {
+		return domain.ErrCorrupt
+	}
+	saved, action, target := after.Approval, "spec_approved", developing
+	if stage == staged {
+		saved, action, target = after.Release, "local_release_approved", starting
+	}
+	if saved == nil || *saved != *d || ev.Action != action || ev.Stage != target {
+		return domain.ErrCorrupt
+	}
+	if stage == staged && (before.Package != t.Package || before.Binary != t.Binary || domain.Key(before.Candidate, before.Build, before.QA, before.Image, before.Approval) != domain.Key(t.Candidate, t.Build, t.QA, t.Image, t.Approval)) {
 		return domain.ErrCorrupt
 	}
 	return nil

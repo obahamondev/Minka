@@ -135,6 +135,14 @@ func TestRealLocalLifecycle(t *testing.T) {
 	if err = e.j.audit(); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = e.j.download(ctx, id, after.Version, after.subject(), "evidence.json"); err != nil {
+		t.Fatal("closed service receipt", err)
+	}
+	modified := *after.Release
+	modified.At++
+	if !errors.Is(e.j.decision(e.j.db, after, &modified, staged), domain.ErrCorrupt) {
+		t.Fatal("release time diverged from the event")
+	}
 	var out bytes.Buffer
 	if err = e.presentationReceipt(ctx, &out, "WebKit stopped at revoked\n"); !errors.Is(err, domain.ErrDenied) || out.Len() > 0 {
 		t.Fatal("incomplete native rehearsal emitted a result", err)

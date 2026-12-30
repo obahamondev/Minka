@@ -140,6 +140,15 @@ func TestLocalCommandRolesReplayAndRestart(t *testing.T) {
 	if j.decision(j.db, now, &copy, awaiting) == nil {
 		t.Fatal("approval from old revision")
 	}
+	copy = *now.Approval
+	copy.At++
+	if !errors.Is(j.decision(j.db, now, &copy, awaiting), domain.ErrCorrupt) {
+		t.Fatal("an invented timestamp inside the review window was accepted")
+	}
+	fiction := Decision{Actor: reviewer, At: refused.Updated, Expires: first.Expires, Subject: first.subject(), Version: first.Version}
+	if !errors.Is(j.decision(j.db, refused, &fiction, awaiting), domain.ErrCorrupt) {
+		t.Fatal("a rejection supplied an approval despite a matching version and subject")
+	}
 	check(creator, cmd(now, "cancel"), at+5, nil)
 	if err = j.audit(); err != nil {
 		t.Fatal(err)
