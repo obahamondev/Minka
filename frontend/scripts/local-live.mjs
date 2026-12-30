@@ -329,7 +329,13 @@ export async function localJourney(bin, out) {
     assert.equal(preview.delivery.cloud_authorized, false)
     assert.equal(preview.delivery.cloud_budget_usd, 0)
     for (const target of [preview.check, preview.service]) {
-      assert.equal(sha(JSON.stringify(target.template)), target.template_sha256)
+      // Compare with the actual repository bytes independently of the UI serializer.
+      const label = target === preview.check ? 'CHECK' : 'SERVICE'
+      const pinned = await readFile(
+        new URL('../../ci/plans/review-' + label + '.template.json', import.meta.url),
+      )
+      assert.equal(sha(pinned), target.template_sha256)
+      assert.deepEqual(JSON.parse(pinned.toString()), target.template)
       assert.deepEqual(target.template.Rules.NoExecution.Assertions[0].Assert, {
         'Fn::Equals': ['preview', 'authorized'],
       })

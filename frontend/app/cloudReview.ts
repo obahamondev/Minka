@@ -50,7 +50,13 @@ const gates = [
 async function checkTarget(entry: Entry, target: TargetReview, service: boolean) {
   const t = entry.ticket
   const pin = service ? entry.delivery?.service_template : entry.delivery?.check_template
-  const bytes = new TextEncoder().encode(JSON.stringify(target.template))
+  // The pinned CDK bytes come from Go json.Marshal. Keep its exact HTML
+  // escapes, including angle brackets in the bootstrap parameter description.
+  const canonical = JSON.stringify(target.template).replace(
+    /[<>&\u2028\u2029]/g,
+    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+  )
+  const bytes = new TextEncoder().encode(canonical)
   const inputs = {
     Candidate: t.candidate?.Head,
     Design: t.design.manifest,

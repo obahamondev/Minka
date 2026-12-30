@@ -26,6 +26,7 @@ const cost = computed(() => props.p.estimate.compute_usd.replace(/0+$/, ''))
 const service = ref(false)
 const report = shallowRef<Awaited<ReturnType<typeof verifyCloudReview>>>()
 const selected = computed(() => (service.value ? report.value?.service : report.value?.check))
+const fault = ref('')
 const state = ref<'ready' | 'checking' | 'failed' | 'verified'>('ready')
 let check: AbortController | undefined
 onBeforeUnmount(() => check?.abort())
@@ -41,7 +42,8 @@ async function verifyPlan() {
     if (request.signal.aborted) throw Error('timeout')
     report.value = value
     state.value = 'verified'
-  } catch {
+  } catch (error) {
+    fault.value = request.signal.aborted ? 'timeout' : error instanceof Error ? error.message : 'unknown'
     state.value = 'failed'
   } finally {
     clearTimeout(until)
@@ -143,10 +145,20 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
     <div role="status" aria-live="polite" aria-atomic="true">
       <p v-if="state === 'failed'" class="lr-warning" data-ui="plan-failed">
         {{
-          tr(
-            'Could not confirm the evidence. Reopen the ticket and check its current revision before sharing.',
-            'No se pudo confirmar la evidencia. Abre de nuevo el ticket y verifica su revisión antes de compartirla.',
-          )
+          fault === 'wrong_target'
+            ? tr(
+                'The template or its inputs differ. Check the IAM policy, image and target. Export is blocked.',
+                'La plantilla o sus entradas cambiaron. Verifica IAM, la imagen y el destino. Exportación bloqueada.',
+              )
+            : fault === 'timeout'
+              ? tr(
+                  'Verification took too long. Retry when connected. No changes were made.',
+                  'La verificación tardó demasiado. Vuelve a intentarlo al reconectar. No hubo cambios.',
+                )
+              : tr(
+                  'Evidence does not match this revision or the local session is unavailable. Reopen the ticket before sharing.',
+                  'La evidencia no coincide con la revisión o la sesión no está disponible. Abre de nuevo el ticket antes de compartir.',
+                )
         }}
       </p>
       <template v-if="selected && report">
