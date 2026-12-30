@@ -4,6 +4,8 @@ on:
     branches: [codex/product-integration, codex/readiness-review]
     paths:
       - 'cmd/minka/**'
+      - 'desktop/**'
+      - 'internal/localrun/**'
       - 'frontend/app/**'
       - 'frontend/nuxt.config.ts'
       - 'frontend/package*.json'
@@ -58,6 +60,14 @@ jobs:
           NUXT_TELEMETRY_DISABLED: '1'
           NITRO_TELEMETRY_DISABLED: '1'
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check the local launcher and typecheck its native review windows
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash -n desktop/Start.command
+          bash -n desktop/build.sh
+          xcrun swiftc -typecheck -parse-as-library -swift-version 5 -target arm64-apple-macos14.0 \
+            -module-cache-path "$RUNNER_TEMP/desktop-swift" desktop/MinkaDesk.swift desktop/Rehearsal.swift
       - name: Verify native SQLite, HTTPS control plane and strict worker boundary
         run: |
           set -euo pipefail

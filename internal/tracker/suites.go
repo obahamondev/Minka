@@ -61,8 +61,13 @@ var suites = map[string]suiteContract{
 	},
 	"macos": {
 		".github/workflows/minka-native-check.yml",
-		[]string{"ci/package-operator.sh", "ci/check-console.go", "frontend/scripts/pilot.mjs", "internal/portable/history/pilot-42.json"},
-		[]requiredJob{{"mac-control", []string{"Install locked local UI packages without lifecycle scripts", "Verify native SQLite, HTTPS control plane and strict worker boundary"}}},
+		[]string{"ci/package-operator.sh", "ci/check-console.go", "frontend/scripts/pilot.mjs", "internal/portable/history/pilot-42.json",
+			"desktop/MinkaDesk.swift", "desktop/Rehearsal.swift", "desktop/Start.command", "desktop/build.sh"},
+		[]requiredJob{{"mac-control", []string{
+			"Install locked local UI packages without lifecycle scripts",
+			"Check the local launcher and typecheck its native review windows",
+			"Verify native SQLite, HTTPS control plane and strict worker boundary",
+		}}},
 	},
 }
 
