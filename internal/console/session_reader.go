@@ -34,13 +34,10 @@ func (b *TrackerBindings) readerSession() *sessionReader {
 	return b.session
 }
 
-// OpenSessionReader requires a fresh, private registration and a private pipe.
-// The reader never writes the key to a file or falls back to another reference.
-// The caller closes this registration when its loopback listener stops.
-func OpenSessionReader(dir string, pipe *os.File) (*TrackerBindings, time.Time, error) {
-	fail := func() (*TrackerBindings, time.Time, error) { return nil, time.Time{}, domain.ErrDenied }
+func unusedReader(dir string) (*TrackerBindings, trackerGrant, error) {
+	fail := func() (*TrackerBindings, trackerGrant, error) { return nil, trackerGrant{}, domain.ErrDenied }
 	b, err := OpenTrackerBindings(dir)
-	if err != nil || b == nil || len(b.grants) != 1 || pipe == nil {
+	if err != nil || b == nil || len(b.grants) != 1 {
 		return fail()
 	}
 	var g trackerGrant
@@ -52,6 +49,80 @@ func OpenSessionReader(dir string, pipe *os.File) (*TrackerBindings, time.Time, 
 		return fail()
 	}
 	if _, err = os.Lstat(filepath.Join(b.path, sessionRef)); !os.IsNotExist(err) {
+		return fail()
+	}
+	if _, err = os.Lstat(filepath.Join(b.path, "reader.used")); !os.IsNotExist(err) {
+		return fail()
+	}
+	return b, g, nil
+}
+
+// InspectReaderStore checks only the declared TEST metadata and the stopped
+// SQLite schema, ownership and scope. No enrollment, login, migration or key.
+func InspectReaderStore(ctx context.Context, dir, control string) error {
+	_, g, err := unusedReader(dir)
+	if err != nil {
+		return err
+	}
+	root, err := snapshotRoot(control)
+	if err != nil {
+		return err
+	}
+	lock, err := lockRoot(root, true)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	file := filepath.Join(root, "console.sqlite")
+	if err = checkControl(ctx, file, false); err != nil {
+		return err
+	}
+	db, err := sql.Open("sqlite3", frozenURI(file))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return checkReaderOwner(ctx, db, g)
+}
+
+func checkReaderOwner(ctx context.Context, db *sql.DB, g trackerGrant) error {
+	var ok bool
+	if db.QueryRowContext(ctx, `SELECT
+ (SELECT count(*) FROM users)=1 AND (SELECT count(*) FROM projects)=1 AND
+ (SELECT count(*) FROM workspaces)=1 AND
+ EXISTS(SELECT 1 FROM projects p JOIN workspaces w ON w.id=p.workspace
+ JOIN members m ON m.workspace=w.id AND w.owner_id=m.user_id
+ WHERE p.workspace=? AND p.id=? AND m.user_id=? AND m.role='owner') AND
+ NOT EXISTS(SELECT 1 FROM sessions WHERE expires>?)`, g.Workspace, g.Project, g.Actor, time.Now().Unix()).Scan(&ok) != nil || !ok {
+		return domain.ErrDenied
+	}
+	var version int
+	if err := db.QueryRowContext(ctx, "SELECT version FROM projects WHERE workspace=? AND id=?", g.Workspace, g.Project).Scan(&version); err != nil || version < 0 {
+		return domain.ErrDenied
+	}
+	if version == 0 {
+		return nil
+	}
+	var raw []byte
+	var cfg Config
+	if db.QueryRowContext(ctx, "SELECT config FROM plans WHERE workspace=? AND project=? AND version=?", g.Workspace, g.Project, version).Scan(&raw) != nil ||
+		domain.Strict(raw, &cfg) != nil || !readerPolicy(g, cfg) {
+		return domain.ErrStale
+	}
+	return nil
+}
+
+func readerPolicy(g trackerGrant, cfg Config) bool {
+	return cfg.Approval == "manual" && cfg.Target == "local" && cfg.MaxCloudUSD == 0 && cfg.Tracker == "github" && cfg.Scope == g.Scope && cfg.Binding == g.Alias && cfg.Repository == g.Scope && cfg.Branch == g.Branch && cfg.Base == g.Base
+}
+
+// OpenSessionReader requires a fresh, private registration and a private pipe.
+// The reader never writes the key to a file or falls back to another reference.
+// The caller closes this registration when its loopback listener stops.
+func OpenSessionReader(dir string, pipe *os.File) (*TrackerBindings, time.Time, error) {
+	fail := func() (*TrackerBindings, time.Time, error) { return nil, time.Time{}, domain.ErrDenied }
+	b, g, err := unusedReader(dir)
+	if err != nil || pipe == nil {
 		return fail()
 	}
 	st, err := pipe.Stat()
@@ -199,17 +270,9 @@ func (b *TrackerBindings) OpenReaderStore(ctx context.Context, dir string) (*Sto
 	}
 	db.SetMaxOpenConns(1)
 	s := &Store{reader: r, db: db, root: root, lock: lock, now: time.Now}
-	g := r.grant
-	var ok bool
-	if db.QueryRowContext(ctx, `SELECT
- (SELECT count(*) FROM users)=1 AND (SELECT count(*) FROM projects)=1 AND
- (SELECT count(*) FROM workspaces)=1 AND
- EXISTS(SELECT 1 FROM projects p JOIN workspaces w ON w.id=p.workspace
- JOIN members m ON m.workspace=w.id AND w.owner_id=m.user_id
- WHERE p.workspace=? AND p.id=? AND m.user_id=? AND m.role='owner') AND
- NOT EXISTS(SELECT 1 FROM sessions WHERE expires>?)`, g.Workspace, g.Project, g.Actor, s.now().Unix()).Scan(&ok) != nil || !ok {
+	if err := checkReaderOwner(ctx, db, r.grant); err != nil {
 		s.Close()
-		return nil, domain.ErrDenied
+		return nil, err
 	}
 	return s, nil
 }

@@ -67,7 +67,7 @@ def read_request():
     return request
 
 
-def provision(request):
+def provision(request, folder=None):
     now = int(time.time())
     until = min(now + 1800, request["deadline"])
     require(until > now + 60)
@@ -75,12 +75,25 @@ def provision(request):
     issue.update(issued=now, until=until)
     g = dict(request["registration"])
     g.update(provider="github", repository=g["scope"], read_ref="github-session.ref", github_issue=issue)
-    folder = Path(tempfile.mkdtemp(dir=ROOT, prefix="read-"))
+    if folder is None:
+        folder = Path(tempfile.mkdtemp(dir=ROOT, prefix="read-"))
     private(folder, True)
     with (folder / "bindings.json").open("xb") as f:
         f.write(json.dumps([g], separators=(",", ":")).encode("ascii"))
     private(folder / "bindings.json")
     return folder, until
+
+
+def offline(request):
+    with tempfile.TemporaryDirectory(dir=ROOT, prefix="inspect-") as tmp:
+        folder, _ = provision(request, Path(tmp))
+        probe = subprocess.check_output(
+            [str(BINARY), "access-check", "-tracker-bindings", str(folder), "-reader-control", request["control"]],
+            stderr=subprocess.DEVNULL, timeout=15)
+        result = json.loads(probe)
+        require(result["controller_sha"] == request["controller_sha"] and result["stopped"] is True)
+        require(result["live_verified"] is False and result["provider_requests"] == 0)
+        require(not (folder / "reader.used").exists())
 
 
 def reader_input():
@@ -238,12 +251,14 @@ def main():
     require(sys.argv[1:] in ([], ["--check"]))
     STAGE = "local registration / registro y vigencia"
     req = read_request()
+    STAGE = "stopped TEST space, owner and scope / cierra TEST y verifica titular y ámbito"
+    offline(req)
     g = req["registration"]
     print("GitHub TEST ·", g["scope"], "#" + str(req["number"]), "·", g["branch"], g["base_sha"])
     print("Solo lectura de Metadata, Issues y Contents · One private repository, read only.")
     print("Máximo 30 min · No OAuth, worker, AWS or release.")
     if sys.argv[1:]:
-        print("Registro local válido · Metadata only. No provider access.")
+        print("Espacio y ámbito válidos · No login or provider access.")
         return
     print("Continúa solo si el grant está limitado al repositorio indicado y a esos permisos.")
     print("En la ventana de Minka usa tu cuenta local. No pegues el token en la ventana.")

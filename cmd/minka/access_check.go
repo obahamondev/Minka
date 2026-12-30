@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"io"
+	"time"
 
 	"github.com/obahamondev/Minka/internal/console"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/loginprovider"
+	"github.com/obahamondev/Minka/internal/portable"
 )
 
 // Keep this operator-only command offline. A passing check is limited to
@@ -29,6 +32,7 @@ func accessCheck(args []string, out io.Writer) error {
 	origin := f.String("origin", "https://127.0.0.1:8443", "operator HTTPS origin")
 	providers := f.String("login-providers", "", "private login registrations")
 	login := f.String("require-login", "", "github, google or microsoft")
+	control := f.String("reader-control", "", "offline checks on a dedicated, stopped private reader installation")
 	directory := f.String("tracker-bindings", "", "private operator grants")
 	workspace := f.String("workspace", "", "workspace ID")
 	project := f.String("project", "", "project ID")
@@ -37,6 +41,21 @@ func accessCheck(args []string, out io.Writer) error {
 	create := f.Bool("require-create", false, "also require a separate creation reference")
 	if e := f.Parse(args); e != nil || f.NArg() != 0 || domain.Sensitive([]byte(*origin)) {
 		return domain.ErrInvalid
+	}
+	if *control != "" {
+		if *directory == "" || f.NFlag() != 2 {
+			return domain.ErrInvalid
+		}
+		sha := portable.ControllerRevision()
+		if _, err := console.LocalAssets(sha); err != nil {
+			return domain.ErrDenied
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := console.InspectReaderStore(ctx, *directory, *control); err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(map[string]any{"controller_sha": sha, "stopped": true, "provider_requests": 0, "live_verified": false})
 	}
 	if *form {
 		valid := true

@@ -19,7 +19,7 @@ import (
 func TestReadChecksAndEvidenceAfterDenial(t *testing.T) {
 	a := setup(t)
 	u := a.person("tester", true)
-	g, cfg, d, path := ghProject(u)
+	g, cfg, d, path := localReaderProject(u)
 	g.Branch, g.Base, g.Issue, g.Read = cfg.Branch, cfg.Base, testLimit(time.Now().Unix()), sessionRef
 	dir := registeredReader(t, g)
 	a.bindings = attachReader(t, dir, true)

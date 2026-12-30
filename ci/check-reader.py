@@ -98,6 +98,7 @@ def smoke(root, native):
                    deadline=int(time.time())+600, owner_id=42, id=551, number=9)
     (root / "request.json").write_text(json.dumps(request))
     req = reader.read_request()
+    reader.offline(req)
     folder, until = reader.provision(req)
     fake = bytearray(b"github_" + b"pat_" + b"fixture00")
     if native:

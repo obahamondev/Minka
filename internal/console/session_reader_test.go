@@ -117,10 +117,36 @@ func TestTemporaryReaderCustody(t *testing.T) {
 	}
 }
 
+func localReaderProject(u client) (trackerGrant, Config, Draft, string) {
+	w, p, path := u.project()
+	cfg, d, _ := example(u.t)
+	cfg.Target, cfg.Tracker, cfg.Scope, cfg.Binding = "local", "github", cfg.Repository, "issues"
+	g := trackerGrant{Workspace: w, Project: p, Actor: u.id, Alias: cfg.Binding, Provider: cfg.Tracker, Scope: cfg.Scope, Resource: "73", Revision: 1, Read: sessionRef}
+	u.call(200, path+"/configure", object{"expected_version": 0, "config": cfg})
+	return g, cfg, d, path
+}
+
+func TestReaderPreflightRejectsCloudTarget(t *testing.T) {
+	a := setup(t)
+	u := a.person("tester", true)
+	g, cfg, _, _ := ghProject(u)
+	g.Branch, g.Base, g.Issue, g.Read = cfg.Branch, cfg.Base, testLimit(time.Now().Unix()), sessionRef
+	if cfg.Target == "local" {
+		t.Fatal("expected a cloud fixture")
+	}
+	u.call(200, api+"/auth/logout", object{})
+	if err := a.s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := InspectReaderStore(t.Context(), registeredReader(t, g), a.root); err == nil {
+		t.Fatal("cloud policy accepted")
+	}
+}
+
 func TestReaderOnlyOneExistingInstallation(t *testing.T) {
 	a := setup(t)
 	u := a.person("tester", true)
-	g, cfg, _, path := ghProject(u)
+	g, cfg, _, path := localReaderProject(u)
 	g.Branch, g.Base, g.Issue, g.Read = cfg.Branch, cfg.Base, testLimit(time.Now().Unix()), sessionRef
 	b := attachReader(t, registeredReader(t, g), true)
 	for _, s := range []string{"/members", "/tickets/preview", "/tickets/confirm", "/guardrails/x/decision", "/inbox/x/decision", "/tickets/abc/publish", "/tickets/abc/guidance", "/tracker/sync/.."} {
@@ -143,11 +169,32 @@ func TestReaderOnlyOneExistingInstallation(t *testing.T) {
 	if err := a.s.Close(); err != nil {
 		t.Fatal(err)
 	}
+	preflight := registeredReader(t, g)
+	if err := InspectReaderStore(t.Context(), preflight, a.root); err != nil {
+		t.Fatal(err)
+	}
+	if err := InspectReaderStore(t.Context(), b.path, a.root); err == nil {
+		t.Fatal("used reader accepted")
+	}
+	for _, change := range []func(*trackerGrant){
+		func(x *trackerGrant) { x.Actor = x.Project },
+		func(x *trackerGrant) { x.Branch = "wrong" },
+		func(x *trackerGrant) { x.Alias = "wrong" },
+	} {
+		changed := g
+		change(&changed)
+		if err := InspectReaderStore(t.Context(), registeredReader(t, changed), a.root); err == nil {
+			t.Fatal("wrong grant accepted")
+		}
+	}
 	db, err := b.OpenReaderStore(t.Context(), a.root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	if err := InspectReaderStore(t.Context(), preflight, a.root); err == nil {
+		t.Fatal("ignored exclusive lock")
+	}
 	only := withoutProviders{a.mock}
 	if _, err := NewWithBindings(db, testOrigin, only, b); err == nil {
 		t.Fatal("non-loopback")
