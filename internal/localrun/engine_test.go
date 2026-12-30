@@ -1,6 +1,7 @@
 package localrun
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -130,6 +131,13 @@ func TestRealLocalLifecycle(t *testing.T) {
 	}
 	if err = e.j.audit(); err != nil {
 		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err = e.presentationReceipt(ctx, &out, "WebKit stopped at revoked\n"); !errors.Is(err, domain.ErrDenied) || out.Len() > 0 {
+		t.Fatal("incomplete native rehearsal emitted a result", err)
+	}
+	if err = e.presentationReceipt(ctx, &out, "WebKit native checks passed = 31\n"); err != nil || !strings.Contains(out.String(), done.Package) || strings.Contains(out.String(), current.Launch.Address) {
+		t.Fatal("inconsistent presentation proof", err)
 	}
 }
 func TestPortReusedNeverClaimsClosure(t *testing.T) {

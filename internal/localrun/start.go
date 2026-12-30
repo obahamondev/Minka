@@ -89,7 +89,7 @@ func publish(path string, data []byte) (func(), error) {
 	return clearFile, nil
 }
 
-func desk(ctx context.Context, data []byte, smoke bool) (*exec.Cmd, error) {
+func desk(ctx context.Context, data []byte, smoke bool, output io.Writer) (*exec.Cmd, error) {
 	if runtime.GOOS != "darwin" || !domain.Digest(ShellHash) {
 		return nil, errors.New("use the packaged Mac launcher or specify a new private -handoff file")
 	}
@@ -111,7 +111,7 @@ func desk(ctx context.Context, data []byte, smoke bool) (*exec.Cmd, error) {
 		cmd.Args = append(cmd.Args, "--presentation-check")
 	}
 	cmd.Stdin = bytes.NewReader(data)
-	cmd.Stdout = os.Stdout
+	cmd.Stdout = output
 	cmd.Env = []string{"PATH=/usr/bin:/bin"}
 	for _, key := range []string{"HOME", "TMPDIR", "LANG", "USER", "LOGNAME", "__CF_USER_TEXT_ENCODING"} {
 		if v := os.Getenv(key); v != "" {
@@ -189,6 +189,7 @@ func Serve(ctx context.Context, root, file string, smoke bool, w io.Writer) erro
 		}
 	}()
 	exited := make(chan error, 1)
+	var diagnostic bytes.Buffer
 	if file != "" {
 		remove, err := publish(file, data)
 		if err != nil {
@@ -198,7 +199,11 @@ func Serve(ctx context.Context, root, file string, smoke bool, w io.Writer) erro
 		timer := time.AfterFunc(90*time.Second, remove)
 		defer timer.Stop()
 	} else {
-		child, err := desk(run, data, smoke)
+		output := w
+		if smoke {
+			output = io.MultiWriter(w, &diagnostic)
+		}
+		child, err := desk(run, data, smoke, output)
 		if err != nil {
 			return err
 		}
@@ -207,15 +212,21 @@ func Serve(ctx context.Context, root, file string, smoke bool, w io.Writer) erro
 	fmt.Fprintf(w, "Minka %s · %s · %s · 127.0.0.1 · Ctrl+C to stop\n", Profile, sha, runtime.Version())
 	select {
 	case <-ctx.Done():
+		if smoke {
+			return ctx.Err()
+		}
 		return nil
 	case err := <-done:
-		if errors.Is(err, http.ErrServerClosed) {
+		if !smoke && errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
 		return err
 	case err := <-exited:
-		if err != nil && ctx.Err() == nil {
+		if err != nil && (smoke || ctx.Err() == nil) {
 			return fmt.Errorf("native window closed unexpectedly (%s)", strings.TrimSpace(err.Error()))
+		}
+		if smoke {
+			return e.presentationReceipt(ctx, w, diagnostic.String())
 		}
 		return nil
 	}

@@ -1,0 +1,91 @@
+// Explicit self-check only. The Go host refuses any nonempty test directory.
+// The check drives the same native shell as an operator and has no ability
+// to issue an actual worker grant, register identities or call a provider.
+import AppKit
+import WebKit
+
+@MainActor
+final class Rehearsal {
+    private struct Step {
+        let window:Int
+        let name:String
+        let expression:String
+    }
+    private let views:[WKWebView]
+    private let choose:(Int)->Void
+    private var index=0
+    private var expiry=Date()
+    private var steps=[Step]()
+
+    init(views:[WKWebView], choose:@escaping (Int)->Void) {
+        self.views=views
+        self.choose=choose
+        func wait(_ role:Int,_ id:String,_ expression:String) {
+            steps.append(Step(window:role,name:id,expression:expression))
+        }
+        func click(_ role:Int,_ id:String,_ selector:String) {
+            wait(role,id,"(() => {const b=document.querySelector('\(selector)'); if(!b || b.disabled || !b.getClientRects().length)return false; b.click();return true})()")
+        }
+        func tap(_ role:Int,_ id:String) {
+            click(role,id,"[data-ui=\(id)]")
+        }
+        wait(0,"creator-session","!!document.querySelector('.lr[data-actor=creator][data-connected=true]')")
+        wait(1,"reviewer-session","!!document.querySelector('.lr[data-actor=reviewer][data-connected=true]') && !document.querySelector('[data-ui=new]')")
+        tap(0,"preview")
+        tap(0,"confirm")
+        wait(0,"creator-separation","!!document.querySelector('.lr[data-stage=awaiting_review]') && !document.querySelector('[data-ui=approve]')")
+        click(1,"review-design","[data-view=design]")
+        click(1,"technical-spec","[data-design=technical]")
+        wait(1,"document","document.querySelector('.lr-reader')?.textContent.includes('GET /pulse') === true")
+        tap(1,"approve")
+        wait(1,"exact-pin","/^sha256:[a-f0-9]{64}$/.test(document.querySelector('.lr-decision-data code')?.textContent || '')")
+        tap(1,"decide")
+        wait(0,"build-and-qa","!!document.querySelector('.lr[data-stage=awaiting_release]') && !!document.querySelector('[data-artifact=\"package.zip\"]') && !document.querySelector('[data-ui=release]')")
+        click(1,"open-code","[data-view=code]")
+        wait(1,"source","document.querySelector('.lr-code')?.textContent.includes('func routes()') === true")
+        click(1,"receipts","[data-view=checks]")
+        wait(1,"three-tests","document.querySelector('.lr-details')?.textContent.includes('3/3') === true")
+        tap(1,"release")
+        wait(1,"package-pin","[...document.querySelectorAll('.lr-decision-data code')].filter(e=>/^sha256:[a-f0-9]{64}$/.test(e.textContent)).length>=3")
+        tap(1,"decide")
+        wait(0,"loopback","!!document.querySelector('.lr[data-stage=live]') && document.querySelector('[data-ui=address]')?.textContent.startsWith('http://127.0.0.1:')===true")
+        tap(0,"lang")
+        tap(0,"theme")
+        wait(0,"locale","document.documentElement.lang==='es' && document.documentElement.dataset.theme==='light'")
+        tap(0,"rollback")
+        wait(1,"rolled-back","!!document.querySelector('.lr[data-stage=rolled_back]')")
+        click(1,"inspect-events","[data-view=history]")
+        wait(1,"rollback-event","!!document.querySelector('[data-event=rollback_checked]')")
+        tap(1,"runtime")
+        tap(1,"logout")
+        wait(1,"revoked","!!document.querySelector('[role=alert]') && !document.querySelector('.lr-shell')")
+        wait(0,"other-session","!!document.querySelector('.lr[data-stage=rolled_back] .lr-shell')")
+    }
+
+    func start(){
+        expiry=Date().addingTimeInterval(30)
+        advance()
+    }
+    private func advance() {
+        if index>=steps.count {
+            FileHandle.standardOutput.write(Data("WebKit native checks passed = \(steps.count)\n".utf8))
+            NSApp.terminate(nil)
+            return
+        }
+        let step=steps[index]
+        if Date()>expiry {
+            FileHandle.standardOutput.write(Data("WebKit stopped at \(step.name)\n".utf8))
+            exit(4)
+        }
+        choose(step.window)
+        views[step.window].evaluateJavaScript(step.expression) { [weak self] answer,_ in
+            guard let self=self else { return }
+            if let passed=answer as? Bool, passed {
+                self.index += 1
+                let next=self.steps.indices.contains(self.index) ? self.steps[self.index].name : ""
+                self.expiry=Date().addingTimeInterval(["build-and-qa","loopback"].contains(next) ? 195 : 25)
+            }
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.22) { [weak self] in self?.advance() }
+        }
+    }
+}
