@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { labelFor } from './labels'
+import { defineAsyncComponent } from 'vue'
+const localDesk = import.meta.client && location.pathname === '/local'
+const LocalDesk = defineAsyncComponent(() => import('./components/LocalDesk.vue'))
 import { sequenceChange, needsRead } from './eventCursor'
 import { useInspector } from './inspector'
 import { viewHint } from './viewHints'
@@ -1231,6 +1234,7 @@ watch([theme, lang], () => {
   }
 })
 onMounted(() => {
+  if (localDesk) return
   try {
     const p = JSON.parse(localStorage.getItem('minka.preferences') || '{}')
     if (['light', 'dark'].includes(p.theme)) theme.value = p.theme
@@ -1272,6 +1276,7 @@ onMounted(() => {
   }, 10000)
 })
 onBeforeUnmount(() => {
+  if (localDesk) return
   window.removeEventListener('hashchange', openRevision)
   resetScope()
   clearInterval(sessionTimer)
@@ -1279,7 +1284,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="app-shell">
+  <LocalDesk v-if="localDesk" />
+  <div v-else class="app-shell">
     <div v-if="!initialized" class="login-shell">
       <div class="login-panel" role="status" aria-busy="true">
         <img class="brand-large" :src="'/favicon.svg'" alt="" />

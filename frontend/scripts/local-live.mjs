@@ -1,0 +1,317 @@
+// Exercise the installed operator in two independent Chrome storage contexts.
+// Only synthetic principals, controller-generated source and a temporary port.
+// Neither bearer grants nor cookies are printed, exported or put into URLs.
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { createHash, X509Certificate } from 'node:crypto'
+import { mkdtemp, readFile, mkdir, rm, writeFile } from 'node:fs/promises'
+import { get } from 'node:http'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { setTimeout as pause } from 'node:timers/promises'
+import { chromium, expect } from '@playwright/test'
+import { auditPage, verifiedScans } from './accessibility.mjs'
+
+const sha = (b) => 'sha256:' + createHash('sha256').update(b).digest('hex')
+const ui = (p, id) => p.locator('[data-ui="' + id + '"]')
+const stage = (p, state) => expect(p.locator('.lr')).toHaveAttribute('data-stage', state, { timeout: 190000 })
+const view = (p, key) => p.locator('[data-view="' + key + '"]').click()
+function probe(addr) {
+  return new Promise((ok, bad) => {
+    const r = get(addr, { agent: false, timeout: 2500 }, (res) => {
+      let text = ''
+      res.on('data', (b) => (text += b))
+      res.on('end', () => ok({ status: res.statusCode, body: text.trim(), cache: res.headers['cache-control'] }))
+    })
+    r.on('error', bad)
+    r.on('timeout', () => r.destroy(new Error('timeout')))
+  })
+}
+
+export async function localJourney(bin, out) {
+  const root = await mkdtemp(join(tmpdir(), 'minka-rehearsal-'))
+  const state = join(root, 'private')
+  await mkdir(out, { recursive: true })
+  const revision = JSON.parse(execFileSync(bin, ['version'], { encoding: 'utf8' }))
+  assert.equal(revision.modified, false)
+  const log = {
+    profile: 'local-review-v1',
+    operator: revision.commit,
+    principal: 'synthetic',
+    runtime: 'local-template',
+    external_deployments: 0,
+    checks: [],
+  }
+  let browser,
+    proc,
+    exit,
+    origin,
+    sequence = 0
+  const issues = []
+  async function stop() {
+    await browser?.close()
+    browser = undefined
+    if (proc && !proc.killed) {
+      proc.kill('SIGTERM')
+      const code = await exit
+      assert.equal(code, 0, 'operator did not close cleanly')
+    }
+  }
+  async function start() {
+    const path = join(root, 'grant' + ++sequence)
+    proc = spawn(bin, ['local', '-state', state, '-handoff', path], {
+      cwd: root,
+      env: { PATH: process.env.PATH, HOME: root, LANG: 'C', TMPDIR: root },
+      stdio: ['ignore', 'ignore', 'pipe'],
+    })
+    let diagnostic = ''
+    proc.stderr.on('data', (b) => (diagnostic += b))
+    exit = new Promise((ok) => proc.once('exit', ok))
+    const deadline = Date.now() + 25000
+    let handoff
+    while (Date.now() < deadline) {
+      if (proc.exitCode !== null)
+        throw Error('Operator startup failed: ' + diagnostic.replaceAll(root, '[private]').slice(0, 260))
+      try {
+        handoff = JSON.parse(await readFile(path, 'utf8'))
+        break
+      } catch (e) {
+        if (e.code !== 'ENOENT') throw e
+        await pause(80)
+      }
+    }
+    assert.ok(handoff, 'missing one-time launch')
+    await rm(path)
+    origin = handoff.origin
+    assert.match(origin, /^https:\/\/127\.0\.0\.1:\d+$/)
+    const leaf = new X509Certificate(Buffer.from(handoff.leaf, 'base64'))
+    assert.equal(leaf.checkIP('127.0.0.1'), '127.0.0.1')
+    const pin = createHash('sha256')
+      .update(leaf.publicKey.export({ type: 'spki', format: 'der' }))
+      .digest('base64')
+    browser = await chromium.launch({
+      headless: true,
+      chromiumSandbox: true,
+      ...(process.env.CHROMIUM_BIN ? { executablePath: process.env.CHROMIUM_BIN } : {}),
+      args: ['--ignore-certificate-errors-spki-list=' + pin],
+    })
+    log.browser = browser.version()
+    async function open(role) {
+      const ctx = await browser.newContext({ viewport: { width: 1376, height: 900 } })
+      const page = await ctx.newPage()
+      page.setDefaultTimeout(12000)
+      page.on('pageerror', (e) => {
+        issues.push('page: ' + e.name)
+      })
+      page.on('console', (m) => {
+        if (/refused to|Content Security Policy/i.test(m.text())) issues.push('CSP rule')
+      })
+      await ctx.route('**/*', (route) => {
+        const url = route.request().url()
+        if (url.startsWith(origin + '/')) return route.continue()
+        issues.push('external request')
+        return route.abort()
+      })
+      await page.route(
+        origin + '/local',
+        (r) => r.continue({ headers: { ...r.request().headers(), 'X-Minka-Launch': handoff[role] } }),
+        { times: 1 },
+      )
+      const resp = await page.goto(origin + '/local', { waitUntil: 'domcontentloaded' })
+      assert.equal(resp.status(), 200, 'launcher was not accepted')
+      await expect(page.locator('.lr')).toHaveAttribute('data-actor', role)
+      await expect(page.locator('.lr')).toHaveAttribute('data-connected', 'true')
+      return page
+    }
+    return [await open('creator'), await open('reviewer')]
+  }
+  async function download(page, name) {
+    const a = page.locator('[data-artifact="' + name + '"]')
+    const [d] = await Promise.all([page.waitForEvent('download'), a.click()])
+    const file = join(root, name)
+    await d.saveAs(file)
+    return await readFile(file)
+  }
+  async function observe(page, screen) {
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: join(out, screen + '.png'), fullPage: true, animations: 'disabled' })
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
+      false,
+      'horizontal overflow ' + screen,
+    )
+    await auditPage(page, screen)
+  }
+  try {
+    const [a, b] = await start()
+    await observe(a, 'local-create')
+    await expect(ui(b, 'new')).toHaveCount(0)
+    await ui(a, 'path').fill('/pulse')
+    await ui(a, 'value').fill('healthy')
+    await ui(a, 'preview').focus()
+    await a.keyboard.press('Enter')
+    await expect(ui(a, 'confirm')).toBeVisible()
+    // Drop only the browser's return value after the real API commits. No
+    // substitute response is constructed. The client must query its delivery.
+    await a.evaluate(() => {
+      const original = window.fetch
+      window.fetch = async (...args) => {
+        const r = await original(...args)
+        if (r.url.endsWith('/commands') && r.ok) {
+          window.fetch = original
+          throw new TypeError('lost acknowledgement')
+        }
+        return r
+      }
+    })
+    await ui(a, 'confirm').click()
+    await expect(ui(a, 'reconciled')).toBeVisible()
+    await expect(a.locator('[data-ticket]')).toHaveCount(1)
+    await stage(b, 'awaiting_review')
+    await expect(ui(a, 'approve')).toHaveCount(0)
+    await observe(b, 'local-review')
+    log.checks.push('one ticket after lost acknowledgement', 'reviewer sees the update over SSE')
+    await view(b, 'design')
+    for (const which of ['technical', 'data_model', 'functional', 'architecture'])
+      await b.locator('[data-design="' + which + '"]').click()
+    await observe(b, 'local-design')
+    await ui(b, 'reject').click()
+    await ui(b, 'reason').selectOption('tests')
+    await ui(b, 'decide').click()
+    await stage(a, 'rejected')
+    await ui(a, 'revise').click()
+    await ui(a, 'title').fill('Readiness check with method coverage')
+    await ui(a, 'preview').click()
+    await ui(a, 'confirm').click()
+    await stage(b, 'awaiting_review')
+    const review = await download(b, 'review.zip')
+    await ui(b, 'approve').click()
+    const manifest = await b.locator('.lr-decision-data code').first().textContent()
+    assert.match(manifest, /^sha256:[a-f0-9]{64}$/)
+    const summary = execFileSync(bin, ['verify-design', '-manifest', manifest], { input: review, encoding: 'utf8' })
+    assert.equal(JSON.parse(summary).manifest, manifest)
+    assert.equal(JSON.parse(summary).verified_files, 10)
+    assert.equal(JSON.parse(summary).execution_authorized, false)
+    await observe(b, 'local-decision')
+    await ui(b, 'decide').click()
+    await stage(a, 'awaiting_release')
+    await stage(b, 'awaiting_release')
+    await view(b, 'code')
+    await expect(b.locator('.lr-code pre')).toContainText('func routes()')
+    await observe(b, 'local-code')
+    await view(b, 'checks')
+    await expect(b.locator('.lr-receipt').first()).toContainText('exit 0')
+    await observe(b, 'local-checks')
+    const pack = await download(a, 'package.zip')
+    const receipt = JSON.parse((await download(a, 'evidence.json')).toString())
+    assert.equal(receipt.ticket.revision, 2)
+    assert.equal(receipt.ticket.design.manifest, manifest)
+    assert.equal(receipt.ticket.design.archive, sha(review))
+    assert.equal(receipt.ticket.package, sha(pack))
+    assert.equal(receipt.ticket.approval.actor, 'reviewer')
+    assert.equal(receipt.ticket.candidate.Head, receipt.ticket.build.SHA)
+    assert.equal(receipt.ticket.candidate.Head, receipt.ticket.qa.SHA)
+    assert.equal(receipt.ticket.build.Exit, 0)
+    assert.equal(receipt.ticket.qa.Exit, 0)
+    assert.equal(receipt.ticket.qa.Passed, 3)
+    assert.equal(receipt.ticket.profile.operator, log.operator)
+    assert.equal(receipt.usage.usd, null)
+    assert.equal(receipt.usage.tokens, 0)
+    log.checks.push(
+      'rejection preserved and linked to revised request',
+      'manifest verified via CLI',
+      'independent checkouts on one SHA',
+      'downloaded package hash',
+    )
+    log.manifest = manifest
+    log.candidate = receipt.ticket.candidate.Head
+    log.build = receipt.ticket.build
+    log.qa = receipt.ticket.qa
+    log.package = receipt.ticket.package
+    log.usage = receipt.usage
+    await stop()
+    const [c, d] = await start()
+    await stage(d, 'awaiting_release')
+    await expect(c.locator('[data-ticket]')).toHaveCount(1)
+    await ui(d, 'release').click()
+    await expect(d.locator('.lr-decision-data')).toContainText(receipt.ticket.package)
+    await ui(d, 'decide').click()
+    await stage(c, 'live')
+    await stage(d, 'live')
+    const url = await ui(c, 'address').textContent()
+    assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/pulse$/)
+    const observed = await probe(url)
+    assert.deepEqual(observed, { status: 200, body: '{"status":"healthy"}', cache: 'no-store' })
+    await view(c, 'checks')
+    await observe(c, 'local-live')
+    await ui(c, 'lang').click()
+    await ui(c, 'theme').click()
+    await c.setViewportSize({ width: 390, height: 844 })
+    await expect(c.locator('html')).toHaveAttribute('lang', 'es')
+    await expect(c.locator('html')).toHaveAttribute('data-theme', 'light')
+    await observe(c, 'local-mobile-es')
+    await ui(c, 'rollback').click()
+    await stage(d, 'rolled_back')
+    await assert.rejects(() => probe(url), { code: 'ECONNREFUSED' })
+    await view(d, 'history')
+    await observe(d, 'local-history')
+    const finalData = await download(d, 'evidence.json')
+    const final = JSON.parse(finalData.toString())
+    assert.equal(final.ticket.launch.closed, true)
+    assert.equal(final.ticket.package, log.package)
+    assert.equal(final.ticket.launch.checks.length, 3)
+    assert.equal(final.events.filter((e) => e.action === 'spec_approved').length, 1)
+    assert.equal(final.events.filter((e) => e.action === 'candidate_recorded').length, 1)
+    assert.equal(final.events.filter((e) => e.action === 'local_release_approved').length, 1)
+    log.evidence = sha(finalData)
+    log.events = final.events.length
+    log.http = final.ticket.launch.checks
+    log.checks.push(
+      'restart at release gate',
+      'real loopback health',
+      'mobile Spanish and light theme',
+      'manual rollback and independent ECONNREFUSED',
+    )
+    await d.locator('[data-event="changes_requested"]').click()
+    await expect(ui(d, 'latest')).toBeVisible()
+    await ui(d, 'latest').click()
+    await stage(d, 'rolled_back')
+    await ui(c, 'runtime').click()
+    await ui(c, 'logout').click()
+    await expect(c.getByRole('alert')).toBeVisible()
+    assert.equal(await c.evaluate(() => fetch('/api/v1/local/session').then((r) => r.status)), 401)
+    assert.equal(await d.evaluate(() => fetch('/api/v1/local/session').then((r) => r.status)), 200)
+    assert.deepEqual(issues, [])
+    log.checks.push(
+      'immutable earlier version',
+      'revocation scoped to one session',
+      'no CSP errors or remote requests',
+    )
+    if (process.env.MINKA_VERIFY_TOUR === '1')
+      log.accessibility = verifiedScans([
+        'local-create',
+        'local-review',
+        'local-design',
+        'local-decision',
+        'local-code',
+        'local-checks',
+        'local-live',
+        'local-mobile-es',
+        'local-history',
+      ])
+    await writeFile(join(out, 'local-receipt.json'), JSON.stringify(log, null, 2) + '\n', { mode: 0o600 })
+    console.log('Local journey', JSON.stringify({ ...log, accessibility: log.accessibility?.observations.length }))
+    return log
+  } finally {
+    try {
+      await stop()
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  }
+}
+if (process.argv[1] && resolve(process.argv[1]) === new URL(import.meta.url).pathname)
+  await localJourney(
+    resolve(process.env.MINKA_BINARY || '../bin/minka'),
+    resolve(process.env.MINKA_UI_EVIDENCE || 'test-results'),
+  )

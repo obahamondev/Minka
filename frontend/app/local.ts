@@ -1,0 +1,471 @@
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+
+export type Draft = { title: string; path: string; status: string }
+export type Review = {
+  draft: Draft
+  requirement: string
+  checks: Array<{ id: string; request: string; status: number; json_status?: string; check: string }>
+  pin: string
+  test_hash: string
+  triage: { priority: string; type: string; risk: string; estimated_work: string; scope: string[] }
+}
+type Profile = {
+  contract: string
+  project: string
+  workspace: string
+  base: string
+  operator: string
+  toolchain: string
+  platform: string
+}
+type Session = {
+  session: { role: 'creator' | 'reviewer'; csrf: string; expires: number }
+  profile: Profile
+  usage: { model_calls: number; tokens: number; usd: number | null; source: string }
+  runtime: string
+  gates: Record<string, string>
+}
+type Receipt = {
+  SHA: string
+  CommandHash: string
+  LogDigest: string
+  Toolchain: string
+  Exit: number
+  Passed: number
+  DurationMS: number
+}
+type Decision = { actor: string; subject: string; version: number; at: number; expires: number }
+type Row = {
+  id: string
+  title: string
+  stage: string
+  path: string
+  updated: number
+  version: number
+  revision: number
+}
+type Snapshot = { profile: Profile; sequence: number; tickets: Row[]; active?: string; at: number }
+export type Ticket = Omit<Row, 'title' | 'path'> & {
+  created: number
+  profile: Profile
+  creator: string
+  attempt: number
+  expires: number
+  problem?: string
+  design: Review & { manifest: string; artifacts: number; archive: string }
+  candidate?: { Head: string; Base: string; Diff: string; Files: Record<string, string> }
+  approval?: Decision
+  release?: Decision
+  binary?: string
+  build?: Receipt
+  qa?: Receipt
+  package?: string
+  launch: {
+    address?: string
+    deadline?: number
+    closed: boolean
+    checks?: Array<{ request: string; status: number; digest: string; elapsed_ms: number }>
+  }
+}
+export type Entry = {
+  ticket: Ticket
+  subject: string
+  events: Array<{
+    sequence: number
+    version: number
+    revision: number
+    actor: string
+    at: number
+    action: string
+    stage: string
+    hash: string
+  }>
+  technical: string
+  functional: string
+  data_model: string
+  patch?: string
+  source?: string
+  tests: string
+  current: boolean
+}
+export type Action =
+  | 'create'
+  | 'revise'
+  | 'approve'
+  | 'reject'
+  | 'release'
+  | 'rollback'
+  | 'cancel'
+  | 'retry'
+  | 'renew_release'
+type Command = {
+  action: Action
+  workspace: string
+  key: string
+  ticket?: string
+  subject?: string
+  manifest?: string
+  revision?: number
+  version?: number
+  reason?: string
+  draft?: Draft
+  preview?: string
+}
+type Delivery = { id: string; replay: boolean }
+
+const api = '/api/v1/local/'
+export const short = (s?: string) => (s ? s.replace(/^sha256:/, '').slice(0, 10) : '—')
+export const stamp = (n: number) => new Date(n).toLocaleTimeString('en-GB', { hour12: false })
+export const labels: Record<string, [string, string]> = {
+  intake: ['Ticket created', 'Ticket creado'],
+  triage: ['Triage complete', 'Clasificación lista'],
+  awaiting_review: ['Design review', 'Revisión de diseño'],
+  developing: ['Developing', 'Desarrollo'],
+  building: ['Building', 'Compilación'],
+  testing: ['Testing', 'Pruebas'],
+  packaging: ['Packaging', 'Empaquetado'],
+  awaiting_release: ['Release review', 'Revisión de entrega'],
+  starting: ['Rebuilding', 'Recompilación'],
+  probing: ['Checking health', 'Verificando salud'],
+  live: ['Serving locally', 'Servicio local activo'],
+  stopping: ['Closing', 'Cerrando'],
+  rolled_back: ['Rolled back', 'Revertido'],
+  closure_unconfirmed: ['Check port', 'Verifica el puerto'],
+  interrupted: ['Interrupted', 'Interrumpido'],
+  rejected: ['Changes requested', 'Cambios solicitados'],
+  failed: ['Stopped on error', 'Error de ejecución'],
+  canceled: ['Canceled', 'Cancelado'],
+  create: ['Submitted a request', 'Envió una solicitud'],
+  revise: ['Submitted a revision', 'Envió una revisión'],
+  routed: ['Routed to implementation', 'Clasificó para implementación'],
+  manifest_sealed: ['Sealed the design', 'Selló el diseño'],
+  spec_approved: ['Approved this design', 'Aprobó este diseño'],
+  candidate_recorded: ['Recorded a commit', 'Registró el commit'],
+  build_passed: ['Compiled the candidate', 'Compiló el candidato'],
+  acceptance_passed: ['Passed all three tests', 'Superó las tres pruebas'],
+  archive_sealed: ['Sealed the package', 'Selló el paquete'],
+  local_release_approved: ['Approved one local launch', 'Aprobó un inicio local'],
+  socket_bound: ['Reserved a private port', 'Reservó un puerto local'],
+  health_passed: ['Verified HTTP responses', 'Verificó las respuestas HTTP'],
+  stop_requested: ['Requested rollback', 'Solicitó reversión'],
+  rollback_checked: ['Verified rollback', 'Verificó la reversión'],
+  lease_ended: ['Time limit reached', 'Se alcanzó el límite'],
+  service_stopped: ['Service stopped', 'Servicio detenido'],
+  authority_withdrawn: ['Withdrew authorization', 'Retiró autorización'],
+  changes_requested: ['Requested changes', 'Solicitó cambios'],
+  resume_checkpoint: ['Resumed at the saved step', 'Retomó el último paso'],
+  checkpoint_recovered: ['Recovered after restart', 'Recuperó el estado tras reiniciar'],
+  fresh_release_requested: ['Requested fresh release review', 'Pidió nueva revisión de entrega'],
+  creator: ['Creator', 'Creador'],
+  reviewer: ['Reviewer', 'Revisor'],
+  controller: ['Controller', 'Controlador'],
+  risk: ['Release risk', 'Riesgo de entrega'],
+  scope: ['Scope', 'Alcance'],
+  tests: ['Test coverage', 'Cobertura de pruebas'],
+  integrity: ['Evidence mismatch', 'Evidencia inconsistente'],
+  restart: ['Restart', 'Reinicio'],
+  health: ['HTTP check failed', 'Falló la prueba HTTP'],
+  work_stopped: ['Execution stopped', 'Ejecución detenida'],
+  port_unconfirmed: ['Port still in use', 'Puerto aún en uso'],
+  rebuild: ['Rebuild did not match', 'Recompilación inconsistente'],
+  child_exited: ['Process ended', 'Proceso detenido'],
+  closure_rechecked: ['Rechecked port', 'Verificó el puerto otra vez'],
+  restart_reconciled: ['Reconciled after restart', 'Reconcilió tras reiniciar'],
+  denied: ['Action not permitted for this session.', 'Acción no permitida para esta sesión.'],
+  session: [
+    'Session ended. Restart the local command to reconnect.',
+    'Sesión cerrada. Reinicia el comando local para conectarte.',
+  ],
+  invalid: [
+    'Check the title, route and status. Use synthetic values only.',
+    'Verifica el título, la ruta y el estado. Usa solo datos sintéticos.',
+  ],
+  stale: [
+    'This version is no longer valid. Review the latest evidence.',
+    'La versión ya no es válida. Revisa la evidencia vigente.',
+  ],
+  conflict: [
+    'The ticket changed. Review the refreshed version.',
+    'El ticket cambió. Revisa la versión actualizada.',
+  ],
+  busy: ['A job is running. Wait until the lane is free.', 'Hay una ejecución en curso. Espera a que termine.'],
+  limit: ['The local limit has been reached.', 'Se alcanzó el límite local.'],
+  network: [
+    'Connection lost. Check that Minka is still running.',
+    'Conexión perdida. Comprueba que Minka siga en ejecución.',
+  ],
+  pending: ['Checking whether the action was saved.', 'Comprobando si la acción se guardó.'],
+  reconcile: [
+    'No confirmation yet. Check the saved result before retrying.',
+    'Falta la confirmación. Verifica el resultado antes de reintentar.',
+  ],
+  internal: [
+    'Unable to verify this operation. Refresh the evidence.',
+    'No se pudo verificar la operación. Actualiza la evidencia.',
+  ],
+}
+
+class ResponseError extends Error {}
+const describe = (e: unknown) => (e instanceof ResponseError ? e.message : 'network')
+
+export function useLocal() {
+  const auth = ref<Session>()
+  const snap = ref<Snapshot>()
+  const entry = ref<Entry>()
+  const selected = ref('')
+  const error = ref('')
+  const connected = ref(false)
+  const pending = ref(false)
+  const loaded = ref(false)
+  const form = ref<'create' | 'revise' | ''>('')
+  const preview = ref<Review>()
+  const now = ref(Date.now())
+  const unsure = ref<Command>()
+  const replayed = ref(false)
+  const author = computed(() => auth.value?.session.role === 'creator')
+  const scope = computed(() => api + auth.value?.profile.workspace + '/')
+  const ticket = computed(() => entry.value?.ticket)
+  let timer: ReturnType<typeof setInterval>
+  let stream: EventSource | undefined
+  let epoch = 0
+  let historical = 0
+  let disposed = false
+  let serverDelta = 0
+  const draft = ref<Draft>({ title: 'Readiness signal for a local service', path: '/pulse', status: 'healthy' })
+
+  function report(e: unknown) {
+    const id = describe(e)
+    if (id === 'session') {
+      stream?.close()
+      connected.value = false
+      auth.value = undefined
+      snap.value = undefined
+      entry.value = undefined
+      epoch++
+    }
+    error.value = id
+  }
+  async function request<T>(path: string, body?: unknown): Promise<T> {
+    const init: RequestInit = {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+    }
+    if (body !== undefined) {
+      init.method = 'POST'
+      init.headers = { 'Content-Type': 'application/json', 'X-Minka-CSRF': auth.value?.session.csrf || '' }
+      init.body = JSON.stringify(body)
+    }
+    const res = await fetch(path, init)
+    if (!res.ok) {
+      const problem = await res.json().catch(() => ({}))
+      throw new ResponseError(problem.error || 'internal')
+    }
+    return res.json() as Promise<T>
+  }
+  async function refresh(forceLatest = false) {
+    if (!auth.value || disposed) return
+    if (forceLatest) historical = 0
+    const start = ++epoch
+    try {
+      const fresh = await request<Snapshot>(scope.value + 'snapshot')
+      if (start !== epoch || disposed) return
+      if (fresh.profile.workspace !== auth.value?.profile.workspace || fresh.sequence < (snap.value?.sequence ?? 0))
+        throw new ResponseError('integrity')
+      serverDelta = fresh.at - Date.now()
+      now.value = fresh.at
+      snap.value = fresh
+      if (!selected.value && !form.value) selected.value = fresh.tickets[0]?.id || ''
+      const row = fresh.tickets.find((r) => r.id === selected.value)
+      if (row) {
+        const details = await request<Entry>(
+          scope.value + 'tickets/' + row.id + (historical ? '/' + historical : ''),
+        )
+        if (start !== epoch || disposed) return
+        if (details.ticket.id !== row.id || (!historical && details.ticket.version < row.version))
+          throw new ResponseError('integrity')
+        entry.value = details
+        if ((details.ticket.version > row.version && !historical) || (!details.current && !historical)) {
+          void refresh()
+        }
+      } else if (!form.value && author.value) {
+        form.value = 'create'
+      }
+      if (error.value === 'network') error.value = ''
+    } catch (e) {
+      if (start === epoch) report(e)
+    }
+  }
+  function listen() {
+    stream?.close()
+    if (!auth.value || !snap.value) return
+    stream = new EventSource(scope.value + 'events/' + snap.value.sequence)
+    stream.onopen = () => {
+      connected.value = true
+      void refresh()
+    }
+    stream.addEventListener('checkpoint', () => void refresh())
+    stream.onerror = () => {
+      connected.value = false
+      void refresh()
+    }
+  }
+  async function load() {
+    try {
+      auth.value = await request<Session>(api + 'session')
+      error.value = ''
+      await refresh()
+      if (!disposed) listen()
+    } catch (e) {
+      report(e)
+    } finally {
+      loaded.value = true
+    }
+  }
+  async function choose(id: string, version = 0) {
+    if (pending.value || unsure.value) return
+    selected.value = id
+    historical = version
+    entry.value = undefined
+    form.value = ''
+    preview.value = undefined
+    error.value = ''
+    replayed.value = false
+    await refresh()
+  }
+  async function previewDraft() {
+    if (pending.value) return
+    pending.value = true
+    try {
+      error.value = ''
+      preview.value = await request<Review>(scope.value + 'preview', draft.value)
+    } catch (e) {
+      report(e)
+    } finally {
+      pending.value = false
+    }
+  }
+  function prepare(action: Action, reason?: string): Command {
+    const a: Command = { action, key: crypto.randomUUID(), workspace: auth.value!.profile.workspace }
+    if (action !== 'create') {
+      const t = ticket.value!
+      Object.assign(a, {
+        ticket: t.id,
+        version: t.version,
+        revision: t.revision,
+        manifest: t.design.manifest,
+        subject: entry.value!.subject,
+      })
+    }
+    if (action === 'create' || action === 'revise') {
+      a.draft = { ...preview.value!.draft }
+      a.preview = preview.value!.pin
+    }
+    if (action === 'reject') a.reason = reason
+    return a
+  }
+  async function accepted(result: Delivery) {
+    unsure.value = undefined
+    replayed.value = result.replay
+    selected.value = result.id
+    historical = 0
+    form.value = ''
+    preview.value = undefined
+    error.value = ''
+    await refresh(true)
+  }
+  async function reconcile(retry = false) {
+    const a = unsure.value
+    if (!a || pending.value) return
+    pending.value = true
+    try {
+      try {
+        const found = await request<Delivery>(scope.value + 'deliveries/' + a.key)
+        await accepted(found)
+      } catch (e) {
+        if (describe(e) !== 'missing') throw e
+        if (!retry) {
+          error.value = 'reconcile'
+          return
+        }
+        await accepted(await request<Delivery>(scope.value + 'commands', a))
+      }
+    } catch (e) {
+      report(e)
+    } finally {
+      pending.value = false
+    }
+  }
+  async function submit(a: Command) {
+    if (pending.value || unsure.value) return
+    pending.value = true
+    error.value = ''
+    replayed.value = false
+    try {
+      await accepted(await request<Delivery>(scope.value + 'commands', a))
+    } catch (e) {
+      if (['network', 'reconcile', 'internal'].includes(describe(e))) {
+        unsure.value = a
+        error.value = 'pending'
+      } else {
+        report(e)
+        if (auth.value) await refresh(true)
+      }
+    } finally {
+      pending.value = false
+    }
+    if (unsure.value) await reconcile()
+  }
+  async function logout() {
+    try {
+      await request(scope.value + 'logout', {})
+      report(new ResponseError('session'))
+    } catch (e) {
+      report(e)
+    }
+  }
+  function download(name: string) {
+    const v = entry.value
+    return v ? scope.value + 'artifacts/' + v.ticket.id + '/' + v.ticket.version + '/' + v.subject + '/' + name : ''
+  }
+  onMounted(() => {
+    void load()
+    timer = setInterval(() => {
+      now.value = Date.now() + serverDelta
+      if (auth.value && now.value > auth.value.session.expires) report(new ResponseError('session'))
+    }, 1000)
+  })
+  onBeforeUnmount(() => {
+    disposed = true
+    clearInterval(timer)
+    stream?.close()
+  })
+  return {
+    auth,
+    snap,
+    entry,
+    selected,
+    error,
+    connected,
+    pending,
+    loaded,
+    form,
+    preview,
+    now,
+    unsure,
+    replayed,
+    author,
+    ticket,
+    draft,
+    refresh,
+    load,
+    choose,
+    previewDraft,
+    prepare,
+    submit,
+    reconcile,
+    logout,
+    download,
+  }
+}
