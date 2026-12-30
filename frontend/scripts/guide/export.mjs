@@ -6,6 +6,7 @@ import { readFile, lstat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect } from '@playwright/test'
+import { verifyReview } from './verify-review.mjs'
 
 const sha = (input, encoding = 'hex') => createHash('sha256').update(input).digest(encoding)
 const esc = (value) =>
@@ -23,7 +24,7 @@ const link = (url, label) =>
   `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`
 
 function proofFrom(result) {
-  const { checks, renderer, manual, denied, revoked } = result
+  const { checks, renderer, manual, denied, revoked, recovery } = result
   assert.equal(result.provider_turns, 0)
   assert.equal(result.deployments, 0)
   assert.equal(result.browser, 'Chromium')
@@ -34,6 +35,10 @@ function proofFrom(result) {
   assert.ok(checks.length > 0 && checks.every((c) => typeof c === 'string' && c.length < 250))
   for (const status of [denied.snapshot, denied.metrics, denied.events, revoked])
     assert.ok([403, 404].includes(status))
+  assert.equal(recovery.posts, 1)
+  assert.equal(result.creatorDecision, 403)
+  assert.ok(Number.isSafeInteger(recovery.requested) && recovery.requested > 0)
+  assert.ok(Number.isSafeInteger(recovery.decided) && recovery.decided > recovery.requested)
   // Keep an allowlist. In particular do not copy the cursor, runtime
   // identifiers, headers, server logs or private temp directories.
   return {
@@ -44,6 +49,8 @@ function proofFrom(result) {
     deployments: 0,
     reviews: [manual.manifest, manual.replacement],
     denied: { snapshot: denied.snapshot, metrics: denied.metrics, events: denied.events },
+    creatorDecision: result.creatorDecision,
+    recovery: { posts: recovery.posts, requested: recovery.requested, decided: recovery.decided },
     revoked,
   }
 }
@@ -98,6 +105,18 @@ export async function assemble(out, result, revision, run, attempt) {
         .join(' · '),
     ],
     ['Membership revoked', 'Membresía revocada', 'HTTP ' + proof.revoked],
+    ['Creator self-approval', 'Autoaprobación del creador', 'HTTP ' + proof.creatorDecision],
+    [
+      'Recovered decision',
+      'Decisión recuperada',
+      '#' +
+        proof.recovery.requested +
+        ' → #' +
+        proof.recovery.decided +
+        ' · ' +
+        proof.recovery.posts +
+        ' POST',
+    ],
   ]
   const csp = `default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; img-src data:; style-src ${pin(css)}; script-src ${pin(script)}`
   const n = proof.checks.length
@@ -134,6 +153,18 @@ export async function assemble(out, result, revision, run, attempt) {
 // if the exported HTML itself renders all captures with its CSP intact.
 export async function verifyTour(browser, out, result) {
   const env = process.env
+  // A local rehearsal can exercise the reader without borrowing a hosted
+  // run ID. It is never accepted by the Actions artifact packager.
+  if (!env.GITHUB_ACTIONS && !env.CI && !env.GITHUB_RUN_ID && !env.GITHUB_SHA) {
+    const pilot = JSON.parse(await readFile(join(out, 'pilot-browser.json')))
+    const report = { ...proofFrom(result), revision: pilot.viewer_commit, actions: null }
+    const review = await verifyReview(browser, out, report)
+    await writeFile(join(out, 'local-review.json'), JSON.stringify({ ...report, review }, null, 2) + '\n', {
+      flag: 'wx',
+      mode: 0o600,
+    })
+    return
+  }
   assert.equal(env.GITHUB_REPOSITORY, 'obahamondev/Minka')
   const { html, report } = await assemble(
     out,
@@ -203,6 +234,7 @@ export async function verifyTour(browser, out, result) {
     assert.equal(hash, sha(await readFile(join(out, file))))
   }
   report.accessibility = result.accessibility
+  report.review = await verifyReview(browser, out, report)
   const json = JSON.stringify(report, null, 2) + '\n'
   await writeFile(join(out, 'evidence.json'), json, { flag: 'wx', mode: 0o600 })
   const sums = [

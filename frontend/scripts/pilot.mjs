@@ -87,7 +87,7 @@ const notices = licenses
   .join('\n\n')
 const style =
   fonts.join('') +
-  'body{margin:0;background:#0a101b}#notices{color:#c5d2e6;background:#0a101b;font:12px/1.5 system-ui;padding:12px 4%}#notices pre{white-space:pre-wrap;overflow-wrap:anywhere}#notices summary{cursor:pointer}' +
+  'body{margin:0;background:#0a101b}#notices-failed{color:white;font:18px/1.5 system-ui;padding:5%}#notices{color:#c5d2e6;background:#0a101b;font:12px/1.5 system-ui;padding:12px 4%}#notices pre{white-space:pre-wrap;overflow-wrap:anywhere}#notices summary{cursor:pointer}' +
   css[0] +
   (await readFile('pilot/fallback.css', 'utf8'))
 assert.doesNotMatch(script, /<\/script/i)

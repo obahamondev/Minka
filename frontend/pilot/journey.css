@@ -168,6 +168,31 @@
   width: 42px;
   padding: 0;
 }
+.pj-controls .pj-switch {
+  width: auto;
+  color: var(--pj-brand);
+  padding: 0 11px;
+}
+@media (max-width: 740px) {
+  .pj-brand span,
+  .pj-locked {
+    display: none;
+  }
+}
+@media (max-width: 390px) {
+  .pj-brand {
+    gap: 6px;
+    font-size: 18px;
+  }
+  .pj-brand img {
+    width: 31px;
+    height: 31px;
+  }
+  .pj-controls .pj-switch {
+    font-size: 12px;
+    padding: 0 6px;
+  }
+}
 .pj-locked {
   font-size: 13px;
   color: var(--pj-muted);
@@ -845,6 +870,13 @@
   }
   .pj .pj-steps button {
     padding: 9px 10px;
+  }
+  .pj button.pj-check {
+    padding-block: 8px;
+  }
+  .pj-trace > div + div {
+    margin-top: 8px;
+    padding-top: 8px;
   }
   .pj-content {
     min-height: 401px;

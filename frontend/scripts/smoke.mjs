@@ -453,6 +453,23 @@ try {
   await expect(
     page.getByRole('dialog').getByRole('button', { name: 'Approve reviewed request', exact: true }),
   ).toHaveCount(0)
+  // Exercise the Go guard separately from the hidden control. Only the
+  // synthetic creator on this run's throwaway loopback project is used.
+  const detail = new URL(selected.url())
+  if (detail.origin !== origin || !detail.pathname.endsWith('/inbox/' + item.id) ||
+      item.status !== 'pending' || item.revision !== 1) throw Error('Wrong synthetic decision target')
+  result.creatorDecision = await page.evaluate(async ({ path, revision, subject }) => {
+    const session = await (await fetch('/api/v1/session')).json()
+    if (!session.csrf) throw Error('Missing local session')
+    const response = await fetch(path + '/decision', {
+      method: 'POST', redirect: 'error', mode: 'same-origin',
+      headers: { 'Content-Type':'application/json','X-CSRF-Token':session.csrf,'Idempotency-Key':crypto.randomUUID() },
+      body:JSON.stringify({revision, subject, decision:'approve', reason:'Synthetic author denial check', answer:''}),
+    })
+    return response.status
+  }, {path: detail.pathname, revision: item.revision, subject: item.subject})
+  if (result.creatorDecision !== 403) throw Error('Expected creator decision denial')
+  result.checks.push('The synthetic creator submitted the exact request to Go and received HTTP 403 before a different actor reviewed it')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('.ticket-row').first()).toBeFocused()
@@ -808,6 +825,7 @@ try {
   } finally {
     await oldThread.close()
   }
+  result.recovery = { posts: decisionsSent, requested: firstMoment.sequence, decided: lastSequence }
   result.checks.push(
     'The historical approval opens the r1 thread and both event sequences and times agree after r2',
   )

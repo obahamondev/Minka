@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watchEffect } from 'vue'
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -41,6 +41,10 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 const lang = ref<'es' | 'en'>(props.language ?? 'en')
 const theme = ref(props.palette ?? 'dark')
+// Only a separately assembled, offline browser record supplies this slot.
+// The operator console and a plain CLI export remain pilot-only.
+const hasTour = !props.modal && Boolean(useSlots().tour)
+const slide = ref('')
 const tr = (en: string, es: string) => (lang.value === 'es' ? es : en)
 const locale = computed(() => tr('en-US', 'es-PE'))
 const fmt = (n: number) => n.toLocaleString(locale.value)
@@ -194,6 +198,10 @@ function setHash() {
   const h = '#' + keys[active.value] + suffix
   if (location.hash !== h) location.hash = h
 }
+function switchView() {
+  if (slide.value) setHash()
+  else location.hash = '#console/overview'
+}
 function selectCase(id: string) {
   trace.value = trace.value === id ? '' : id
   setHash()
@@ -238,16 +246,21 @@ function focusStep(e: KeyboardEvent) {
 watchEffect(() => {
   if (!props.modal && typeof document !== 'undefined') {
     document.documentElement.lang = lang.value
-    document.title = report.Ticket + ' · ' + steps.value[active.value]?.name + ' · Minka'
+    document.title = slide.value
+      ? tr('Recorded console', 'Consola grabada') + ' · Minka'
+      : report.Ticket + ' · ' + steps.value[active.value]?.name + ' · Minka'
   }
 })
 function route() {
   const [name, section] = location.hash.slice(1).split('/')
+  const wasTour = Boolean(slide.value)
+  slide.value = hasTour && name === 'console' ? section || 'overview' : ''
+  if (slide.value) return
   const step = keys.findIndex((k) => k === name)
   const i = sections.findIndex((k) => k === section)
   if (step === 1 && i !== -1) tab.value = i
   if (step === 4) trace.value = cases.find((ac) => ac.ID === section)?.ID ?? ''
-  if (step !== active.value) go(Math.max(0, step), false, false)
+  if (step !== active.value || wasTour) go(Math.max(0, step), wasTour, false)
 }
 function selectTab(i: number, e?: KeyboardEvent) {
   tab.value = i
@@ -283,6 +296,9 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
         </div>
         <div class="pj-controls">
           <span class="pj-locked"><LockKeyhole :size="13" />{{ tr('Read only', 'Solo lectura') }}</span>
+          <button v-if="hasTour" type="button" class="pj-switch" data-switch-view @click="switchView">
+            {{ slide ? report.Ticket : tr('Console', 'Consola') }}
+          </button>
           <button
             type="button"
             :aria-label="tr('ES · Switch to Spanish', 'EN · Cambiar a inglés')"
@@ -311,7 +327,8 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
         </div>
       </div>
     </div>
-    <div class="pj-wrap pj-body">
+    <slot v-if="slide" name="tour" :language="lang" :slide="slide" :back="switchView" />
+    <div v-else class="pj-wrap pj-body">
       <div class="pj-kicker">
         <span class="pj-key">{{ report.Ticket }}</span> <span>{{ report.Revision }}</span
         ><span>·</span><time :datetime="report.Completed">{{ date }}</time
@@ -747,6 +764,9 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
                 <a class="pj-download" :href="fileURL" download="PILOT-42-history.json"
                   ><ArrowDownToLine :size="16" />{{ tr('Save report', 'Guardar informe') }}</a
                 >
+                <button v-if="hasTour" type="button" class="pj-forward" data-tour-next @click="switchView">
+                  {{ tr('Recorded console', 'Consola grabada') }}<ArrowRight :size="17" />
+                </button>
                 <a :href="repo + '/commit/' + report.SHA" target="_blank" rel="noreferrer"
                   >{{ tr('Candidate', 'Candidato') }} · {{ short(report.SHA) }} <ArrowUpRight :size="15"
                 /></a>
@@ -888,7 +908,9 @@ onBeforeUnmount(() => window.removeEventListener('hashchange', route))
             <button type="button" class="pj-back" v-if="active > 0" @click="go(active - 1)">
               <ArrowLeft :size="16" />{{ tr('Back', 'Atrás') }}
             </button>
-            <span v-else class="pj-hint">{{ tr('6 steps · 90 s', '6 pasos · 90 s') }}</span>
+            <span v-else class="pj-hint">{{
+              hasTour ? tr('Pilot · 6 steps', 'Piloto · 6 pasos') : tr('6 steps · 90 s', '6 pasos · 90 s')
+            }}</span>
             <button type="button" class="pj-forward" data-pilot-next @click="go((active + 1) % steps.length)">
               {{ active === steps.length - 1 ? tr('Start over', 'Volver al inicio') : steps[active + 1]?.name
               }}<ArrowRight :size="17" />

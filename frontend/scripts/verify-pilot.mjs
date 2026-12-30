@@ -290,8 +290,9 @@ export async function checkPilot(browser, bin, root, out) {
   }
   const record = {
     schema: 'minka.history.browser.v1',
-    viewer_commit: process.env.GITHUB_SHA ?? null,
+    viewer_commit: archived.viewer_commit || null,
     run: process.env.GITHUB_RUN_ID ?? null,
+    attempt: process.env.GITHUB_RUN_ATTEMPT ?? null,
     viewer_sha256: digest(source),
     report_sha256: digest(projection.stdout),
     candidate: h.SHA,
