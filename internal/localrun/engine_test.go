@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/pilot"
 )
 
 func waitFor(t *testing.T, e *engine, id, stage string) Ticket {
@@ -150,5 +151,63 @@ func TestPortReusedNeverClaimsClosure(t *testing.T) {
 	defer ln.Close()
 	if closed(ln.Addr().String()) || closed("localhost:8443") || closed("0.0.0.0:4321") || closed("127.0.0.1:80") {
 		t.Fatal("false closure")
+	}
+}
+
+func TestInterruptedWriteReconcilesOnlyCommittedObjects(t *testing.T) {
+	for _, persisted := range []bool{false, true} {
+		name := "before_commit"
+		if persisted {
+			name = "lost_ack"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := testRoot(t)
+			e := &engine{j: openTest(t, root), notified: make(chan struct{})}
+			apply := func(actor string, a Command) Ticket {
+				t.Helper()
+				_, got, err := e.j.execute(t.Context(), actor, a, time.Now().UnixMilli(), false)
+				if err != nil {
+					t.Fatal(a.Action, err)
+				}
+				return got
+			}
+			draft := apply(creator, newCommand(t, e.j.profile, sample))
+			pending := apply(reviewer, cmd(draft, "approve"))
+			patch := []byte("synthetic checkpoint")
+			pending.Candidate = &pilot.Candidate{Base: pending.Profile.Base, Head: strings.Repeat("b", 40), Diff: domain.Hash(patch)}
+			if persisted {
+				saved := pending
+				if err := e.step(t.Context(), &saved, "candidate_recorded", building, patch); err != nil {
+					t.Fatal(err)
+				}
+				e.stopWork(pending, domain.ErrUnknown, false)
+			} else {
+				canceledContext, cancel := context.WithCancel(t.Context())
+				cancel()
+				if err := e.step(canceledContext, &pending, "candidate_recorded", building, patch); !errors.Is(err, context.Canceled) {
+					t.Fatal("pending commit escaped cancellation", err)
+				}
+				e.stopWork(pending, context.Canceled, true)
+			}
+			e.j.close()
+			e.j = openTest(t, root)
+			current, _, err := e.j.head(e.j.db, pending.ID)
+			if err != nil || current.Stage != interrupted || (current.Candidate != nil) != persisted {
+				t.Fatal("unconfirmed state survived restart", current.Stage, err)
+			}
+			if _, err = object(e.j.db, pending.Candidate.Diff); (err == nil) != persisted {
+				t.Fatal("snapshot and object disagree")
+			}
+			retry := apply(creator, cmd(current, "retry"))
+			if retry.Attempt != 2 || persisted && retry.Stage != building || !persisted && retry.Stage != developing {
+				t.Fatal("wrong checkpoint", retry.Stage)
+			}
+			e.stopWork(pending, domain.ErrUnknown, true)
+			withdrawn := apply(creator, cmd(retry, "cancel"))
+			e.stopWork(retry, context.Canceled, true)
+			if final, _, err := e.j.head(e.j.db, pending.ID); err != nil || final.Stage != canceled || final.Version != withdrawn.Version {
+				t.Fatal("stop overwrote cancellation", err)
+			}
+		})
 	}
 }

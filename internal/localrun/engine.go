@@ -199,21 +199,50 @@ func (e *engine) run(ctx context.Context, t Ticket) {
 	work, cancel := context.WithTimeout(ctx, workTTL)
 	defer cancel()
 	if err := e.develop(work, &t); err != nil {
-		e.mu.Lock()
-		defer e.mu.Unlock()
-		// Only a known checkpoint is eligible for resumption. A failed test,
-		// corrupted object or mismatched checkout never becomes a successful run.
-		stage := failed
-		t.Problem = t.Stage + "_failed"
-		if work.Err() != nil {
-			t.Problem = "interrupted"
-			stage = interrupted
-		} else if errors.Is(err, domain.ErrCorrupt) || errors.Is(err, domain.ErrStale) || errors.Is(err, domain.ErrDenied) {
-			t.Problem = "integrity"
-		}
-		_ = e.recordLocked(&t, "work_stopped", stage)
+		e.stopWork(t, err, work.Err() != nil)
 	}
 }
+
+// The worker prepares the next snapshot before SQLite commits its objects.
+// A timeout can land between those two steps. Resume only from the journal,
+// including a commit whose acknowledgement was lost. Never advance a later
+// attempt or bring back work canceled by the operator.
+func (e *engine) stopWork(pending Ticket, cause error, timedOut bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	t, _, err := e.j.head(e.j.db, pending.ID)
+	unknown := errors.Is(cause, domain.ErrUnknown)
+	if err != nil || !working(t.Stage) || t.Profile != pending.Profile ||
+		t.Revision != pending.Revision || t.Attempt != pending.Attempt || t.Doc.Manifest != pending.Doc.Manifest ||
+		(t.Version != pending.Version && !(unknown && t.Version == pending.Version+1)) {
+		return
+	}
+	stage := failed
+	t.Problem = t.Stage + "_failed"
+	switch {
+	case unknown || timedOut:
+		t.Problem = "interrupted"
+		stage = interrupted
+	case errors.Is(cause, domain.ErrCorrupt), errors.Is(cause, domain.ErrStale), errors.Is(cause, domain.ErrDenied):
+		t.Problem = "integrity"
+	default:
+		// A terminal tool failure can retain its measured exit and log hash.
+		// It can never contribute a successful receipt or a retry checkpoint.
+		if t.Stage == building && failedTool(t, pending.Build) {
+			t.Build = pending.Build
+		}
+		if t.Stage == verifying && failedTool(t, pending.QA) {
+			t.QA = pending.QA
+		}
+	}
+	_ = e.recordLocked(&t, "work_stopped", stage)
+}
+
+func failedTool(t Ticket, r *pilot.Receipt) bool {
+	return t.Candidate != nil && r != nil && r.Exit != 0 && r.SHA == t.Candidate.Head &&
+		r.Toolchain == t.Profile.Toolchain && r.DurationMS >= 0 && domain.Digest(r.CommandHash) && domain.Digest(r.LogDigest)
+}
+
 func (e *engine) develop(ctx context.Context, t *Ticket) error {
 	if t.Profile != e.j.profile {
 		return domain.ErrStale
