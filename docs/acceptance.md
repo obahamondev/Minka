@@ -4,6 +4,8 @@
 
 [Start the 90-second review](start.md) · [PILOT-42 receipt index](pilot-evidence.md) · [Engineering comparison and decisions](comparison.md)
 
+**Local operator · 30 December 2026.** The [executable acceptance map](specs/local-operator.md) covers a separate template, two isolated synthetic sessions, real Git, build, tests and loopback closure. Its browser test checks that a modified release actor fails even with a recomputed checksum. The [delivery checks](specs/destinations.md#revision-05--local-operator-and-offline-aws-review) exercise the nested SDK module with local transports. These checks cannot clear any live provider or production gate.
+
 **Scope update · 29 December 2026.** The portable macOS path completed two real turns, manifest-bound review and independent build and QA for one synthetic ticket. The strict Linux worker remains a separate gate. This evidence grants no release, funding or provider access. Earlier rows retain their original test scope.
 
 This index covers the 17 approved inputs. **Local** means a process or database actually ran in the development environment. **Hosted** means a public GitHub Actions run has a matching check receipt. **Synthetic** means the named external party or signal was supplied by a local test double. A protocol response cannot establish funding, production access or successful delivery to a real customer.

@@ -71,6 +71,8 @@ This reader exercise covers part of I1 and I2. It does not authorize a provider 
 
 ### Isolated sign-in rehearsal without a tunnel
 
+The packaged `minka local` operator has a synthetic source catalog only. For an authenticated reader exercise in a clean development checkout with the Nuxt bundle built and a sandbox-capable Chromium installed, set `CHROMIUM_BIN` to that browser's executable. Run `MINKA_TRACKER_BROWSER=1 go test -count=1 -run '^TestTrackerBrowserImport$' ./internal/console`. This launches the HTTPS control plane with a test-only, in-process GitHub transport. It checks reader selection, repository identity, review, import, unchanged replay, a second-key conflict, an upstream edit and loss of access. Neither an OAuth callback nor a live tracker receipt can result.
+
 **I1 can proceed without an issue reader.** An expired tracker grant affects I2. It cannot explain a local password refusal or a GitHub identity callback. The login button uses the existing **Minka** account to start a link. A rejected confirmation triggers one session read. The console preserves that session only if the user and CSRF value both still match. It never resends the password. Never send a password, callback URL with parameters or token in a report.
 
 ```sh

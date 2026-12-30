@@ -1,5 +1,7 @@
 # From a ticket to independent evidence in 90 seconds
 
+For a **new executable ticket**, open the [three-minute local run](../desktop/START.md). The steps below review the separate historical pilot. They issue no new model request or launch.
+
 For a longer review use **Minka-review.html** and the [six-minute walkthrough](review-walkthrough.md). It adds a separate console recording to the same pilot. Choose **Build & QA → POST /ready** to compare the implementation and its independent test. After **Test integrity**, choose **Recorded console → Creator → Inbox → Decision**. The creator receives HTTP 403. One submission by the eligible reviewer survives a lost reply.
 
 Open **PILOT-42.html** from the verified handoff. Start in English. Switch to Spanish or change the theme at any point. The viewer runs offline. Its footer links to the exact source commit when built from a clean Git checkout. GitHub links are optional and need a connection.

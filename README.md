@@ -4,7 +4,7 @@
 
 # Minka
 
-**[Start here · a 90-second execution review](docs/start.md)** · [Project portfolio](https://oscarbahamonde.com/en/projects/minka) · [Español](docs/start.md#recorrido-en-español)
+**[Run Minka on Apple Silicon · EN / ES](desktop/START.md)** · [90-second recorded review](docs/start.md) · [Project portfolio](https://oscarbahamonde.com/en/projects/minka)
 
 [Six-minute engineering walkthrough](docs/review-walkthrough.md) · [Build the offline reading copy from a verified Chrome run](docs/review-walkthrough.md#rebuild-the-reading-copy)
 
@@ -14,6 +14,7 @@ A local readiness probe needs an answer it can trust. In [PILOT-42](docs/pilot-e
 
 | What to explore | What the evidence covers |
 | --- | --- |
+| [Run a new local ticket](#run-a-new-local-ticket) | Two synthetic roles, a source revision, a reviewed template, a Git commit, real Go build and QA, a temporary loopback service and a verified stop. |
 | [Portable execution](docs/pilot-evidence.md) | Recorded real SPEC and Development on macOS. The read-only viewer opens offline and demonstrates rejection of altered evidence. |
 | [Private console](docs/console-ui.md) | A bilingual Go/Nuxt console, seven-stage map, Kanban, ticket inspector, scoped review and approval inbox. [Browser evidence](docs/evidence/README.md) uses synthetic projects and accounts. |
 | [Template exercise](docs/demo.es.md) | A separate reproducible local code generator, build and tests. [Case study](docs/case-study.md) · [PDF](docs/Minka-case-study.pdf) · [Receipt](docs/sample/receipt.json) |
@@ -21,6 +22,32 @@ A local readiness probe needs an answer it can trust. In [PILOT-42](docs/pilot-e
 **Review candidate.** The service queues new work with execution disabled by default. [Login and tracker grants](docs/provider-setup.md), [strict Linux isolation](docs/specs/worker.md), the [disabled admission review](docs/specs/handoff-review.md) and [catalog release](docs/catalog-execution.md) have independent gates. No production service is claimed.
 
 [Production gates and recovery](docs/production-handoff.md) · [Acceptance map](docs/acceptance.md) · [Comparison with Symphony and Archon](docs/comparison.md) · [Scale measurements](docs/console-ui.md#performance-at-1000-tickets) · [Architecture](#architecture) · [Instalación, operación y recuperación](docs/operations.es.md) · [Project by Oscar Bahamonde](https://oscarbahamonde.com)
+
+## Run a new local ticket
+
+On macOS 14 or newer with Apple Silicon and Git, run this from the verified, extracted personal Mac package. No account or tunnel is required.
+
+```sh
+bash Start.command --fresh
+```
+
+1. Choose **Sources → GitHub Issues** and connect the synthetic reader. Preview the sample and confirm it once. A direct local request, Jira and Linear examples are also available.
+2. Press **⌘2** for the reviewer. Inspect the design, exact revision and three acceptance cases before deciding. Compare the generated diff with the build and QA commit. **Delivery** identifies whether the ARM64 test image matches the archived CI scan, down to its digest.
+3. Authorize one local launch separately. Inspect HTTP 200, 405 and 404, roll back, then choose **Delivery → Local evidence → Verify receipt**. Download the event log. It records the source, decisions, commit, tests, artifact, checks and closure. The [AWS review](infra/cdk/REVIEW.md) stays offline.
+
+Press **⌘1** to return to the creator and **⌘Q** to stop. Use `bash Start.command` without flags for a persistent private SQLite workspace. [Rehearsal, verification and cleanup](desktop/START.md) · [Acceptance cases](docs/specs/local-operator.md).
+
+For the source version, start from a clean checkout on the target Mac with Xcode command-line tools, Node 24, the locked Go modules and the [official Go 1.26.12 Darwin ARM64 archive](https://go.dev/dl/). Set `GO_ARCHIVE` to the absolute path of that archive. The build checks its pinned SHA-256, signs locally and emits a private operator ZIP. No Apple notarization is implied. Without an independently verified qualification bundle, the app displays local checks only.
+
+```sh
+go mod download && go mod verify
+(cd frontend && npm ci --ignore-scripts --no-audit --no-fund && npm run build)
+out="$(mktemp -d)"
+bash desktop/build.sh "$out" "$GO_ARCHIVE"
+bash "$out"/Minka-Mac-*/Start.command --check
+```
+
+The [local profile](docs/specs/local-execution.md) has no provider credentials or model calls. Both sessions are controlled by one operator. Live tracker authorization belongs to the [authenticated console](docs/provider-setup.md). The historical portable pilot and strict worker have distinct trust boundaries.
 
 ## Inspect a proposed design
 
@@ -50,7 +77,7 @@ Prepare [registration metadata](docs/provider-setup.md) with `minka access-check
 
 ### Verify an integration run
 
-A product push has its own workflow. Its two jobs verify the Go sources and the catalog policies on a disposable PostgreSQL instance. The browser and native macOS jobs have separate run IDs. The [packaging guide](docs/operator-kit.es.md#adjuntar-comprobantes-de-github) describes how to attach verified receipts to the private kit.
+A product push has its own workflow. Its two jobs verify the Go sources, the catalog policies on disposable PostgreSQL, the controller round trip over TLS and the nested AWS SDK contracts with in-memory responses. The browser and native macOS jobs have separate run IDs. The [packaging guide](docs/operator-kit.es.md#adjuntar-comprobantes-de-github) describes how to attach verified receipts to the private kit.
 
 ```sh
 SHA="$(git rev-parse HEAD)"
