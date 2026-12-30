@@ -63,6 +63,7 @@ func (c *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	var v struct{ Name, Password string }
 	if decode(r, &v) != nil || len(v.Name) > 63 || len(v.Password) > 1024 {
+		telemetry.Bind(r.Context(), domain.Key("console.login.failure.v1", "invalid_request"))
 		fail(w, errUnauthenticated)
 		return
 	}
@@ -83,16 +84,23 @@ func (c *Server) login(w http.ResponseWriter, r *http.Request) {
 	// Carry a high-water mark across it so a concurrent revocation wins.
 	var watermark int64
 	if e := c.s.db.QueryRowContext(r.Context(), "SELECT COALESCE(MAX(sequence),0) FROM audit").Scan(&watermark); e != nil {
+		telemetry.Bind(r.Context(), domain.Key("console.login.failure.v1", "audit_read"))
 		fail(w, errUnauthenticated)
 		return
 	}
 	u, e := c.s.credential(r.Context(), v.Name, pass)
 	if e != nil {
+		stage := "credential_check"
+		if e == errCredentialRead {
+			stage = "account_read"
+		}
+		telemetry.Bind(r.Context(), domain.Key("console.login.failure.v1", stage))
 		fail(w, errUnauthenticated)
 		return
 	}
 	sess, err := c.s.commitSession(r.Context(), u.ID, "", nil, &watermark)
 	if err != nil {
+		telemetry.Bind(r.Context(), domain.Key("console.login.failure.v1", "session_commit"))
 		fail(w, errUnauthenticated)
 		return
 	}

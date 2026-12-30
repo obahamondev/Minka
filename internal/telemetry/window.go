@@ -106,6 +106,8 @@ type Objectives struct {
 }
 
 type ServiceReport struct {
+	LocalLoginFailures map[string]int `json:"local_login_failures,omitempty"`
+
 	Commit       string      `json:"commit"`
 	Digest       string      `json:"digest"`
 	Start        string      `json:"opened_utc"`
@@ -136,6 +138,19 @@ func (w *Window) Report(limits *Objectives) (ServiceReport, error) {
 	for _, r := range w.rows {
 		if r.Code == 401 || r.Code == 403 {
 			report.Denied++
+		}
+		// Only an observed denial with a known stage is counted. Legacy
+		// 401s remain unattributed. Never infer a cause from elapsed time.
+		if r.Route == "session" && r.Method == "POST" && r.Code == 401 && !r.Interrupted && r.Observation != "" {
+			for _, stage := range []string{"invalid_request", "audit_read", "account_read", "credential_check", "session_commit"} {
+				if r.Observation == domain.Key("http.observation.v1", r.ID, domain.Key("console.login.failure.v1", stage)) {
+					if report.LocalLoginFailures == nil {
+						report.LocalLoginFailures = map[string]int{}
+					}
+					report.LocalLoginFailures[stage]++
+					break
+				}
+			}
 		}
 		if r.Code == 429 {
 			report.Throttled++

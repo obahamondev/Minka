@@ -66,6 +66,8 @@ func (s *Store) CreateUser(ctx context.Context, name string, password []byte, bo
 	return u, nil
 }
 
+var errCredentialRead = errors.New("account store unavailable")
+
 func (s *Store) credential(ctx context.Context, name string, password []byte) (User, error) {
 	var salt, want []byte
 	var u User
@@ -78,7 +80,13 @@ func (s *Store) credential(ctx context.Context, name string, password []byte) (U
 	got := derive(password, salt)
 	defer clear(got)
 	defer clear(want)
-	if subtle.ConstantTimeCompare(got, want) != 1 || !valid {
+	// Keep absent and rejected accounts indistinguishable. A storage
+	// fault must still do the same derivation and return the same HTTP 401.
+	match := subtle.ConstantTimeCompare(got, want)
+	if !valid && !errors.Is(e, sql.ErrNoRows) {
+		return User{}, errCredentialRead
+	}
+	if match != 1 || !valid {
 		return User{}, domain.ErrDenied
 	}
 	return u, nil
