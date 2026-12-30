@@ -1,0 +1,185 @@
+package localrun
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/pilot"
+)
+
+type TicketSummary struct {
+	ID       string `json:"id"`
+	Version  int    `json:"version"`
+	Revision int    `json:"revision"`
+	Title    string `json:"title"`
+	Path     string `json:"path"`
+	Stage    string `json:"stage"`
+	Updated  int64  `json:"updated"`
+}
+type Snapshot struct {
+	Profile  ProfileInfo     `json:"profile"`
+	Sequence int64           `json:"sequence"`
+	Tickets  []TicketSummary `json:"tickets"`
+	Active   string          `json:"active,omitempty"`
+	At       int64           `json:"at"`
+}
+type Entry struct {
+	Ticket     Ticket  `json:"ticket"`
+	Subject    string  `json:"subject"`
+	Events     []Event `json:"events"`
+	Technical  string  `json:"technical"`
+	Functional string  `json:"functional"`
+	Data       string  `json:"data_model"`
+	Source     string  `json:"source,omitempty"`
+	Patch      string  `json:"patch,omitempty"`
+	Tests      string  `json:"tests"`
+	Current    bool    `json:"current"`
+}
+
+func (e *engine) snapshot(ctx context.Context) (Snapshot, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	tx, err := e.j.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer tx.Rollback()
+	all, err := e.j.heads(tx)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	seq, err := seqOf(tx)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	snap := Snapshot{Profile: e.j.profile, Sequence: seq, At: time.Now().UnixMilli(), Tickets: []TicketSummary{}}
+	for _, t := range all {
+		if t.ID == e.busy && active(t.Stage) {
+			snap.Active = t.ID
+		}
+		snap.Tickets = append(snap.Tickets, TicketSummary{t.ID, t.Version, t.Revision, t.Doc.Draft.Title, t.Doc.Draft.Path, t.Stage, t.Updated})
+	}
+	return snap, nil
+}
+func (j *journal) history(q query, id string) ([]Event, error) {
+	rows, err := q.Query("SELECT "+fields+" FROM events WHERE ticket=? ORDER BY version", id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	events := []Event{}
+	last := ""
+	for rows.Next() {
+		_, ev, err := readRow(rows, j.profile.Workspace)
+		if err != nil || ev.Previous != last || ev.Version != len(events)+1 {
+			return nil, domain.ErrCorrupt
+		}
+		events = append(events, ev)
+		last = ev.Hash
+	}
+	return events, rows.Err()
+}
+func (j *journal) entry(ctx context.Context, id string, version int) (Entry, error) {
+	tx, err := j.db.BeginTx(ctx, nil)
+	if err != nil {
+		return Entry{}, err
+	}
+	defer tx.Rollback()
+	t, _, err := j.head(tx, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	current := version == 0 || version == t.Version
+	if !current {
+		t, _, err = readRow(tx.QueryRow("SELECT "+fields+" FROM events WHERE ticket=? AND version=?", id, version), j.profile.Workspace)
+		if err != nil {
+			return Entry{}, err
+		}
+	}
+	r, err := t.verifyReview()
+	if err != nil {
+		return Entry{}, err
+	}
+	b, err := object(tx, t.Doc.Archive)
+	if err != nil || domain.Hash(b) != r.doc.Archive {
+		return Entry{}, domain.ErrCorrupt
+	}
+	events, err := j.history(tx, id)
+	if err != nil {
+		return Entry{}, err
+	}
+	tests, err := pilot.LocalTests(r.item)
+	if err != nil || domain.Hash(tests) != t.Doc.TestHash {
+		return Entry{}, domain.ErrCorrupt
+	}
+	result := Entry{Ticket: t, Subject: t.subject(), Events: events, Tests: string(tests), Technical: string(r.content["spec.md"]), Functional: string(r.content["functional.md"]), Data: string(r.content["data-model.md"]), Current: current}
+	if t.Candidate != nil {
+		patch, err := object(tx, t.Candidate.Diff)
+		if err != nil {
+			return Entry{}, err
+		}
+		src, err := pilot.LocalSource(r.plan)
+		if err != nil || domain.Hash(src) != t.Candidate.Files["main.go"] {
+			return Entry{}, domain.ErrCorrupt
+		}
+		result.Source = string(src)
+		result.Patch = string(patch)
+	}
+	return result, nil
+}
+
+// Require a ticket version as well as the content digest. The private
+// object store is never a public digest-to-bytes capability.
+func (j *journal) download(ctx context.Context, id string, version int, subject, name string) ([]byte, error) {
+	if !ticketPattern.MatchString(id) || version < 1 || !domain.Digest(subject) {
+		return nil, domain.ErrInvalid
+	}
+	tx, err := j.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	t, _, err := readRow(tx.QueryRow("SELECT "+fields+" FROM events WHERE ticket=? AND version=?", id, version), j.profile.Workspace)
+	if err != nil {
+		return nil, err
+	}
+	if subject != t.subject() {
+		return nil, domain.ErrStale
+	}
+	switch name {
+	case "review.zip":
+		return object(tx, t.Doc.Archive)
+	case "package.zip":
+		if t.Package == "" {
+			return nil, sql.ErrNoRows
+		}
+		if err = (&change{j: j, tx: tx}).verifyRelease(t); err != nil {
+			return nil, err
+		}
+		return object(tx, t.Package)
+	case "evidence.json":
+		events, err := j.history(tx, id)
+		if err != nil {
+			return nil, err
+		}
+		if len(events) < version || events[version-1].Subject != subject {
+			return nil, domain.ErrCorrupt
+		}
+		return json.MarshalIndent(struct {
+			Mode   string         `json:"mode"`
+			Ticket Ticket         `json:"ticket"`
+			Events []Event        `json:"events"`
+			Usage  map[string]any `json:"usage"`
+			Scope  string         `json:"scope"`
+		}{Profile, t, events[:version], usage(), fmt.Sprintf("synthetic principals, local template, %d second loopback limit, no external release", int(releaseTTL.Seconds()))}, "", "  ")
+	}
+	return nil, sql.ErrNoRows
+}
+
+func usage() map[string]any {
+	return map[string]any{"model_calls": 0, "tokens": 0, "source": "controller_template", "usd": nil, "price_source": "unmeasured", "additional_cloud_budget_usd": 0}
+}

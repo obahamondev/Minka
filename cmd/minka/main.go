@@ -39,6 +39,9 @@ func run(ctx context.Context, args []string) error {
 	if args[0] == "project" {
 		return checkProject(args[1:])
 	}
+	if args[0] == "local" {
+		return localCommand(ctx, args[1:])
+	}
 	if args[0] == "plan" {
 		return plan(args[1:])
 	}

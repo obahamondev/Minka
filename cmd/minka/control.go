@@ -20,6 +20,7 @@ import (
 )
 
 const help = `minka version
+minka local -state PRIVATE_DIR [-handoff NEW_PRIVATE_FILE | -presentation-check]
 minka list|tick|recover [-state DIR]
 minka audit|report -id RUN [-state DIR]
 minka snapshot create -state STOPPED_CONSOLE -out NEW_DIR
