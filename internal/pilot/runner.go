@@ -90,6 +90,14 @@ func New(dir string) (Runner, error) {
 // The runner only executes fixed controller-owned operations on a synthetic
 // module. It is deliberately unsuitable for work supplied by a provider.
 func (r Runner) command(ctx context.Context, bin string, args ...string) ([]byte, error) {
+	c, err := r.tool(ctx, bin, args...)
+	if err != nil {
+		return nil, err
+	}
+	return c.CombinedOutput()
+}
+
+func (r Runner) tool(ctx context.Context, bin string, args ...string) (*exec.Cmd, error) {
 	if bin == "go" {
 		bin = filepath.Join(r.Tools, "go")
 	} else if bin == "git" {
@@ -101,7 +109,7 @@ func (r Runner) command(ctx context.Context, bin string, args ...string) ([]byte
 	c.WaitDelay = 2 * time.Second
 	c.Dir = r.Dir
 	c.Env = []string{"PATH=" + r.Tools + ":/usr/bin:/bin", "HOME=" + r.Dir, "GOCACHE=" + r.Cache, "GOTOOLCHAIN=local", "CGO_ENABLED=0", "GOPROXY=off", "GOSUMDB=off", "GOWORK=off", "GOENV=off", "GOTELEMETRY=off", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_AUTHOR_NAME=Minka", "GIT_COMMITTER_NAME=Minka", "GIT_AUTHOR_EMAIL=pilot@example.invalid", "GIT_COMMITTER_EMAIL=pilot@example.invalid", "GIT_AUTHOR_DATE=2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-01T00:00:00Z"}
-	return c.CombinedOutput()
+	return c, nil
 }
 func (r Runner) head(ctx context.Context) (string, error) {
 	b, e := r.command(ctx, "git", "rev-parse", "HEAD")

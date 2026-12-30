@@ -162,12 +162,15 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 	switch name {
 	case "review.zip":
 		return object(tx, t.Doc.Archive)
-	case "package.zip":
-		if t.Package == "" {
+	case "package.zip", "validation.oci.tar":
+		if t.Package == "" || name == "validation.oci.tar" && t.Image == nil {
 			return nil, sql.ErrNoRows
 		}
 		if err = (&change{j: j, tx: tx}).verifyRelease(t); err != nil {
 			return nil, err
+		}
+		if name == "validation.oci.tar" {
+			return object(tx, t.Image.Archive)
 		}
 		return object(tx, t.Package)
 	case "evidence.json":

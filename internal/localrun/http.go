@@ -349,6 +349,9 @@ func (wb *web) read(w http.ResponseWriter, r *http.Request, s session, route str
 		if parts[4] == "evidence.json" {
 			typ = "application/json"
 		}
+		if parts[4] == "validation.oci.tar" {
+			typ = "application/x-tar"
+		}
 		w.Header().Set("Content-Type", typ)
 		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-v%d-%s"`, parts[1], version, parts[4]))
 		w.Header().Set("Content-Length", strconv.Itoa(len(data)))

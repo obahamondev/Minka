@@ -47,7 +47,8 @@ func TestRealLocalLifecycle(t *testing.T) {
 	}
 	root := testRoot(t)
 	ctx := t.Context()
-	e, err := openEngine(ctx, root, testProfile.Operator)
+	controllerSHA, output := imageRun(t)
+	e, err := openEngine(ctx, root, controllerSHA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +75,7 @@ func TestRealLocalLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.close()
-	e, err = openEngine(ctx, root, testProfile.Operator)
+	e, err = openEngine(ctx, root, controllerSHA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +92,7 @@ func TestRealLocalLifecycle(t *testing.T) {
 		t.Fatal("incomplete proof")
 	}
 	t.Logf("candidate %s, build %d ms, QA %d ms, %d passed, package %s", done.Candidate.Head, done.Build.DurationMS, done.QA.DurationMS, done.QA.Passed, done.Package)
+	checkValidation(t, e, done, output)
 	if _, err = e.submit(ctx, creator, cmd(done, "release")); !errors.Is(err, domain.ErrDenied) {
 		t.Fatal("creator release", err)
 	}

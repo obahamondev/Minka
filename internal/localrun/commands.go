@@ -137,7 +137,7 @@ func (j *journal) decision(q query, t Ticket, d *Decision, stage string) error {
 		before.Revision != t.Revision || before.Profile != t.Profile || before.Doc.Manifest != t.Doc.Manifest || before.Expires != d.Expires || before.Updated > d.At {
 		return domain.ErrStale
 	}
-	if stage == staged && (before.Package != t.Package || before.Binary != t.Binary || domain.Key(before.Candidate, before.Build, before.QA) != domain.Key(t.Candidate, t.Build, t.QA)) {
+	if stage == staged && (before.Package != t.Package || before.Binary != t.Binary || domain.Key(before.Candidate, before.Build, before.QA, before.Image) != domain.Key(t.Candidate, t.Build, t.QA, t.Image)) {
 		return domain.ErrCorrupt
 	}
 	return nil

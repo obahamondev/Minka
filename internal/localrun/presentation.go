@@ -35,7 +35,7 @@ func (e *engine) presentationReceipt(ctx context.Context, w io.Writer, diagnosti
 	c := &change{j: e.j, tx: tx}
 	if t.Stage != stopped || t.Profile != e.j.profile || t.Problem != "" || !t.Launch.Closed ||
 		!loopback(t.Launch.Address) || len(t.Launch.Checks) != 3 || c.validArchive(t) != nil ||
-		c.verifyRelease(t) != nil || e.j.decision(tx, t, t.Release, staged) != nil {
+		!t.Image.bound(t) || c.verifyRelease(t) != nil || e.j.decision(tx, t, t.Release, staged) != nil {
 		return domain.ErrCorrupt
 	}
 	events, err := e.j.history(tx, t.ID)
@@ -53,7 +53,8 @@ func (e *engine) presentationReceipt(ctx context.Context, w io.Writer, diagnosti
 		"shell": ShellHash, "toolchain": t.Profile.Toolchain, "id": t.ID, "revision": t.Revision,
 		"manifest": t.Doc.Manifest, "approval_subject": t.Approval.Subject, "candidate": t.Candidate.Head,
 		"build": t.Build, "qa": t.QA, "binary": t.Binary, "package": t.Package, "release_subject": t.Release.Subject,
-		"checks": t.Launch.Checks, "events": len(events), "event_head": events[len(events)-1].Hash,
+		"validation_image": t.Image,
+		"checks":           t.Launch.Checks, "events": len(events), "event_head": events[len(events)-1].Hash,
 		"usage": usage(), "stage": t.Stage, "destination": "loopback", "cloud_release": false,
 	})
 }

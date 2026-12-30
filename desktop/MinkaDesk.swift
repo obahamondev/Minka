@@ -201,7 +201,7 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
                   suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
         guard !check, allowed(response.url), let http = response as? HTTPURLResponse, http.statusCode == 200,
               let name = response.url?.lastPathComponent,
-              ["review.zip", "package.zip", "evidence.json"].contains(name) else {completionHandler(nil);return}
+              ["review.zip", "package.zip", "evidence.json", "validation.oci.tar"].contains(name) else {completionHandler(nil);return}
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Minka-" + name
         panel.beginSheetModal(for: window) { code in

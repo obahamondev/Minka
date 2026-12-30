@@ -55,6 +55,7 @@ type Ticket struct {
 	Binary    string           `json:"binary,omitempty"`
 	QA        *pilot.Receipt   `json:"qa,omitempty"`
 	Package   string           `json:"package,omitempty"`
+	Image     *ValidationImage `json:"validation_image,omitempty"`
 	Release   *Decision        `json:"release,omitempty"`
 	Launch    Launch           `json:"launch"`
 	Attempt   int              `json:"attempt"`

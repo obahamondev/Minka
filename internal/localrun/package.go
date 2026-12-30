@@ -16,17 +16,18 @@ import (
 // This archive is evidence and a local artifact only. The launcher will never
 // execute a member of this archive. It obtains a fresh pinned build instead.
 type proof struct {
-	Profile       ProfileInfo     `json:"profile"`
-	Ticket        string          `json:"ticket"`
-	Revision      int             `json:"revision"`
-	Manifest      string          `json:"manifest"`
-	ReviewArchive string          `json:"review_archive"`
-	Approval      Decision        `json:"approval"`
-	Candidate     pilot.Candidate `json:"candidate"`
-	TestDigest    string          `json:"test_digest"`
-	Build         pilot.Receipt   `json:"build"`
-	QA            pilot.Receipt   `json:"qa"`
-	Binary        string          `json:"binary"`
+	Profile       ProfileInfo      `json:"profile"`
+	Ticket        string           `json:"ticket"`
+	Revision      int              `json:"revision"`
+	Manifest      string           `json:"manifest"`
+	ReviewArchive string           `json:"review_archive"`
+	Approval      Decision         `json:"approval"`
+	Candidate     pilot.Candidate  `json:"candidate"`
+	TestDigest    string           `json:"test_digest"`
+	Build         pilot.Receipt    `json:"build"`
+	QA            pilot.Receipt    `json:"qa"`
+	Binary        string           `json:"binary"`
+	Image         *ValidationImage `json:"validation_image,omitempty"`
 }
 
 func validReceipt(t Ticket, r *pilot.Receipt, want int) bool {
@@ -47,7 +48,10 @@ func packageArtifact(t Ticket, r review, bin, patch []byte) ([]byte, error) {
 	if err != nil || domain.Hash(tests) != t.Doc.TestHash {
 		return nil, domain.ErrCorrupt
 	}
-	receipt, err := json.MarshalIndent(proof{t.Profile, t.ID, t.Revision, t.Doc.Manifest, t.Doc.Archive, *t.Approval, *t.Candidate, t.Doc.TestHash, *t.Build, *t.QA, t.Binary}, "", "  ")
+	if t.Image != nil && !t.Image.bound(t) {
+		return nil, domain.ErrCorrupt
+	}
+	receipt, err := json.MarshalIndent(proof{t.Profile, t.ID, t.Revision, t.Doc.Manifest, t.Doc.Archive, *t.Approval, *t.Candidate, t.Doc.TestHash, *t.Build, *t.QA, t.Binary, t.Image}, "", "  ")
 	if err != nil || domain.Sensitive(receipt) {
 		return nil, domain.ErrCorrupt
 	}
@@ -111,6 +115,12 @@ func (c *change) verifyRelease(t Ticket) error {
 	actual, err := object(c.tx, t.Package)
 	if err != nil || !bytes.Equal(pack, actual) {
 		return domain.ErrCorrupt
+	}
+	if t.Image != nil {
+		raw, err := object(c.tx, t.Image.Archive)
+		if err != nil || len(raw) != t.Image.Bytes {
+			return domain.ErrCorrupt
+		}
 	}
 	return nil
 }
