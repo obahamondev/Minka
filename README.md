@@ -6,6 +6,8 @@
 
 **[Start here · a 90-second execution review](docs/start.md)** · [Project portfolio](https://oscarbahamonde.com/en/projects/minka) · [Español](docs/start.md#recorrido-en-español)
 
+[Six-minute engineering walkthrough](docs/review-walkthrough.md) · [Build the offline reading copy from a verified Chrome run](docs/review-walkthrough.md#rebuild-the-reading-copy)
+
 Minka connects a ticket to the design a reviewer approved, the code revision that implements it and the independent checks that ran on that revision. The Go control plane persists work, approvals and attempts across restarts. Codex is the first agent runtime.
 
 A local readiness probe needs an answer it can trust. In [PILOT-42](docs/pilot-evidence.md), two separate model turns produced a design and a Go implementation. A person approved the exact design manifest. GitHub Actions built [the candidate](https://github.com/obahamondev/Minka/commit/719783c0b4fab3e9a6ee652e5aeddeba8118e1f4) and [checked all three criteria](https://github.com/obahamondev/Minka/actions/runs/52530045557/attempts/1). The receipt records **1,373 tokens**. Pricing and deployment remain unverified.

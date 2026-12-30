@@ -1,5 +1,7 @@
 # From a ticket to independent evidence in 90 seconds
 
+For a longer review use **Minka-review.html** and the [six-minute walkthrough](review-walkthrough.md). It adds a separate console recording to the same pilot. Choose **Build & QA → POST /ready** to compare the implementation and its independent test. After **Test integrity**, choose **Recorded console → Creator → Inbox → Decision**. The creator receives HTTP 403. One submission by the eligible reviewer survives a lost reply.
+
 Open **PILOT-42.html** from the verified handoff. Start in English. Switch to Spanish or change the theme at any point. The viewer runs offline. Its footer links to the exact source commit when built from a clean Git checkout. GitHub links are optional and need a connection.
 
 **On a Mac, rehearse without installing anything.** Save the HTML locally, then use Finder → Open With → your browser. If the file opens as a document preview, open the downloaded file directly in a browser instead. Turn off the network for rehearsal. Select **Evidence → Test integrity** and confirm the original matches and the changed copy is rejected. Use the six steps in order when presenting. A browser that cannot run the integrity check can still display the recorded result. Do not describe the fallback as a fresh check. Share just that browser window during the call.
@@ -43,6 +45,8 @@ The [embedded console](console-ui.md) is a separate system demonstration. Open *
 For the historical integration reference, revision [129ffa1](https://github.com/obahamondev/Minka/commit/129ffa13dc6d2d6b92c60a63afeadb198b599894) passed [34 Chrome checks](https://github.com/obahamondev/Minka/actions/runs/52516460840), [Go and database checks](https://github.com/obahamondev/Minka/actions/runs/52516460906) and [native ARM64](https://github.com/obahamondev/Minka/actions/runs/52516460885) on 29 December 2026. Each later review build identifies its own commit and runs.
 
 ## Recorrido en español
+
+El [recorrido de seis minutos](review-walkthrough.md) reúne en **Minka-review.html** el piloto real y una prueba aparte de la consola con cuentas sintéticas. En **Build y QA** selecciona **POST /ready** para comparar las líneas exactas del código y de la prueba. Pasa a **Evidencia → Consola grabada → Decisión** para ver cómo se recuperó una respuesta perdida.
 
 En Mac, descarga el HTML y usa Finder → Abrir con → tu navegador. Puedes ensayar sin red y compartir solo esa ventana en la llamada. Abre **PILOT-42.html** y elige **ES**. En 90 segundos presenta la necesidad, el diseño, la aprobación exacta, el código de la segunda sesión, los dos trabajos de GitHub y la barrera de entrega. En **Evidencia** pulsa **Probar integridad**. La interfaz altera una copia local y demuestra el rechazo sin cambiar el original.
 
