@@ -142,6 +142,12 @@ func configure(q *request) (any, error) {
 	if q.decode(&input) != nil || input.Expected == nil || *input.Expected < 0 {
 		return nil, domain.ErrInvalid
 	}
+	if only := q.c.bindings.readerSession(); only != nil {
+		cfg, g := input.Config, only.grant
+		if *input.Expected != 0 || cfg.Target != "local" || cfg.MaxCloudUSD != 0 || cfg.Tracker != "github" || cfg.Scope != g.Scope || cfg.Binding != g.Alias || cfg.Repository != g.Scope || cfg.Branch != g.Branch || cfg.Base != g.Base {
+			return nil, domain.ErrDenied
+		}
+	}
 	if *input.Expected > 0 {
 		return q.confirmPolicy(input)
 	}

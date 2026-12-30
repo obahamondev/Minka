@@ -45,6 +45,7 @@ type trackerGrant struct {
 	ShowTitles    bool   `json:"show_titles,omitempty"`
 }
 type TrackerBindings struct {
+	session   *sessionReader
 	path      string
 	grants    map[string]trackerGrant
 	transport http.RoundTripper
@@ -123,7 +124,16 @@ func (g trackerGrant) valid() bool {
 }
 
 // Check revocation without fetching credential bytes for a view request.
-func (b *TrackerBindings) available(name string) bool { return b.metadataAvailable(name, 8192) }
+func (b *TrackerBindings) available(name string) bool {
+	if name == sessionRef {
+		if b.session == nil {
+			return false
+		}
+		_, ok := b.sessionAccess(b.session.grant, false)
+		return ok
+	}
+	return b.session == nil && b.metadataAvailable(name, 8192)
+}
 
 func (b *TrackerBindings) metadataAvailable(name string, max int64) bool {
 	if !slug.MatchString(name) || !private(b.path, true) {
@@ -271,7 +281,14 @@ func (b *TrackerBindings) keys(g trackerGrant, write bool) (*operationKeys, erro
 		}
 		return data
 	}
-	k.read = load(g.Read)
+	if g.Read == sessionRef || b.session != nil {
+		if write || g.Read != sessionRef {
+			return fail()
+		}
+		k.read, _ = b.sessionAccess(g, true)
+	} else {
+		k.read = load(g.Read)
+	}
 	if len(k.read) == 0 {
 		return fail()
 	}

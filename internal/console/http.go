@@ -89,6 +89,9 @@ func NewWithBindings(s *Store, origin string, providers Providers, bindings *Tra
 	if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || origin != "https://"+u.Host || s == nil || providers == nil {
 		return nil, domain.ErrInvalid
 	}
+	if r := bindings.readerSession(); r != s.reader || r != nil && !r.allowsOrigin(origin, providers) {
+		return nil, domain.ErrDenied
+	}
 	g, e := workflow.Parse(minka.PreviewWorkflow())
 	if e != nil {
 		return nil, e
@@ -140,7 +143,7 @@ func (c *Server) ready(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, object{"control_plane": true, "worker": false, "ui": c.ui != nil, "execution": "intake_only"})
 }
 func (c *Server) capabilities(w http.ResponseWriter, r *http.Request) {
-	respond(w, 200, object{"api": api, "authentication": append([]string{"password"}, c.providers.Names()...), "ui": c.ui != nil, "worker": false, "tracker_writes": c.bindings.allowsIssueRequests(), "workflow": c.graph.ID, "workflow_digest": c.graph.Hash(), "production": false})
+	respond(w, 200, object{"api": api, "authentication": append([]string{"password"}, c.providers.Names()...), "ui": c.ui != nil, "worker": false, "tracker_writes": c.bindings.allowsIssueRequests(), "private_reader": c.bindings.readerSession() != nil, "workflow": c.graph.ID, "workflow_digest": c.graph.Hash(), "production": false})
 }
 
 // Require the exact TLS origin. No forwarded header or wildcard Host is trusted.
@@ -150,6 +153,10 @@ func (c *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("X-Request-ID", rand.Text())
+	if session := c.bindings.readerSession(); session != nil && !session.allows(r.Method, r.URL.Path) {
+		fail(w, domain.ErrDenied)
+		return
+	}
 	if r.TLS == nil || r.Host != c.host || r.URL.RawPath != "" || len(r.Header.Values("Origin")) > 1 {
 		fail(w, domain.ErrDenied)
 		return
@@ -245,6 +252,9 @@ func (c *Server) route(pattern, requires string, h handler) {
 			var e error
 			if q.who, e = authenticate(tx, r, q.now); e != nil {
 				return e
+			}
+			if limit := c.bindings.readerSession(); limit != nil && q.who.User.ID != limit.grant.Actor {
+				return domain.ErrDenied
 			}
 			if e = q.authorize(requires); e != nil {
 				return e

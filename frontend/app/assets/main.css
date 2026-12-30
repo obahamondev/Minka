@@ -1395,3 +1395,16 @@ summary:focus-visible,
     position: static;
   }
 }
+
+.entry-body.reader-entry {
+  grid-template-columns: minmax(0, 28rem);
+  justify-content: center;
+}
+.alert.reader-mode {
+  flex-wrap: wrap;
+  border: 1px solid var(--border);
+  gap: .65rem;
+}
+.reader-mode span {
+  flex: 1 1 16rem;
+}

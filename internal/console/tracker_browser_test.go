@@ -93,9 +93,26 @@ func trackerBrowser(t *testing.T, single bool) {
 	if single {
 		g.Issue = testLimit(time.Now().Unix())
 		g.ShowTitles = false
+		g.Read = sessionRef
 	}
 	f := &testTracker{t: t, title: "Readiness for catalog", body: "Excluded provider text", updated: "2026-01-01T00:00:00Z", ready: true}
-	f.install(a, g)
+	var providers Providers = a.mock
+	if single {
+		u.call(200, api+"/auth/logout", object{})
+		if err := a.s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		a.bindings = attachReader(t, registeredReader(t, g), true)
+		existing, err := a.bindings.OpenReaderStore(t.Context(), a.root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.s = existing
+		providers = withoutProviders{a.mock}
+		f.g, f.read = g, "Bearer github_"+"pat_"+"fixture00"
+	} else {
+		f.install(a, g)
+	}
 	r := &browserReader{transport: f}
 	a.bindings.transport = r
 	cert, err := EphemeralLoopbackTLS()
@@ -110,7 +127,7 @@ func trackerBrowser(t *testing.T, single bool) {
 	server := httptest.NewUnstartedServer(nil)
 	defer server.Close()
 	origin := "https://" + server.Listener.Addr().String()
-	srv, err := NewWithBindings(a.s, origin, a.mock, a.bindings)
+	srv, err := NewWithBindings(a.s, origin, providers, a.bindings)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,6 +174,18 @@ func trackerBrowser(t *testing.T, single bool) {
 	var count int
 	if err = a.s.db.QueryRow("SELECT count(*) FROM tickets WHERE workspace=? AND project=?", w, p).Scan(&count); err != nil || count != 1 {
 		t.Fatal("expected exactly one ticket")
+	}
+	if single {
+		if err := a.bindings.EndReaderStore(a.s); err != nil {
+			t.Fatal(err)
+		}
+		// Inspect the saved rows with a separate synthetic test observer only
+		// after the browser listener closes and its session is invalidated.
+		observer, err := a.s.issue(t.Context(), owner.ID, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		u.token, u.csrf = observer.token, observer.CSRF
 	}
 	view := u.call(200, path+"/tickets/"+trace.Ticket, nil)
 	if view["tracker_sync"] != "read_import" || view["worker_authorized"] != false || view["ticket"].(object)["run_id"] == nil {

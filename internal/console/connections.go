@@ -205,6 +205,9 @@ func (q *request) scoped(ctx context.Context, p Plan, g trackerGrant, fn func() 
 		if current.Digest != p.Digest {
 			return domain.ErrStale
 		}
+		if g.Read == sessionRef && !q.c.bindings.available(sessionRef) {
+			return domain.ErrDenied
+		}
 		if active, ok := q.grantFor(current); !ok || !active.active(q.now) || active.pin() != g.pin() {
 			return domain.ErrDenied
 		}

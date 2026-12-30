@@ -98,6 +98,10 @@ func (c *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, errUnauthenticated)
 		return
 	}
+	if limit := c.bindings.readerSession(); limit != nil && u.ID != limit.grant.Actor {
+		fail(w, errUnauthenticated)
+		return
+	}
 	sess, err := c.s.commitSession(r.Context(), u.ID, "", nil, &watermark)
 	if err != nil {
 		telemetry.Bind(r.Context(), domain.Key("console.login.failure.v1", "session_commit"))
@@ -117,6 +121,9 @@ func (c *Server) rotate(w http.ResponseWriter, r *http.Request) {
 		now := c.s.now().Unix()
 		var e error
 		sess, e = authenticate(tx, r, now)
+		if limit := c.bindings.readerSession(); e == nil && limit != nil && sess.User.ID != limit.grant.Actor {
+			return errUnauthenticated
+		}
 		if e != nil || !logout {
 			return e
 		}

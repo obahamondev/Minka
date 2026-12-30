@@ -145,7 +145,7 @@ func (q *request) sourceRead(t Ticket, p Plan) (readObservation, error) {
 	g, ok := q.grantFor(p)
 	// Only GitHub's current probe attests the repository and branch head.
 	// The other tracker probes alone cannot establish a Git checkout.
-	if !ok || g.Provider != "github" || g.Create != "" || g.Branch != p.Config.Branch || g.Base != p.Config.Base ||
+	if !ok || g.Issue != nil || g.Provider != "github" || g.Create != "" || g.Branch != p.Config.Branch || g.Base != p.Config.Base ||
 		!t.Issue.Matches(g.binding(), g.target()) || !t.Issue.DependenciesClear || t.Import.State != "ready" {
 		return none, domain.ErrDenied
 	}

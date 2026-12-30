@@ -37,7 +37,7 @@ func (v trackerImpact) evidence(t Ticket) importedObservation {
 func (q *request) trackerReview(t Ticket, p Plan) (trackerGrant, trackerSummary, *trackerImpact, error) {
 	var s trackerSummary
 	g, ok := q.registeredGrant(p, t.Creator)
-	if !ok || t.Issue == nil || !q.c.bindings.available(g.Read) {
+	if !ok || !g.active(q.now) || t.Issue == nil || !q.c.bindings.available(g.Read) {
 		return g, s, nil, nil
 	}
 	var data, connection []byte

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/obahamondev/Minka/internal/console"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/loginprovider"
+	"github.com/obahamondev/Minka/internal/portable"
 )
 
 const defaultConsole = ".minka/console"
@@ -113,6 +115,7 @@ func serveConsole(ctx context.Context, args []string) (result error) {
 	origin := f.String("origin", "", "exact hosted HTTPS origin, no trailing slash")
 	cert := f.String("tls-cert", "", "operator TLS chain")
 	key := f.String("tls-key", "", "private operator TLS key")
+	reader := f.Bool("github-reader-stdin", false, "use one private, expiring issue registration and a new fine-grained reader from an anonymous pipe")
 	bindings := f.String("tracker-bindings", "", "private directory of per-actor tracker grants and references")
 	providers := f.String("login-providers", "", "private operator registration file for OIDC and GitHub login")
 	if e := f.Parse(args); e != nil {
@@ -141,14 +144,48 @@ func serveConsole(ctx context.Context, args []string) (result error) {
 	default:
 		return domain.ErrInvalid
 	}
-	db, e := console.Open(ctx, *state)
+	var registered *console.TrackerBindings
+	var e error
+	if *reader {
+		if *mode != "local" || *listen != "127.0.0.1:0" || *openBrowser || *providers != "" || *cert != "" || *bindings == "" || *observe == "" || *state == defaultConsole {
+			return domain.ErrDenied
+		}
+		if _, err := console.LocalAssets(portable.ControllerRevision()); err != nil {
+			return errors.New("reader needs a clean binary and matching UI")
+		}
+		var until time.Time
+		registered, until, e = console.OpenSessionReader(*bindings, os.Stdin)
+		if e != nil {
+			return errors.New("single-issue reader unavailable")
+		}
+		defer registered.CloseSessionReader()
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, until)
+		defer cancel()
+	} else {
+		registered, e = console.OpenTrackerBindings(*bindings)
+		if e != nil {
+			return errors.New("operator tracker settings unavailable")
+		}
+	}
+	var db *console.Store
+	if *reader {
+		db, e = registered.OpenReaderStore(ctx, *state)
+	} else {
+		db, e = console.Open(ctx, *state)
+	}
 	if e != nil {
 		return e
 	}
 	defer db.Close()
+	if *reader {
+		defer func() { result = errors.Join(result, registered.EndReaderStore(db)) }()
+	}
 	var pair tls.Certificate
 	if *cert != "" {
 		pair, e = console.LoadTLS(*cert, *key, dns)
+	} else if *reader {
+		pair, e = console.EphemeralLoopbackTLS()
 	} else {
 		pair, _, e = db.LoopbackTLS()
 	}
@@ -166,10 +203,6 @@ func serveConsole(ctx context.Context, args []string) (result error) {
 	identities, e := loginprovider.Open(ctx, *providers, *origin)
 	if e != nil {
 		return errors.New("operator login settings unavailable")
-	}
-	registered, e := console.OpenTrackerBindings(*bindings)
-	if e != nil {
-		return errors.New("operator tracker settings unavailable")
 	}
 	service, e := console.NewWithBindings(db, *origin, identities, registered)
 	if e != nil {
@@ -212,7 +245,17 @@ func serveConsole(ctx context.Context, args []string) (result error) {
 			_ = server.Close()
 		}
 	}()
-	fmt.Fprintf(os.Stdout, "Minka console %s · worker unavailable · ui=%t\n", *origin, service.HasUI())
+	if *reader {
+		// Private pipe to the native window. No session, launch grant or reader secret.
+		if !service.HasUI() || len(pair.Certificate) != 1 {
+			return domain.ErrDenied
+		}
+		if e := json.NewEncoder(os.Stdout).Encode(map[string]any{"origin": *origin, "leaf": pair.Certificate[0]}); e != nil {
+			return e
+		}
+	} else {
+		fmt.Fprintf(os.Stdout, "Minka console %s · worker unavailable · ui=%t\n", *origin, service.HasUI())
+	}
 	if *openBrowser {
 		if service.HasUI() {
 			go openLocalBrowser(ln.Addr())

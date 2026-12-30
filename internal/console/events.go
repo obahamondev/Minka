@@ -159,6 +159,9 @@ func (c *Server) events(w http.ResponseWriter, r *http.Request) {
 			if q.who, e = authenticate(tx, r, q.now); e != nil {
 				return e
 			}
+			if limit := c.bindings.readerSession(); limit != nil && (q.who.User.ID != limit.grant.Actor || !limit.grant.active(q.now)) {
+				return domain.ErrDenied
+			}
 			if e = q.authorize("viewer"); e != nil {
 				return e
 			}

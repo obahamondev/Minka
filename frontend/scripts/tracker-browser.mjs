@@ -36,6 +36,7 @@ try {
   const button = (name, root = page) => root.getByRole('button', { name, exact: true })
   trace.step = 'signin'
   await page.goto(input.origin + '/', { waitUntil: 'domcontentloaded' })
+  if (input.single) await expect(page.getByTestId('reader-entry')).toBeVisible()
   await page.getByLabel('Username').fill(input.name)
   await page.getByLabel('Password').fill(input.credential)
   await button('Sign in').click()
@@ -46,9 +47,14 @@ try {
   await button('Review setup', setup).click()
   trace.step = 'select-reader'
   const binding = page.locator('.binding')
-  await binding.locator('select').first().selectOption('github')
+  if (!input.single) await binding.locator('select').first().selectOption('github')
   trace.step = 'select-grant'
-  await binding.getByLabel('Approved connection').selectOption('test-reader')
+  if (input.single) {
+    await expect(binding.getByLabel('Approved connection')).toHaveValue('test-reader')
+    await expect(binding.getByLabel('Approved connection')).toBeDisabled()
+    await expect(page.getByTestId('reader-bounds')).toContainText('One issue')
+    await expect(page.locator('#new-workspace')).toHaveCount(0)
+  } else await binding.getByLabel('Approved connection').selectOption('test-reader')
   trace.step = 'scope'
   await expect(binding).toContainText('Read only')
   await expect(page.getByLabel('Repository owner/name')).toHaveValue('example/catalog')
@@ -141,6 +147,7 @@ try {
   })
   await confirm.click()
   trace.step = 'admission'
+  if (input.single) await expect(button('New ticket')).toHaveCount(0)
   const inspector = page.locator('.inspector')
   await expect(inspector.locator('h2')).toHaveText('Verify readiness response')
   await expect(page.locator('.kanban-ticket')).toHaveCount(1)

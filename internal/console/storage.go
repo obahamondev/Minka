@@ -24,10 +24,11 @@ var schema string
 var connectionSchema string
 
 type Store struct {
-	db   *sql.DB
-	root string
-	lock *os.File
-	now  func() time.Time
+	reader *sessionReader
+	db     *sql.DB
+	root   string
+	lock   *os.File
+	now    func() time.Time
 }
 
 func Open(ctx context.Context, dir string) (*Store, error) {

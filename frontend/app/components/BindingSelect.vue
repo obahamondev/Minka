@@ -9,6 +9,7 @@ const props = defineProps<{
   workspace: string
   project: string
   lang: 'en' | 'es'
+  privateReader?: boolean
   current: Config
   busy: boolean
 }>()
@@ -19,7 +20,7 @@ const emit = defineEmits<{
 }>()
 const tr = (en: string, es: string) => (props.lang === 'en' ? en : es)
 const choices = ref<Obj[]>([])
-const provider = ref(props.current.tracker)
+const provider = ref(props.privateReader ? 'github' : props.current.tracker)
 const available = computed(() => choices.value.filter((b) => b.provider === provider.value))
 const selected = computed(() =>
   available.value.find((b) => props.current.binding === b.alias && props.current.scope === b.scope),
@@ -63,6 +64,10 @@ async function read() {
     const result = await props.client.get<{ bindings: Obj[] }>(props.base + '/tracker/bindings')
     if (live) {
       choices.value = result.bindings
+      if (props.privateReader && !props.current.binding && result.bindings.length === 1) {
+        const only = result.bindings[0]
+        if (only?.provider === 'github' && only.setup?.issue_number) emit('select', only)
+      }
       ready.value = true
     }
   } catch (e) {
@@ -92,7 +97,7 @@ function pick(event: Event) {
     <div class="form-grid">
       <label
         >{{ tr('Tracker', 'Gestor de tickets') }}
-        <select v-model="provider" :disabled="busy" @change="changeProvider">
+        <select v-model="provider" :disabled="busy || privateReader" @change="changeProvider">
           <option value="local">{{ tr('Local only', 'Solo local') }}</option>
           <option value="github">GitHub Issues</option>
           <option value="jira">Jira</option>
@@ -104,7 +109,7 @@ function pick(event: Event) {
       </label>
       <label v-if="provider !== 'local'"
         >{{ tr('Approved connection', 'Conexión autorizada') }}
-        <select :value="selected?.alias || ''" required :disabled="busy" @change="pick">
+        <select :value="selected?.alias || ''" required :disabled="busy || privateReader" @change="pick">
           <option value="" disabled>{{ tr('Select scope', 'Elegir ámbito') }}</option>
           <option v-for="option in available" :key="option.alias" :value="option.alias">
             {{ option.alias }} · {{ option.scope }}{{ option.setup?.issue_number ? " #" + option.setup.issue_number : "" }}
@@ -147,7 +152,7 @@ function pick(event: Event) {
         ) }}</p>
         <small>{{ tr('Reader ends', 'Fin del permiso') }} · {{ new Date(selected.setup.read_until * 1000).toLocaleString(lang === 'en' ? 'en-US' : 'es-PE') }}</small>
       </div>
-      <details class="operator-details">
+      <details v-if="!privateReader" class="operator-details">
         <summary>{{ tr('Registration details', 'Datos para el registro') }}</summary>
         <p>
           {{

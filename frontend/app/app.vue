@@ -183,10 +183,13 @@ const nav = computed(() => [
   { id: 'settings', label: tr('Settings', 'Configuración'), icon: Settings },
   { id: 'approvals', label: tr('Approvals', 'Aprobaciones'), icon: InboxIcon },
 ])
-const canEdit = computed(() =>
+const privateReader = computed(() => caps.value.private_reader === true)
+const canSync = computed(() =>
   ['owner', 'admin', 'editor'].includes(snapshot.value?.role || onboarding.value.role || ''),
 )
+const canEdit = computed(() => canSync.value && !privateReader.value)
 const canAdmin = computed(() =>
+  (!privateReader.value || !onboarding.value.plan) &&
   ['owner', 'admin'].includes(snapshot.value?.role || onboarding.value.role || ''),
 )
 const chosenWorkspace = computed(() => workspaceList.value.find((w) => w.id === workspace.value))
@@ -1313,13 +1316,17 @@ onBeforeUnmount(() => {
           /></Button>
         </div>
       </header>
-      <main class="entry-body">
-        <EntryPilot :lang="lang" :theme="theme" />
+      <main class="entry-body" :class="{ 'reader-entry': privateReader }">
+        <EntryPilot v-if="!privateReader" :lang="lang" :theme="theme" />
         <section class="login-panel" aria-labelledby="login-title">
           <div class="entry-console-label">
             <LockKeyhole :size="15" aria-hidden="true" />{{ tr('Private console', 'Consola privada') }}
           </div>
-          <h2 id="login-title">{{ tr('Welcome back', 'Bienvenido') }}</h2>
+          <h2 id="login-title">{{ privateReader ? tr('GitHub issue reader', 'Lector de incidencias de GitHub') : tr('Welcome back', 'Bienvenido') }}</h2>
+          <p v-if="privateReader" class="login-note" data-testid="reader-entry">
+            {{ tr('Sign in with the local Minka TEST account. This window can import one issue. GitHub sign-in and publishing are off.',
+               'Entra con la cuenta local de Minka TEST. Esta ventana permite importar una incidencia. El acceso con GitHub y la publicación están desactivados.') }}
+          </p>
           <div v-if="entryIssue === 'connection'" class="entry-issue">
             <p role="alert">{{ issueText }}</p>
             <Button @click="bootstrap">{{ tr('Retry connection', 'Reintentar conexión') }}</Button>
@@ -1537,12 +1544,18 @@ onBeforeUnmount(() => {
               <p>{{ viewHint(active, lang) }}</p>
             </div>
             <Button
-              v-if="active === 'overview' || active === 'board'"
+              v-if="!privateReader && (active === 'overview' || active === 'board')"
               variant="primary"
               :disabled="!canPreview || pending"
               @click="ticketDialog"
               ><Plus :size="18" />{{ tr('New ticket', 'Nuevo ticket') }}</Button
             >
+          </div>
+          <div v-if="privateReader" class="alert reader-mode" data-testid="reader-bounds">
+            <LockKeyhole :size="17" aria-hidden="true" />
+            <span>{{ tr('GitHub TEST · One issue, read only. Import makes a local ticket. Workers and release are disabled.',
+              'GitHub TEST · Una incidencia, solo lectura. La importación crea un ticket local. Ejecución y despliegue desactivados.') }}</span>
+            <Button v-if="active !== 'settings'" size="sm" @click="active = 'settings'">{{ tr('Go to reader', 'Ir al lector') }}</Button>
           </div>
           <div v-if="project && (!snapshot || streamState !== 'live')" class="alert warning">
             <Activity :size="17" /><span
@@ -1589,7 +1602,7 @@ onBeforeUnmount(() => {
               :can-preview="!!canPreview"
               @follow="followSetup"
             />
-            <div class="settings-grid">
+            <div v-if="!privateReader || !workspace || !project" class="settings-grid">
               <Card
                 ><div class="section-title">
                   <h2>{{ tr('Workspace', 'Espacio de trabajo') }}</h2>
@@ -1607,7 +1620,7 @@ onBeforeUnmount(() => {
                     )
                   }}
                 </p>
-                <form class="inline-form" @submit.prevent="createWorkspace">
+                <form v-if="!privateReader" class="inline-form" @submit.prevent="createWorkspace">
                   <label class="sr-only" for="new-workspace">{{
                     tr('Workspace name', 'Nombre del espacio')
                   }}</label
@@ -1643,7 +1656,7 @@ onBeforeUnmount(() => {
                   }}
                 </p>
                 <form
-                  v-if="workspace && ['owner', 'admin'].includes(chosenWorkspace?.role || '')"
+                  v-if="!privateReader && workspace && ['owner', 'admin'].includes(chosenWorkspace?.role || '')"
                   class="inline-form"
                   @submit.prevent="createProject"
                 >
@@ -1669,7 +1682,7 @@ onBeforeUnmount(() => {
               >
             </div>
             <WorkspaceMembers
-              v-if="chosenWorkspace?.role === 'owner'"
+              v-if="!privateReader && chosenWorkspace?.role === 'owner'"
               :key="workspace"
               :workspace="chosenWorkspace"
               :projects="projectList"
@@ -1699,16 +1712,18 @@ onBeforeUnmount(() => {
                   tr('Configure project', 'Configurar proyecto')
                 }}</Button>
               </div>
-              <div v-else-if="!editPolicy" class="property-grid">
+              <div v-else-if="!editPolicy && !privateReader" class="property-grid">
                 <div v-for="(v, k) in onboarding.plan.config" :key="k">
                   <small>{{ k }}</small
                   ><strong>{{ Array.isArray(v) ? v.join(', ') : val(v) }}</strong>
                 </div>
               </div>
+              <p v-else-if="!editPolicy" class="muted break">{{ onboarding.plan.config.repository }} · {{ onboarding.plan.config.branch }} · <code>{{ onboarding.plan.config.base_sha }}</code></p>
               <form v-else class="stack" @submit.prevent="saveConfig">
                 <BindingSelect
                   :key="base"
                   :current="config"
+                  :private-reader="privateReader"
                   :base="base"
                   :client="client"
                   :lang="lang"
@@ -1732,7 +1747,7 @@ onBeforeUnmount(() => {
                     }}<input v-model="config.model" required /></label
                   ><label
                     >{{ tr('Deployment target', 'Destino de despliegue')
-                    }}<select v-model="config.target">
+                    }}<select v-model="config.target" :disabled="privateReader">
                       <option v-for="t in ['local', 'vercel', 'lambda', 'ecs-fargate']" :key="t">
                         {{ t }}
                       </option>
@@ -1813,13 +1828,13 @@ onBeforeUnmount(() => {
               :client="client"
               :busy="pending"
               :fresh="snapshotFresh && onboarding.version === snapshot?.version"
-              :writable="canEdit"
+              :writable="canSync"
               @fail="fail"
               @refresh="refreshConnection"
               @open="inspectTicket"
             />
             <EvidenceTarget
-              v-if="hasPlan && !editPolicy && snapshot && onboarding.evidence_target"
+              v-if="!privateReader && hasPlan && !editPolicy && snapshot && onboarding.evidence_target"
               :key="onboarding.evidence_target.digest"
               :lang="lang"
               :state="onboarding"
@@ -1827,7 +1842,7 @@ onBeforeUnmount(() => {
               :snapshot="snapshot"
               :fresh="snapshotFresh"
             />
-            <IdentityLinks
+            <IdentityLinks v-if="!privateReader"
               :client="client"
               :lang="lang"
               :providers="signInMethods"
