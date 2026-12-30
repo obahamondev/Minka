@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"regexp"
+	"strings"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/aws/aws-sdk-go-v2/service/lambda"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/release"
-	"regexp"
-	"strings"
 )
 
 // Targets selects already provisioned task definitions or Lambda versions.
@@ -25,12 +26,17 @@ var _ release.Driver = Targets{}
 
 func (t Targets) allows(v release.Binding) bool {
 	d := v.Destination
-	if !v.Valid() || d.Region != t.Region || d.Account != t.Account || !regexp.MustCompile("^[0-9]{12}$").MatchString(t.Account) || !domain.ID(d.Slot) {
+	if !v.Valid() || d.Region != t.Region || d.Account != t.Account || !accountID.MatchString(t.Account) || !regionID.MatchString(t.Region) || !domain.ID(d.Slot) {
 		return false
+	}
+	if v.Plan.Artifact.Type == "oci" {
+		if _, ok := ecrRepository(d.Account, d.Region, v.Plan.Profile.Registry); !ok {
+			return false
+		}
 	}
 	switch v.Plan.Profile.Target {
 	case "ecs-fargate":
-		return t.ECS != nil && t.ECS.Options().Region == t.Region && d.Container != "" && strings.HasPrefix(d.Resource, "arn:aws:ecs:"+t.Region+":"+t.Account+":service/") && strings.HasPrefix(v.Revision, "arn:aws:ecs:"+t.Region+":"+t.Account+":task-definition/") && regexp.MustCompile(":[0-9]+$").MatchString(v.Revision)
+		return t.ECS != nil && t.ECS.Options().Region == t.Region && serviceIn(d) && taskIn(d, v.Revision)
 	case "lambda":
 		return t.Lambda != nil && t.Lambda.Options().Region == t.Region && strings.HasPrefix(d.Resource, "arn:aws:lambda:"+t.Region+":"+t.Account+":function:") && regexp.MustCompile("^[1-9][0-9]*$").MatchString(v.Revision)
 	}
@@ -46,12 +52,10 @@ func (t Targets) Check(ctx context.Context, v release.Binding) error {
 		if e != nil || r.TaskDefinition == nil || aws.ToString(r.TaskDefinition.TaskDefinitionArn) != v.Revision {
 			return domain.ErrUnknown
 		}
-		for _, c := range r.TaskDefinition.ContainerDefinitions {
-			if aws.ToString(c.Name) == d.Container && aws.ToString(c.Image) == a.RegistryRef {
-				return nil
-			}
+		if !reviewedTask(r.TaskDefinition, v) {
+			return domain.ErrStale
 		}
-		return domain.ErrStale
+		return nil
 	}
 	r, e := t.Lambda.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: &d.Resource, Qualifier: &v.Revision})
 	if e != nil || r.Configuration == nil || aws.ToString(r.Configuration.Version) != v.Revision {
@@ -73,11 +77,11 @@ func (t Targets) Current(ctx context.Context, v release.Binding) (string, error)
 	d := v.Destination
 	if v.Plan.Profile.Target == "ecs-fargate" {
 		r, e := t.ECS.DescribeServices(ctx, &ecs.DescribeServicesInput{Cluster: &d.Slot, Services: []string{d.Resource}})
-		if e != nil || len(r.Services) != 1 {
+		if e != nil || len(r.Failures) != 0 || len(r.Services) != 1 {
 			return "", domain.ErrUnknown
 		}
 		s := r.Services[0]
-		if aws.ToString(s.ServiceArn) != d.Resource || aws.ToString(s.Status) != "ACTIVE" || s.PendingCount != 0 || s.DesiredCount <= 0 || s.RunningCount != s.DesiredCount || len(s.Deployments) != 1 {
+		if !stableService(s, d) {
 			return "", domain.ErrUnknown
 		}
 		return aws.ToString(s.TaskDefinition), nil
@@ -97,7 +101,12 @@ func (t Targets) Apply(ctx context.Context, v release.Binding, key string, rollb
 	}
 	d := v.Destination
 	if v.Plan.Profile.Target == "ecs-fargate" {
-		_, e := t.ECS.UpdateService(ctx, &ecs.UpdateServiceInput{Cluster: &d.Slot, Service: &d.Resource, TaskDefinition: &v.Revision})
+		current, e := t.Current(ctx, v)
+		if e != nil || current == v.Revision {
+			return e
+		}
+		_, e = t.ECS.UpdateService(ctx, &ecs.UpdateServiceInput{Cluster: &d.Slot, Service: &d.Resource, TaskDefinition: &v.Revision},
+			func(o *ecs.Options) { o.RetryMaxAttempts = 1 })
 		if e != nil {
 			return domain.ErrUnknown
 		}

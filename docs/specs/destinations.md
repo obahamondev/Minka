@@ -50,3 +50,15 @@ Select exactly one low-risk Vercel Go HTTP service delivery path per [R5](produc
 
 ## Revision 04 · Selected destination
 The single interview delivery path uses Vercel frontend/Go API and separate Supabase PostgreSQL/Storage with RLS and authenticated synthetic CRUD. User chose this over AWS while AWS authentication is unavailable; no paid resources, no reuse of existing applications. AWS remains on roadmap.
+
+## Revision 05 · local operator and offline AWS review
+
+The [executable operator](local-operator.md) demonstrates a temporary loopback release and closure. The historical hosted catalog objective above remains pending. The current AWS integration is limited to review and tests, with no activation or account change. See the [two distinct CDK outputs](../../infra/cdk/REVIEW.md).
+
+| Boundary | Check on the integration branch | Still needed for a real account |
+| --- | --- | --- |
+| ECR | `TestECRLostAcknowledgement` pins account, region, repository, build, scan and digest. Each publication attempt requires a fresh lookup of the immutable repository, operation tag, active state and exact digest, even after HTTP success. Uncertainty returns to the journal. | A signed builder and SBOM, a permitted upload, cost review and independent provider readback. |
+| Fargate | `TestECSRevision` binds a numbered task to the service cluster and digest in the same account and region. It checks ARM64, a single unprivileged read-only container, dropped capabilities, health command, ticket log prefix, network shape, disabled public IP and ECS Exec, rollback circuit breaker and one completed primary. A second inspection of the same revision sends no update. | Review effective IAM, actual subnet routes, security groups, change set, prior healthy digest, monitoring, a separate service image and a release decision. The observed fields alone cannot establish private routing or health. |
+| Health | `TestHealthWindow` accepts complete, independently reported minute samples. The broker also verifies readiness, source, digest, business smoke and observation lifetime before promotion. | A real observer and fresh staging and recovery evidence. |
+
+The integration workflow executes the nested Go module with in-memory transports and credential discovery disabled. A successful job proves the contract cases only. No operator command here obtains IAM access, publishes to ECR, runs a cloud task or authorizes spending.

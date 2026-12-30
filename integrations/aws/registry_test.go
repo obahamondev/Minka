@@ -95,25 +95,52 @@ func TestECSRevision(t *testing.T) {
 	task := "arn:aws:ecs:us-east-1:000000000000:task-definition/demo:8"
 	sha := "431dff1773ff8d991c3494966511c099733a6c0e"
 	digest := domain.Key("image")
-	a := release.Artifact{Type: "oci", Source: sha, BuildRun: "demo", Digest: digest, RegistryRef: "sample@" + digest, BuildProfile: digest, Provenance: digest, SBOM: digest, Scan: "passed", Checks: []release.Check{{ID: "check", Source: sha, Status: "passed", At: 1, Proof: digest}}}
-	p := release.Profile{CostMicros: new(int64), CapMicros: new(int64), ObservationSeconds: 60, EvidenceAgeSeconds: 120, Project: "sample", Version: "v1", Environment: "staging", Target: "ecs-fargate", Policy: digest, BuildProfile: digest, Required: []string{"check"}, Registry: "sample", DestinationHash: domain.Key(dest)}
+	uri := dest.Account + ".dkr.ecr.us-east-1.amazonaws.com/minka-sample"
+	a := release.Artifact{Type: "oci", Source: sha, BuildRun: "demo", Digest: digest, RegistryRef: uri + "@" + digest, BuildProfile: digest, Provenance: digest, SBOM: digest, Scan: "passed", Checks: []release.Check{{ID: "check", Source: sha, Status: "passed", At: 1, Proof: digest}}}
+	p := release.Profile{CostMicros: new(int64), CapMicros: new(int64), ObservationSeconds: 60, EvidenceAgeSeconds: 120, Project: "sample", Version: "v1", Environment: "staging", Target: "ecs-fargate", Policy: digest, BuildProfile: digest, Required: []string{"check"}, Registry: uri, DestinationHash: domain.Key(dest)}
 	plan, e := release.NewPlan(a, p, sha)
 	if e != nil {
 		t.Fatal(e)
 	}
 	v := release.Binding{Destination: dest, Plan: plan, Revision: task}
-	image := a.RegistryRef
+	current := strings.TrimSuffix(task, ":8") + ":7"
+	sampleTask := fmt.Sprintf(`{"taskDefinition":{
+		"taskDefinitionArn":%q,"status":"ACTIVE","requiresCompatibilities":["FARGATE"],
+		"networkMode":"awsvpc","cpu":"256","memory":"512",
+		"executionRoleArn":"arn:aws:iam::000000000000:role/minka-review",
+		"runtimePlatform":{"cpuArchitecture":"ARM64","operatingSystemFamily":"LINUX"},
+		"containerDefinitions":[{"name":"api","image":%q,"user":"65532:65532",
+			"essential":true,"readonlyRootFilesystem":true,"privileged":false,
+			"linuxParameters":{"capabilities":{"drop":["ALL"]}},
+			"healthCheck":{"command":["CMD","/service","check"]},
+			"portMappings":[{"containerPort":8080,"protocol":"tcp"}],
+			"logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":"/minka/review/service","awslogs-region":"us-east-1","awslogs-stream-prefix":"LAB-1","mode":"non-blocking","max-buffer-size":"4m"}}
+		}]}}`, task, a.RegistryRef)
+	sampleService := `{"services":[{"serviceArn":%q,"status":"ACTIVE","taskDefinition":%q,
+		"clusterArn":"arn:aws:ecs:us-east-1:000000000000:cluster/test","desiredCount":1,"runningCount":1,
+		"launchType":"FARGATE","platformVersion":"1.4.0","enableExecuteCommand":false,
+		"networkConfiguration":{"awsvpcConfiguration":{"assignPublicIp":"DISABLED",
+			"securityGroups":["sg-00000000000000000"],"subnets":["subnet-00000000000000000","subnet-11111111111111111"]}},
+		"loadBalancers":[{"containerName":"api","containerPort":8080,"targetGroupArn":"arn:aws:elasticloadbalancing:us-east-1:000000000000:targetgroup/minka-test/0000000000000000"}],
+		"deploymentController":{"type":"ECS"},"deploymentConfiguration":{"deploymentCircuitBreaker":{"enable":true,"rollback":true}},
+		"deployments":[{"status":"PRIMARY","rolloutState":"COMPLETED","taskDefinition":%q,"desiredCount":1,"runningCount":1}]}]}`
+	describedTask, describedService := sampleTask, sampleService
 	writes := 0
 	client := ecs.NewFromConfig(config(func(req *http.Request) (*http.Response, error) {
 		action := req.Header.Get("X-Amz-Target")
 		switch {
 		case strings.HasSuffix(action, "DescribeTaskDefinition"):
-			return resp(fmt.Sprintf(`{"taskDefinition":{"taskDefinitionArn":%q,"containerDefinitions":[{"name":"api","image":%q}]}}`, task, image)), nil
+			return resp(describedTask), nil
 		case strings.HasSuffix(action, "UpdateService"):
 			writes++
+			var target struct{ Cluster, Service, TaskDefinition string }
+			if json.NewDecoder(req.Body).Decode(&target) != nil || target.Cluster != dest.Slot || target.Service != dest.Resource || target.TaskDefinition != task {
+				t.Fatal("wrong target")
+			}
+			current = task
 			return resp("{}"), nil
 		case strings.HasSuffix(action, "DescribeServices"):
-			return resp(fmt.Sprintf(`{"services":[{"serviceArn":%q,"status":"ACTIVE","taskDefinition":%q,"desiredCount":1,"runningCount":1,"pendingCount":0,"deployments":[{}]}]}`, dest.Resource, task)), nil
+			return resp(fmt.Sprintf(describedService, dest.Resource, current, current)), nil
 		}
 		return nil, domain.ErrDenied
 	}))
@@ -124,8 +151,39 @@ func TestECSRevision(t *testing.T) {
 	if got, e := driver.Current(t.Context(), v); e != nil || got != task {
 		t.Fatal(e)
 	}
-	image = "sample:latest"
-	if e = driver.Apply(t.Context(), v, digest, false); e == nil || writes != 1 {
-		t.Fatal("mutable task image")
+	if e = driver.Apply(t.Context(), v, digest, false); e != nil || writes != 1 {
+		t.Fatal("duplicate update", e)
+	}
+	for before, after := range map[string]string{
+		a.RegistryRef: uri + ":latest", "65532:65532": "0", "ARM64": "X86_64",
+		`"readonlyRootFilesystem":true`: `"readonlyRootFilesystem":false`,
+		`"privileged":false`:            `"privileged":true`,
+		`"containerDefinitions":[`:      `"containerDefinitions":[{"name":"extra"},`,
+		`"essential":true`:              `"essential":true,"environment":[{"name":"unreviewed","value":"extra"}]`,
+		`"ALL"`:                         `"CHOWN"`, "/service": "other", `"networkMode"`: `"taskRoleArn":"unreviewed","networkMode"`,
+	} {
+		describedTask = strings.Replace(sampleTask, before, after, 1)
+		if e = driver.Apply(t.Context(), v, digest, false); !errors.Is(e, domain.ErrStale) || writes != 1 {
+			t.Fatal("task drift", before, e)
+		}
+	}
+	describedTask = sampleTask
+	for before, after := range map[string]string{
+		"cluster/test": "cluster/different", "DISABLED": "ENABLED", "COMPLETED": "IN_PROGRESS", "PRIMARY": "ACTIVE",
+		`"enableExecuteCommand":false`: `"enableExecuteCommand":true`, `"rollback":true`: `"rollback":false`,
+		`"services"`: `"failures":[{"reason":"MISSING"}],"services"`,
+	} {
+		describedService = strings.Replace(sampleService, before, after, 1)
+		if e = driver.Apply(t.Context(), v, digest, false); !errors.Is(e, domain.ErrUnknown) || writes != 1 {
+			t.Fatal("service drift", before, e)
+		}
+	}
+	describedService = sampleService
+	wrong := v
+	wrong.Destination.Slot = "other"
+	wrong.Plan.Profile.DestinationHash = domain.Key(wrong.Destination)
+	wrong.Plan, e = release.NewPlan(a, wrong.Plan.Profile, sha)
+	if e != nil || !wrong.Valid() || driver.allows(wrong) {
+		t.Fatal("service ARN not bound to cluster", e)
 	}
 }
