@@ -11,11 +11,11 @@ import {
   GitCommitHorizontal,
   KeyRound,
   Laptop,
-  LockKeyhole,
   ShieldCheck,
 } from 'lucide-vue-next'
 import { short, providerName, type Entry } from '../local'
 import { checkReceipt } from '../localReceipt'
+import LocalCloudReview from './LocalCloudReview.vue'
 import '../assets/local-delivery.css'
 
 const props = defineProps<{ entry: Entry; lang: 'en' | 'es'; download: (name: string) => string }>()
@@ -54,16 +54,6 @@ async function verifyTrace() {
     clearTimeout(until)
   }
 }
-const cloudBlocks = computed<Record<string, string>>(() => ({
-  aws_identity: tr('Dedicated identity', 'Identidad dedicada'),
-  private_network: tr('Private network', 'Red privada'),
-  approved_total: tr('Cost ceiling', 'Límite de costo'),
-  ecr_publication: tr('Verified ECR digest', 'Digest verificado en ECR'),
-  account_diff: tr('Account change set', 'Cambios en cuenta'),
-  release_decision: tr('Release approval', 'Aprobación de entrega'),
-  previous_healthy_digest: tr('Rollback target', 'Destino de reversión'),
-  service_image: tr('Service image', 'Imagen de servicio'),
-}))
 const endState = computed(() => {
   if (t.value.launch.closed && t.value.problem) return tr('Stopped · inspect', 'Cerrado · revisar')
   if (t.value.launch.closed) return tr('Closed', 'Cerrado')
@@ -71,7 +61,6 @@ const endState = computed(() => {
   if (t.value.stage === 'closure_unconfirmed') return tr('Check port', 'Verificar puerto')
   return tr('Pending', 'Pendiente')
 })
-const cost = computed(() => p.value?.estimate.compute_usd.replace(/0+$/, ''))
 const request = computed(() => t.value.design.origin)
 const path = computed(() => [
   {
@@ -110,7 +99,9 @@ const path = computed(() => [
         <span class="lr-symbol"><Laptop :size="21" /></span>
         <div>
           <h2>{{ tr('Local service', 'Servicio local') }}</h2>
-          <p class="lr-dim">{{ tr('One private port · 180 s maximum', 'Un puerto privado · máximo 180 s') }}</p>
+          <p class="lr-dim">
+            {{ tr('One private port · 180 s maximum', 'Un puerto privado · máximo 180 s') }}
+          </p>
         </div>
         <span
           class="lr-chip"
@@ -181,7 +172,8 @@ const path = computed(() => [
                 <b class="lr-good">{{ tr('Local receipt matches', 'Recibo local verificado') }}</b>
                 <p>
                   {{ t.id }} · r{{ t.revision }} · {{ entry.events.length }} {{ tr('events', 'eventos') }} ·
-                  {{ tr('2 approvals', '2 aprobaciones') }} · QA 3/3 · {{ tr('Port closed', 'Puerto cerrado') }}
+                  {{ tr('2 approvals', '2 aprobaciones') }} · QA 3/3 ·
+                  {{ tr('Port closed', 'Puerto cerrado') }}
                 </p>
                 <p class="lr-dim">
                   {{
@@ -198,7 +190,9 @@ const path = computed(() => [
           <details v-if="t.package" class="lr-proof">
             <summary>{{ tr('Inspect exact inputs', 'Inspeccionar las entradas') }}</summary>
             <p v-if="request">
-              {{ providerName[request.provider] }} · {{ tr('synthetic', 'sintético') }} · r{{ request.serial }}
+              {{ providerName[request.provider] }} · {{ tr('synthetic', 'sintético') }} · r{{
+                request.serial
+              }}
             </p>
             <code v-if="request">{{ request.content }}</code>
             <p>SPEC · r{{ t.revision }}</p>
@@ -299,101 +293,14 @@ const path = computed(() => [
         {{ tr('Review cloud restrictions', 'Ver restricciones de la nube') }} <ArrowRight :size="15" />
       </button>
     </template>
-    <template v-else-if="p">
-      <div class="lr-between">
-        <h2>Amazon ECS · Fargate</h2>
-        <span class="lr-chip lr-warning" data-ui="aws-blocked"
-          ><LockKeyhole :size="13" />{{ tr('Apply blocked', 'Aplicación bloqueada') }}</span
-        >
-      </div>
-      <p class="lr-dim">
-        {{
-          tr(
-            'Offline design. The QA image exits after three checks. A live service needs a different image and an independent release decision.',
-            'Diseño sin conexión. La imagen de QA termina tras tres pruebas. Un servicio requiere otra imagen y su propia aprobación de entrega.',
-          )
-        }}
-      </p>
-      <div class="lr-cloud-map" role="group" aria-label="AWS">
-        <span
-          ><Container :size="19" />OCI<small>{{ arm ? 'ARM64' : tr('Pending', 'Pendiente') }}</small></span
-        >
-        <ArrowRight :size="15" /><span
-          ><Box :size="19" />ECR<small>{{ tr('Not pushed', 'Sin publicar') }}</small></span
-        >
-        <ArrowRight :size="15" /><span
-          ><FileCheck2 :size="19" />CDK<small>{{
-            p.template_job ? tr('CI archive', 'CI archivada') : tr('Plan', 'Plan')
-          }}</small></span
-        >
-        <ArrowRight :size="15" /><span
-          ><Cloud :size="19" />ECS<small>{{ tr('Off', 'Inactivo') }}</small></span
-        >
-      </div>
-      <div class="lr-quote">
-        <div>
-          <small>{{ tr('Compute example', 'Ejemplo de cómputo') }}</small
-          ><b class="mono" data-ui="example-cost">~ ${{ cost }}</b>
-        </div>
-        <div>
-          <small>{{ tr('Approved budget', 'Presupuesto autorizado') }}</small
-          ><b class="mono">${{ p.cloud_budget_usd }}</b>
-        </div>
-        <div>
-          <small>{{ tr('Actual bill', 'Costo real') }}</small
-          ><b>{{ tr('Unknown', 'Sin medir') }}</b>
-        </div>
-      </div>
-      <details class="lr-proof">
-        <summary>{{ p.estimate.region }} · 0.25 vCPU · 0.5 GB · {{ p.estimate.seconds }} s</summary>
-        <p>
-          {{
-            tr(
-              'Illustrative US East Linux ARM rates only. Includes one validation task. Excludes registry, logs, network, service overlap, load balancer and taxes. No account quote.',
-              'Tarifas ilustrativas para Linux ARM en EE. UU. Este. Incluye una tarea de QA. Excluye registro, logs, red, servicios simultáneos, balanceador e impuestos. Sin cotización de cuenta.',
-            )
-          }}
-        </p>
-        <code>0.25 × $0.0000089944/s + 0.5 × $0.0000009889/s</code><code>{{ p.estimate.source }}</code>
-      </details>
-      <div class="lr-hold">
-        <h3>{{ tr('Required before a release', 'Pendientes para la entrega') }}</h3>
-        <ul>
-          <li v-for="b in p.blocks" :key="b">
-            <LockKeyhole :size="13" aria-hidden="true" />{{ cloudBlocks[b] || b }}
-          </li>
-        </ul>
-      </div>
-      <details class="lr-proof">
-        <summary>{{ tr('IAM, health and rollback', 'IAM, salud y reversión') }}</summary>
-        <p>
-          {{
-            tr(
-              'Private subnets. No public IP. Execution role limited to pulling one repository and writing ticket logs. No task role or embedded secret.',
-              'Subredes privadas. Sin IP pública. Rol de ejecución limitado a leer un repositorio y escribir los logs del ticket. Sin rol de aplicación ni secretos embebidos.',
-            )
-          }}
-        </p>
-        <p>
-          {{
-            tr(
-              'A separate service plan requires the previous healthy digest, a private target and independent smoke checks. Automatic rollback on deployment failure.',
-              'El plan del servicio exige el digest estable anterior, un destino privado y pruebas independientes. Reversión automática si falla el despliegue.',
-            )
-          }}
-        </p>
-        <p>{{ tr('Pinned CDK inputs', 'Entradas fijadas de CDK') }}</p>
-        <code>{{ p.cdk_inputs }}</code>
-        <p>{{ tr('One-shot check plan', 'Plan para una sola prueba') }}</p>
-        <code>{{ p.check_template }}</code>
-        <p>{{ tr('Service plan', 'Plan de servicio') }}</p>
-        <code>{{ p.service_template }}</code>
-        <template v-if="p.ci_source"
-          ><p>{{ tr('Archived offline synthesis', 'Síntesis sin red archivada') }} · {{ p.template_job }}</p>
-          <code>{{ p.ci_source }}</code></template
-        >
-      </details>
-    </template>
+    <LocalCloudReview
+      v-else-if="p"
+      :key="entry.subject"
+      :entry="entry"
+      :lang="lang"
+      :p="p"
+      :download="download"
+    />
     <p v-else>
       {{
         tr(

@@ -127,6 +127,7 @@ export type Ticket = Omit<Row, 'title' | 'path'> & {
   qa?: Receipt
   package?: string
   validation_image?: {
+    purpose: 'acceptance-only'
     compile: Receipt
     archive: string
     tests: string
@@ -168,6 +169,7 @@ export type Entry = {
   current: boolean
 }
 export type DeliveryPlan = {
+  mode: 'offline'
   controller: string
   cdk_inputs: string
   check_template: string

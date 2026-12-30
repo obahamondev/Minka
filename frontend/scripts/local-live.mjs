@@ -21,7 +21,9 @@ function probe(addr) {
     const r = get(addr, { agent: false, timeout: 2500 }, (res) => {
       let text = ''
       res.on('data', (b) => (text += b))
-      res.on('end', () => ok({ status: res.statusCode, body: text.trim(), cache: res.headers['cache-control'] }))
+      res.on('end', () =>
+        ok({ status: res.statusCode, body: text.trim(), cache: res.headers['cache-control'] }),
+      )
     })
     r.on('error', bad)
     r.on('timeout', () => r.destroy(new Error('timeout')))
@@ -219,7 +221,10 @@ export async function localJourney(bin, out) {
     await ui(b, 'approve').click()
     const manifest = await b.locator('.lr-decision-data code').first().textContent()
     assert.match(manifest, /^sha256:[a-f0-9]{64}$/)
-    const summary = execFileSync(bin, ['verify-design', '-manifest', manifest], { input: review, encoding: 'utf8' })
+    const summary = execFileSync(bin, ['verify-design', '-manifest', manifest], {
+      input: review,
+      encoding: 'utf8',
+    })
     assert.equal(JSON.parse(summary).manifest, manifest)
     assert.equal(JSON.parse(summary).verified_files, 10)
     assert.equal(JSON.parse(summary).execution_authorized, false)
@@ -308,14 +313,100 @@ export async function localJourney(bin, out) {
     await expect(ui(a, 'aws-blocked')).toBeVisible()
     await expect(ui(a, 'example-cost')).toContainText('0.000493749')
     await expect(a.locator('.lr-hold li')).toHaveCount(8)
+    await ui(a, 'plan-check').focus()
+    await a.keyboard.press('Enter')
+    await expect(ui(a, 'plan-match')).toHaveText('2/2 templates match locally')
+    await expect(ui(a, 'bound-image')).toContainText('OCI')
+    const bytes = await download(a, 'aws-review.json')
+    const preview = JSON.parse(bytes.toString())
+    assert.equal(sha(bytes), await ui(a, 'plan-digest').textContent())
+    assert.equal(preview.evidence_sha256, sha(await download(a, 'evidence.json')))
+    assert.equal(preview.source.content, receipt.ticket.design.origin.content)
+    assert.equal(preview.check.bound.Candidate, log.candidate)
+    assert.equal(preview.check.bound.Design, log.manifest)
+    assert.equal(preview.check.bound.ManifestDigest, image.manifest)
+    assert.ok(!Object.hasOwn(preview.service.bound, 'ManifestDigest'))
+    assert.equal(preview.delivery.cloud_authorized, false)
+    assert.equal(preview.delivery.cloud_budget_usd, 0)
+    for (const target of [preview.check, preview.service]) {
+      assert.equal(sha(JSON.stringify(target.template)), target.template_sha256)
+      assert.deepEqual(target.template.Rules.NoExecution.Assertions[0].Assert, {
+        'Fn::Equals': ['preview', 'authorized'],
+      })
+      assert.ok(target.blocked_by.includes('release_decision'))
+    }
     await observe(a, 'local-plan')
+    await ui(a, 'target-service').focus()
+    await a.keyboard.press('Space')
+    await expect(ui(a, 'no-service-price')).toBeVisible()
+    await expect(ui(a, 'example-cost')).toHaveCount(0)
+    await expect(ui(a, 'bound-image')).toHaveText('No image assigned')
+    await expect(ui(a, 'plan-unresolved')).toContainText('ManifestDigest')
+    await expect(ui(a, 'plan-unresolved')).toContainText('TargetGroup')
+    await observe(a, 'local-service-plan')
+    const planURL = await a.locator('[data-artifact="aws-review.json"]').evaluate((el) => el.href)
+    assert.ok(planURL.startsWith(origin + '/'))
+    // These negative browser cases cannot change any journal entry or CI data.
+    for (const edit of [
+      (doc) => {
+        doc.service.bound.ManifestDigest = doc.check.bound.ManifestDigest
+      },
+      (doc) => {
+        doc.check.template.Resources.ExecutionRole.Properties.ManagedPolicyArns = ['unapproved']
+      },
+      (doc) => {
+        doc.delivery.cloud_authorized = true
+      },
+      (doc) => {
+        doc.evidence_sha256 = sha('other')
+      },
+    ]) {
+      const altered = structuredClone(preview)
+      edit(altered)
+      const corrupt = Buffer.from(JSON.stringify(altered))
+      await a.route(
+        planURL,
+        (r) =>
+          r.fulfill({
+            status: 200,
+            headers: { 'Content-Type': 'application/json', 'X-Minka-SHA256': sha(corrupt) },
+            body: corrupt,
+          }),
+        { times: 1 },
+      )
+      const seen = a.waitForResponse(planURL)
+      await ui(a, 'plan-check').click()
+      await seen
+      await expect(ui(a, 'plan-failed')).toBeVisible()
+      await expect(a.locator('[data-artifact="aws-review.json"]')).toHaveCount(0)
+    }
+    await ui(a, 'plan-check').click()
+    await expect(ui(a, 'plan-match')).toBeVisible()
+    await expect(ui(a, 'plan-digest')).toHaveText(sha(bytes))
+    log.aws = {
+      review: sha(bytes),
+      evidence: preview.evidence_sha256,
+      check: preview.check.template_sha256,
+      service: preview.service.template_sha256,
+      account_contacted: false,
+      release_authorized: false,
+      service_image: null,
+      modified_inputs_rejected: 4,
+    }
     log.checks.push(
+      'compare two pinned, inert CDK templates to exact ticket evidence',
+      'deny altered IAM, service digest, permission and evidence even with a fresh checksum',
       'same SHA and locked tests in the QA-only OCI archive',
       'cloud plan shows zero budget and no activation',
     )
     await stop()
     const [c, d] = await start()
     await stage(d, 'awaiting_release')
+    await view(d, 'delivery')
+    await ui(d, 'delivery-aws').click()
+    await ui(d, 'plan-check').click()
+    await expect(ui(d, 'plan-match')).toBeVisible()
+    await expect(ui(d, 'plan-digest')).toHaveText(log.aws.review)
     await expect(c.locator('[data-ticket]')).toHaveCount(1)
     await ui(d, 'release').click()
     await expect(d.locator('.lr-decision-data')).toContainText(receipt.ticket.package)
@@ -337,6 +428,11 @@ export async function localJourney(bin, out) {
     await view(c, 'delivery')
     await ui(c, 'delivery-aws').click()
     await expect(ui(c, 'aws-blocked')).toContainText('bloqueada')
+    await ui(c, 'target-service').click()
+    await ui(c, 'plan-check').click()
+    await expect(ui(c, 'plan-match')).toContainText('2/2 plantillas')
+    await expect(ui(c, 'no-service-price')).toHaveText('Sin cotizar')
+    await expect(ui(c, 'bound-image')).toHaveText('Sin imagen asignada')
     await observe(c, 'local-plan-mobile-es')
     await ui(c, 'rollback').click()
     await stage(d, 'rolled_back')
@@ -510,6 +606,7 @@ export async function localJourney(bin, out) {
         'local-checks',
         'local-delivery',
         'local-plan',
+        'local-service-plan',
         'local-plan-mobile-es',
         'local-live',
         'local-mobile-es',
@@ -518,7 +615,10 @@ export async function localJourney(bin, out) {
         'local-receipt-mobile-es',
       ])
     await writeFile(join(out, 'local-receipt.json'), JSON.stringify(log, null, 2) + '\n', { mode: 0o600 })
-    console.log('Local journey', JSON.stringify({ ...log, accessibility: log.accessibility?.observations.length }))
+    console.log(
+      'Local journey',
+      JSON.stringify({ ...log, accessibility: log.accessibility?.observations.length }),
+    )
     return log
   } finally {
     try {
