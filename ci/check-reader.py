@@ -105,7 +105,7 @@ def smoke(root, native):
     else:
         proc = reader.start(req, folder, fake)
         try:
-            setup = json.loads(reader.window(proc))
+            setup = json.loads(reader.window(proc, folder, commit))
             exercise(int(setup["origin"].split(":")[-1]), base64.b64decode(setup["leaf"]), password, True)
         finally:
             require(reader.stop(proc)==0)

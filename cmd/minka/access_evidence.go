@@ -23,6 +23,7 @@ func accessEvidence(ctx context.Context, args []string, in io.Reader, out io.Wri
 	f.StringVar(&s.Actor, "actor", "", "test actor user ID")
 	f.StringVar(&s.Login, "login", "", "one of google, microsoft or github")
 	f.StringVar(&s.Ticket, "ticket", "", "approved test ticket ID")
+	f.BoolVar(&s.SingleReader, "single-reader", false, "resolve the only import under this one-issue session on a stopped owner installation")
 	f.StringVar(&s.Bindings, "tracker-bindings", "", "operator grant directory, metadata only")
 	if e := f.Parse(args); e != nil {
 		return domain.ErrInvalid

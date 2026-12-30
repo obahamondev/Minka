@@ -19,6 +19,7 @@ import (
 type AccessScope struct {
 	Workspace, Project, Actor string
 	Login, Ticket, Bindings   string
+	SingleReader              bool
 }
 
 type LoginObservation struct {
@@ -31,15 +32,16 @@ type LoginObservation struct {
 	Revocations int    `json:"operator_revocations"`
 }
 type IssueObservation struct {
-	PriorUncertainty bool   `json:"prior_lost_acknowledgement"`
-	Provider         string `json:"provider"`
-	Action           string `json:"action"`
-	At               int64  `json:"intake_utc_seconds"`
-	Receipt          string `json:"receipt_reference"`
-	Destination      string `json:"destination_reference"`
-	Probe            bool   `json:"verified_probe_in_window"`
-	ReadBack         bool   `json:"later_scoped_read"`
-	Changes          int    `json:"observed_changes"`
+	PriorUncertainty bool          `json:"prior_lost_acknowledgement"`
+	Provider         string        `json:"provider"`
+	Action           string        `json:"action"`
+	At               int64         `json:"intake_utc_seconds"`
+	Receipt          string        `json:"receipt_reference"`
+	Destination      string        `json:"destination_reference"`
+	Probe            bool          `json:"verified_probe_in_window"`
+	ReadBack         bool          `json:"later_scoped_read"`
+	Changes          int           `json:"observed_changes"`
+	SingleReader     *ReaderChecks `json:"single_issue,omitempty"`
 }
 type AccessEvidence struct {
 	Schema       string            `json:"schema"`
@@ -60,7 +62,8 @@ var errAccessScope = errors.New("ineligible or incomplete observation for this p
 // continuity or the provider's current state. Never award a live gate here.
 func CollectAccess(ctx context.Context, state string, s AccessScope, window *telemetry.Window) (AccessEvidence, error) {
 	var out AccessEvidence
-	if window == nil || s.Login == "" && s.Ticket == "" || (s.Ticket == "") != (s.Bindings == "") {
+	if window == nil || (s.SingleReader && (s.Login != "" || s.Ticket != "" || s.Bindings == "")) ||
+		(!s.SingleReader && (s.Login == "" && s.Ticket == "" || (s.Ticket == "") != (s.Bindings == ""))) {
 		return out, domain.ErrInvalid
 	}
 	for _, id := range []string{s.Workspace, s.Project, s.Actor} {
@@ -117,8 +120,17 @@ func CollectAccess(ctx context.Context, state string, s AccessScope, window *tel
 	if s.Ticket != "" {
 		required = "editor"
 	}
+	if s.SingleReader {
+		required = "owner"
+	}
 	if q.authorize(required) != nil {
 		return out, errAccessScope
+	}
+	if s.SingleReader {
+		if s.Ticket, e = q.singleReaderTicket(s.Bindings); e != nil {
+			return out, e
+		}
+		q.t = s.Ticket
 	}
 	scope := domain.Key("access.scope.v1", report.Digest, q.w, q.p, s.Actor, s.Ticket)
 	evidence := AccessEvidence{Schema: "minka.access.observations.v1", Commit: report.Commit, Window: report.Digest, Scope: scope, Role: q.role}
@@ -233,6 +245,13 @@ func (q *request) issueObservation(since int64, scope string, window *telemetry.
  WHERE c.workspace=? AND c.project=? AND c.ticket=? AND c.pin=? AND c.created BETWEEN ? AND ? AND e.actor=? AND e.kind='tracker_change_proposed' AND e.sequence>?`, q.w, q.p, q.t, g.pin(), v.At, q.now, g.Actor, seq).Scan(&v.Changes)
 	if e != nil {
 		return nil, e
+	}
+	if g.Read == sessionRef && g.Issue != nil && v.Action == "read_import" {
+		if v.SingleReader, e = q.readerChecks(p, g, marker, t.Issue.ID, seq, since, window); e != nil {
+			return nil, e
+		}
+		// Generic fields below describe the last *current* connection.
+		// A historical check must never restore an invalidated receipt.
 	}
 	var probe string
 	var checked int64

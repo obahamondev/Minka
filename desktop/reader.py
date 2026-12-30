@@ -1,7 +1,7 @@
 """Local operator session. This launcher never connects to a provider."""
 import base64
 import getpass
-import http.client
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -117,7 +117,7 @@ def start(request, folder, reader):
         reader[:] = bytes(len(reader))
 
 
-def window(process):
+def window(process, folder, sha):
     global STAGE
     STAGE = "exclusive access / acceso exclusivo al espacio TEST"
     require(select.select([process.stdout], [], [], 18)[0])
@@ -128,20 +128,23 @@ def window(process):
     require(match and 1024 <= int(match[1]) <= 65535)
     certificate = base64.b64decode(handoff["leaf"], validate=True)
     STAGE = "TLS 1.3 / certificado local"
-    trust = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    trust.minimum_version = ssl.TLSVersion.TLSv1_3
-    trust.load_verify_locations(cadata=ssl.DER_cert_to_PEM_cert(certificate))
-    client = http.client.HTTPSConnection("127.0.0.1", int(match[1]), context=trust, timeout=5)
-    try:
-        client.connect()
-        require(client.sock.getpeercert(binary_form=True) == certificate)
-        client.request("GET", "/api/v1/capabilities")
-        res = client.getresponse()
-        caps = json.loads(res.read(4096))
-        require(res.status == 200 and caps["private_reader"] is True and caps["authentication"] == ["password"])
-        require(caps["worker"] is False and caps["tracker_writes"] is False and caps["production"] is False)
-    finally:
-        client.close()
+    # Use the same clean Go verifier on every Mac. The Python on some
+    # builds cannot negotiate TLS 1.3. No global trust exception is needed.
+    cert = folder / "loopback.crt"
+    with cert.open("x", encoding="ascii") as f:
+        f.write(ssl.DER_cert_to_PEM_cert(certificate))
+    private(cert)
+    checked = subprocess.check_output(
+        [str(BINARY), "service-check", "-origin", handoff["origin"], "-commit", sha,
+         "-loopback-cert", str(cert)], stderr=subprocess.DEVNULL, timeout=18)
+    caps = json.loads(checked)
+    require(caps["leaf_digest"] == "sha256:" + hashlib.sha256(certificate).hexdigest())
+    require(caps["private_reader"] is True and caps["authentication_configured"] == ["password"])
+    require(caps["tracker_writes_configured"] is False and caps["release_authorized"] is False)
+    require(caps["verifier_sha"] == caps["ui_commit"] == sha and caps["execution"] == "intake_only")
+    require(caps["tls"] == "1.3" and caps["anonymous_session"] == 401)
+    with (folder / "preflight.json").open("xb") as f:
+        f.write(checked)
     return line
 
 
@@ -161,7 +164,7 @@ def launch(request, folder, until, key, check=False):
     process = start(request, folder, key)
     desk = None
     try:
-        handoff = window(process)
+        handoff = window(process, folder, request["controller_sha"])
         STAGE = "native console / ventana de Minka"
         desk = subprocess.Popen([str(DESK), "--reader-check" if check else "--reader"],
                                 stdin=subprocess.PIPE, start_new_session=True)
@@ -191,6 +194,36 @@ def launch(request, folder, until, key, check=False):
     with (folder / "report.json").open("xb") as f:
         f.write(report)
     print("HTTP ·", digest, "·", folder.name)
+    if check:
+        return
+    STAGE = "private receipt / comprobante local"
+    g = request["registration"]
+    with (folder / "http.jsonl").open("rb") as f:
+        access = subprocess.run(
+            [str(BINARY), "access-evidence", "-single-reader", "-tracker-bindings", str(folder),
+             "-state", request["control"], "-workspace", g["workspace"], "-project", g["project"],
+             "-actor", g["actor"], "-digest", digest],
+            stdin=f, stderr=subprocess.DEVNULL, stdout=subprocess.PIPE, timeout=15)
+    if access.returncode != 0:
+        print("No sealed import · Importación sin acreditar. Comprueba el tablero antes de repetir.")
+        return
+    proof = json.loads(access.stdout)
+    require(proof["controller_sha"] == request["controller_sha"] and proof["live_verified"] is False)
+    require(proof["window_digest"] == digest and proof["tracker"]["action"] == "read_import")
+    require(re.fullmatch("sha256:[a-f0-9]{64}", proof["proof"]))
+    checks = proof["tracker"]["single_issue"]
+    with (folder / "access.json").open("xb") as f:
+        f.write(access.stdout)
+    print("Local ·", proof["proof"])
+    for field, label in (
+        ("pinned_probe_before_import", "Verificación / Probe"),
+        ("same_key_same_ticket_http_200", "Mismo ticket / Replay 200"),
+        ("other_key_rejected_http_409", "Duplicado / Conflict 409"),
+        ("same_issue_read_after_import", "Relectura / Readback"),
+        ("sync_access_unavailable_after_read", "Acceso denegado / Access lost"),
+    ):
+        print(label, "✓" if checks.get(field) is True else "· pendiente / pending")
+    print("Falta cotejar con GitHub · Independent provider confirmation required.")
 
 
 def interrupted(*_):

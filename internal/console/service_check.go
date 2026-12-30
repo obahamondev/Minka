@@ -35,6 +35,7 @@ type ServiceEvidence struct {
 	Session      int      `json:"anonymous_session"`
 	Login        []string `json:"authentication_configured"`
 	Writes       bool     `json:"tracker_writes_configured"`
+	Reader       bool     `json:"private_reader,omitempty"`
 	Requests     int      `json:"requests"`
 	RemoteBinary bool     `json:"remote_executable_verified"`
 	Release      bool     `json:"release_authorized"`
@@ -157,6 +158,7 @@ func CheckService(ctx context.Context, origin, sha string, local *x509.Certifica
 			UI         bool     `json:"ui"`
 			Worker     *bool    `json:"worker"`
 			Writes     *bool    `json:"tracker_writes"`
+			Reader     bool     `json:"private_reader"`
 			Workflow   string   `json:"workflow"`
 			Digest     string   `json:"workflow_digest"`
 			Production *bool    `json:"production"`
@@ -174,7 +176,10 @@ func CheckService(ctx context.Context, origin, sha string, local *x509.Certifica
 				return false
 			}
 		}
-		report.Login, report.Writes, report.Workflow = v.Auth, *v.Writes, v.Digest
+		if v.Reader && (local == nil || *v.Writes || !slices.Equal(v.Auth, []string{"password"})) {
+			return false
+		}
+		report.Login, report.Writes, report.Workflow, report.Reader = v.Auth, *v.Writes, v.Digest, v.Reader
 		return true
 	}); e != nil {
 		return empty, e

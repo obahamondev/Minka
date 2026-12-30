@@ -76,7 +76,8 @@ func (q *request) emit(rev int64, kind, phase, state, subject string) error {
 		q.changed = true
 		// The outer handler transfers this commitment only after the
 		// transaction succeeds. Never accept observations in a request.
-		if (kind == "tracker_checked" && state == "verified") || (kind == "tracker_sync" && state == "synced") ||
+		if (kind == "tracker_checked" && state == "verified") || (kind == "tracker_sync" &&
+			(state == "synced" || (state == "check_access" && q.c.bindings.readerSession() != nil))) ||
 			(kind == "issue_delivery" && state == "verified") || (kind == "tracker_issue_imported" && state == "read_import") {
 			q.auditBinding = q.trackerAnchor(kind, subject, q.now)
 		}

@@ -181,6 +181,21 @@ func (w *Window) Observed(commitment string) bool {
 	return false
 }
 
+// TrackerResult requires an exact response class even when a deliberate
+// conflict is the intended result. It cannot credit a generic 409 response.
+func (w *Window) TrackerResult(commitment string, status int) bool {
+	if !domain.Digest(commitment) || (status != 200 && status != 409) {
+		return false
+	}
+	for _, r := range w.rows {
+		if r.Route == "tracker" && r.Method == "POST" && r.Code == status && !r.Interrupted &&
+			r.Observation == domain.Key("http.observation.v1", r.ID, commitment) {
+			return true
+		}
+	}
+	return false
+}
+
 func (w *HTTPWindow) Handler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(dst http.ResponseWriter, r *http.Request) {
 		w.mu.Lock()

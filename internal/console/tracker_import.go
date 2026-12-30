@@ -66,6 +66,10 @@ func (q *request) importSource(p Plan, g trackerGrant, v importInput) (trackerSu
 	if domain.Strict(raw, &s) != nil || !s.valid(g) || s.ID != v.ID {
 		return s, 0, domain.ErrCorrupt
 	}
+	if c := q.readCheck; c != nil && s.Ticket == c.ticket && s.Seen == v.Sync && s.Revision == v.Revision {
+		c.duplicate = true
+		return s, 0, domain.ErrConflict
+	}
 	if s.Ticket != "" || s.Seen != v.Sync || s.Revision != v.Revision {
 		return s, 0, domain.ErrStale
 	}

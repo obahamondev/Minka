@@ -72,6 +72,7 @@ type request struct {
 	input         []byte
 	changed       bool
 	auditBinding  string
+	readCheck     *readCheck
 }
 type handler func(*request) (any, error)
 
@@ -274,7 +275,19 @@ func (c *Server) route(pattern, requires string, h handler) {
 			return e
 		})
 		if e != nil {
+			if c := q.readCheck; c != nil && c.duplicate && errors.Is(e, domain.ErrConflict) {
+				telemetry.Bind(r.Context(), c.ref("duplicate"))
+				w.Header().Set(checkHeader, "duplicate")
+			}
 			fail(w, e)
+			return
+		}
+		if q.readCheck != nil {
+			// A checked replay is an authenticated read of an immutable result.
+			// Do not reconcile the queue, start I/O or wake listeners here.
+			telemetry.Bind(r.Context(), q.readCheck.ref("replay"))
+			w.Header().Set(checkHeader, "replay")
+			respond(w, http.StatusOK, response)
 			return
 		}
 		if q.after != nil {
@@ -313,12 +326,20 @@ func (q *request) once(h handler) (any, error) {
 	uid := q.who.User.ID
 	scope := domain.Key(q.r.Pattern, q.r.URL.Path)
 	digest := domain.Hash(q.input)
+	if len(q.r.Header.Values(checkHeader)) != 0 {
+		if err := q.requirePriorImport(scope, digest); err != nil {
+			return nil, err
+		}
+	}
 	var fingerprint string
 	var prev json.RawMessage
 	e := q.tx.QueryRow("SELECT fingerprint,result FROM commands WHERE user_id=? AND scope=? AND request_key=?", uid, scope, k).Scan(&fingerprint, &prev)
 	if e == nil {
 		if fingerprint != digest {
 			return nil, domain.ErrConflict
+		}
+		if q.readCheck != nil && string(prev) != q.readCheck.committed {
+			return nil, domain.ErrCorrupt
 		}
 		return prev, nil
 	}
@@ -328,6 +349,10 @@ func (q *request) once(h handler) (any, error) {
 	out, e := h(q)
 	if e != nil {
 		return nil, e
+	}
+	if q.readCheck != nil {
+		// A negative check must never be capable of a new admission.
+		return nil, domain.ErrDenied
 	}
 	data, e := json.Marshal(out)
 	if e != nil {
