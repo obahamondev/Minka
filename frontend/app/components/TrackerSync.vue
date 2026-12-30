@@ -43,11 +43,13 @@ function canImport(i: Obj) {
     !!destination(i)
   )
 }
+const exact = computed(() => props.link.provider === 'github' && !!props.link.issue_number)
+const number = computed(() => '#' + props.link.issue_number)
 const local = computed(() => props.link.provider === 'local')
 const readable = computed(() => props.fresh && props.writable && !props.busy && !reading.value)
 const now = ref(Date.now())
 let request = 0
-const timer = setInterval(() => (now.value = Date.now()), 5000)
+const timer = setInterval(() => (now.value = Date.now()), 1000)
 onBeforeUnmount(() => {
   request++
   clearInterval(timer)
@@ -57,11 +59,24 @@ const valid = computed(
 )
 const state = computed(() => {
   const s = props.link.status
+  if (exact.value && props.link.read_until * 1000 <= now.value) return 'reader_expired'
   if (s === 'verified' && !valid.value) return 'expired'
   if (['checking', 'rate_limited'].includes(s) && props.link.expires > 0 && props.link.expires * 1000 <= now.value)
     return 'expired'
   return s
 })
+const currentStep = computed(() => {
+  if (!valid.value) return 0
+  const issue = page.value?.items?.[0]
+  if (issue?.ticket) return 3
+  return issue && canImport(issue) ? 2 : 1
+})
+const steps = computed(() => [
+  tr('Verify', 'Verificar'),
+  tr('Read issue', 'Leer incidencia'),
+  tr('Review import', 'Revisar importación'),
+  tr('Inspect ticket', 'Ver ticket'),
+])
 const syncProblem = computed(() => {
   switch (page.value?.status) {
     case 'revision_conflict':
@@ -95,6 +110,10 @@ const block = computed(
           'Ask the operator to bind this user and project.',
           'Solicita al operador que vincule el usuario y el proyecto.',
         ),
+        reader_expired: tr(
+          'This reader is outside its time window. Ask for a new grant. Signing in again cannot renew it.',
+          'El lector está fuera de vigencia. Solicita un nuevo permiso. Volver a iniciar sesión no lo renueva.',
+        ),
         connection_required: tr(
           'Verify read access to this resource.',
           'Verifica el acceso de lectura a este recurso.',
@@ -125,6 +144,7 @@ const block = computed(
 async function command(action: 'check' | 'sync' | 'list', offset = 0) {
   if (reading.value || !props.writable || local.value || (action !== 'list' && !readable.value)) return
   if (action === 'sync' && (!accepted.value || !valid.value || !props.link.probe_id)) return
+  if (action === 'check' && ['binding_required', 'reader_expired', 'checking', 'rate_limited'].includes(state.value)) return
   selected.value = ''
   const token = ++request
   reading.value = true
@@ -185,7 +205,18 @@ watch(
       }}
     </p>
     <template v-else>
-      <h3>{{ link.scope }}</h3>
+      <h3 class="break">{{ link.scope }}{{ exact ? ' ' + number : '' }}</h3>
+      <template v-if="exact">
+        <ol class="read-steps" :aria-label="tr('Import progress', 'Progreso de importación')">
+          <li v-for="(step, i) in steps" :key="i" :aria-current="i === currentStep ? 'step' : undefined" :class="{ done: i < currentStep }">
+            <span aria-hidden="true">{{ i < currentStep ? '✓' : i + 1 }}</span>{{ step }}
+          </li>
+        </ol>
+        <p class="muted">{{ tr(
+          'Each check reads the private repository identity, the pinned commit and only issue ',
+          'Cada verificación consulta la identidad del repositorio privado, el commit fijado y solo la incidencia ',
+        ) }}{{ number }}. {{ tr('No GitHub writes. Reader ends', 'Sin escrituras en GitHub. Fin del permiso') }} · {{ stamp(link.read_until) }}</p>
+      </template>
       <p v-if="block" role="status">{{ block }}</p>
       <div class="property-grid">
         <div v-if="link.updated">
@@ -227,9 +258,9 @@ watch(
       </div>
       <div v-if="writable" class="actions">
         <Button
-          :disabled="!readable || ['binding_required', 'checking', 'rate_limited'].includes(state)"
+          :disabled="!readable || ['binding_required', 'reader_expired', 'checking', 'rate_limited'].includes(state)"
           @click="command('check')"
-          >{{ tr('Verify connection', 'Verificar conexión') }}</Button
+          >{{ exact ? tr('Verify issue ', 'Verificar incidencia ') + number : tr('Verify connection', 'Verificar conexión') }}</Button
         >
         <Button :disabled="busy || reading" @click="emit('refresh')">{{
           tr('Refresh receipt', 'Actualizar recibo')
@@ -247,10 +278,12 @@ watch(
         <p v-if="syncProblem" role="status" class="alert warning">{{ syncProblem }}</p>
         <label class="checkbox"
           ><input type="checkbox" v-model="accepted" :disabled="!readable" />{{
-            tr(
-              'Read one provider page into this project. No external writes.',
-              'Leer una página del proveedor en el proyecto. Sin escrituras externas.',
-            )
+            exact
+              ? tr('Read only issue ', 'Leer solo la incidencia ') + number + tr(' and save its source reference locally.', ' y guardar la referencia localmente.')
+              : tr(
+                  'Read one provider page into this project. No external writes.',
+                  'Leer una página del proveedor en el proyecto. Sin escrituras externas.',
+                )
           }}</label
         >
         <div class="actions">
@@ -259,7 +292,9 @@ watch(
             :disabled="!accepted || !readable || page?.status === 'syncing'"
             @click="command('sync')"
             >{{
-              page?.more
+              exact
+                ? tr('Sync ', 'Sincronizar ') + number
+                : page?.more
                 ? tr('Read next page', 'Leer página siguiente')
                 : tr('Sync issues', 'Sincronizar incidencias')
             }}</Button
@@ -316,7 +351,7 @@ watch(
               />
             </template>
             <small v-else-if="i.state !== 'closed'">{{
-              tr('Read this page again to import.', 'Vuelve a leer esta página para importar.')
+              exact ? tr('Read the issue again before import.', 'Vuelve a leer la incidencia para importarla.') : tr('Read this page again to import.', 'Vuelve a leer esta página para importar.')
             }}</small>
           </li>
         </ul>
@@ -328,6 +363,31 @@ watch(
   </Card>
 </template>
 <style scoped>
+.read-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.read-steps li {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  padding-block: 0.55rem;
+  border-block-end: 2px solid var(--border);
+}
+.read-steps li[aria-current] {
+  color: var(--brand2);
+  border-color: currentColor;
+  font-weight: 700;
+}
+.read-steps li.done span {
+  color: var(--brand2);
+}
 .tracker-sync section {
   border-top: 1px solid var(--border);
   margin-top: 1rem;

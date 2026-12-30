@@ -75,6 +75,7 @@ const labels: Record<string, [string, string]> = {
   binding_required: ['Registration required', 'Falta registrar la conexión'],
   connection_required: ['Verify access', 'Verifica el acceso'],
   checking: ['Checking access', 'Verificando acceso'],
+  reader_expired: ['Reader inactive', 'Lector inactivo'],
   check_access: ['Access unavailable', 'Sin acceso'],
   scope_changed: ['Scope changed', 'Cambió el alcance'],
   rate_limited: ['Rate limited', 'Límite de solicitudes'],

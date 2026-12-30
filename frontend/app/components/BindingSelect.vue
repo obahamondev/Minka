@@ -25,15 +25,29 @@ const selected = computed(() =>
   available.value.find((b) => props.current.binding === b.alias && props.current.scope === b.scope),
 )
 const ready = ref(false)
+const now = ref(Date.now())
+const clock = setInterval(() => (now.value = Date.now()), 1000)
+const inactive = computed(() => {
+  const setup = selected.value?.setup
+  return setup?.read === 'reader_expired' || (setup?.read_until && setup.read_until * 1000 <= now.value)
+})
+const matches = computed(() => {
+  const binding = selected.value
+  return !binding?.setup?.issue_number || (
+    binding.repository === props.current.repository &&
+    binding.branch === props.current.branch &&
+    binding.base_sha === props.current.base_sha
+  )
+})
 let live = true
 const loading = ref(false),
   failed = ref(false)
 watch(
-  [ready, selected, provider],
+  [ready, selected, provider, inactive, matches],
   () => {
     emit(
       'availability',
-      provider.value === 'local' || (ready.value && selected.value?.setup?.read === 'metadata_checked'),
+      provider.value === 'local' || (ready.value && !inactive.value && matches.value && selected.value?.setup?.read === 'metadata_checked'),
     )
   },
   { immediate: true },
@@ -44,6 +58,7 @@ async function read() {
   loading.value = true
   failed.value = false
   ready.value = false
+  now.value = Date.now()
   try {
     const result = await props.client.get<{ bindings: Obj[] }>(props.base + '/tracker/bindings')
     if (live) {
@@ -61,6 +76,7 @@ async function read() {
   }
 }
 onBeforeUnmount(() => {
+  clearInterval(clock)
   live = false
 })
 function changeProvider() {
@@ -91,7 +107,7 @@ function pick(event: Event) {
         <select :value="selected?.alias || ''" required :disabled="busy" @change="pick">
           <option value="" disabled>{{ tr('Select scope', 'Elegir ámbito') }}</option>
           <option v-for="option in available" :key="option.alias" :value="option.alias">
-            {{ option.alias }} · {{ option.scope }}
+            {{ option.alias }} · {{ option.scope }}{{ option.setup?.issue_number ? " #" + option.setup.issue_number : "" }}
           </option>
         </select>
       </label>
@@ -123,6 +139,14 @@ function pick(event: Event) {
         }}
       </p>
 
+      <div v-if="selected?.setup?.issue_number" class="limit" data-testid="issue-cap">
+        <strong>{{ tr('Read only', 'Solo lectura') }} · GitHub #{{ selected.setup.issue_number }}</strong>
+        <p>{{ tr(
+          'Only this issue, repository metadata and the pinned branch will be read. No other issues or source files.',
+          'Solo se consultarán esta incidencia, los metadatos del repositorio y la rama fijada. Se excluyen otras incidencias y archivos de código.',
+        ) }}</p>
+        <small>{{ tr('Reader ends', 'Fin del permiso') }} · {{ new Date(selected.setup.read_until * 1000).toLocaleString(lang === 'en' ? 'en-US' : 'es-PE') }}</small>
+      </div>
       <details class="operator-details">
         <summary>{{ tr('Registration details', 'Datos para el registro') }}</summary>
         <p>
@@ -181,7 +205,16 @@ function pick(event: Event) {
           }}
         </p>
       </details>
-      <p v-if="selected && selected.setup?.read !== 'metadata_checked'" role="alert" class="alert warning">
+      <p v-if="inactive" role="alert" class="alert warning">
+        {{ tr('The reader is outside its time window. Ask the operator for a current grant.',
+              'El permiso de lectura está fuera de vigencia. Solicita un permiso vigente al operador.') }}
+      </p>
+      <div v-else-if="!matches && selected" role="alert" class="alert warning">
+        <p>{{ tr('Repository, branch or commit differs from the approved scope.',
+                 'El repositorio, la rama o el commit no coinciden con el ámbito aprobado.') }}</p>
+        <Button type="button" size="sm" :disabled="busy" @click="emit('select', selected)">{{ tr('Restore pinned values', 'Restaurar valores fijados') }}</Button>
+      </div>
+      <p v-else-if="selected && selected.setup?.read !== 'metadata_checked'" role="alert" class="alert warning">
         {{
           tr(
             'The read reference is unavailable. Ask the operator to check the grant, then refresh here.',
@@ -212,7 +245,7 @@ function pick(event: Event) {
         <div>
           <small>{{ tr('Registration', 'Registro') }}</small
           ><strong>{{
-            selected.setup?.read !== 'metadata_checked'
+            inactive || selected.setup?.read !== 'metadata_checked'
               ? tr('Read grant unavailable', 'Lectura no disponible')
               : selected.setup?.create === 'metadata_checked'
                 ? tr('Read + create, verification required', 'Lectura y creación por verificar')
@@ -236,6 +269,15 @@ function pick(event: Event) {
   padding: 1rem;
   border: 1px solid var(--border);
   border-radius: 12px;
+}
+.limit {
+  margin-top: 0.85rem;
+  padding: 0.25rem 0.9rem;
+  border-inline-start: 3px solid var(--brand2);
+}
+.limit p {
+  margin-block: 0.25rem;
+  max-width: 64ch;
 }
 .operator-details {
   margin-block: 0.85rem;

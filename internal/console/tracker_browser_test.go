@@ -27,6 +27,7 @@ type browserReader struct {
 	mu              sync.Mutex
 	transport       *testTracker
 	pages, rejected int
+	scopedReads     int
 }
 
 func (r *browserReader) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -36,7 +37,20 @@ func (r *browserReader) RoundTrip(req *http.Request) (*http.Response, error) {
 		r.rejected++
 		return nil, errScope
 	}
-	if strings.HasSuffix(req.URL.Path, "/issues") && req.URL.Query().Get("page") == "1" {
+	isPage := strings.HasSuffix(req.URL.Path, "/issues") && req.URL.Query().Get("page") == "1"
+	if g := r.transport.g; g.Issue != nil {
+		root := "/repos/" + g.Scope
+		switch req.URL.RequestURI() {
+		case root, root + "/git/ref/heads/main":
+		case root + "/issues/9":
+			r.scopedReads++
+			isPage = r.scopedReads > 1 // The first exact read belongs to the probe.
+		default:
+			r.rejected++
+			return nil, errScope
+		}
+	}
+	if isPage {
 		r.pages++
 		switch r.pages {
 		case 2:
@@ -56,6 +70,11 @@ func TestTrackerBrowserImport(t *testing.T) {
 	if os.Getenv("CHROMIUM_BIN") == "" {
 		t.Fatal("provide the existing Chrome binary")
 	}
+	t.Run("registered-page", func(t *testing.T) { trackerBrowser(t, false) })
+	t.Run("private-issue", func(t *testing.T) { trackerBrowser(t, true) })
+}
+
+func trackerBrowser(t *testing.T, single bool) {
 	a := setup(t)
 	pw := []byte(rand.Text())
 	defer clear(pw)
@@ -71,6 +90,10 @@ func TestTrackerBrowserImport(t *testing.T) {
 	w, p, path := u.project()
 	cfg, _, _ := example(t)
 	g := trackerGrant{Workspace: w, Project: p, Actor: u.id, Provider: "github", Alias: "test-reader", Scope: cfg.Repository, Resource: "73", Repository: cfg.Repository, Branch: cfg.Branch, Base: cfg.Base, Revision: 1, Read: "reader.ref", ShowTitles: true}
+	if single {
+		g.Issue = testLimit(time.Now().Unix())
+		g.ShowTitles = false
+	}
 	f := &testTracker{t: t, title: "Readiness for catalog", body: "Excluded provider text", updated: "2026-01-01T00:00:00Z", ready: true}
 	f.install(a, g)
 	r := &browserReader{transport: f}
@@ -97,7 +120,7 @@ func TestTrackerBrowserImport(t *testing.T) {
 	server.Config.Handler = srv
 	server.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
 	server.StartTLS()
-	ctl, err := json.Marshal(object{"origin": origin, "pin": base64.StdEncoding.EncodeToString(key[:]), "name": u.name, "credential": string(pw)})
+	ctl, err := json.Marshal(object{"origin": origin, "pin": base64.StdEncoding.EncodeToString(key[:]), "name": u.name, "credential": string(pw), "single": single})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +148,7 @@ func TestTrackerBrowserImport(t *testing.T) {
 	server.Close()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.rejected != 0 || r.pages != 3 || f.writes != 0 {
+	if r.rejected != 0 || r.pages != 3 || f.writes != 0 || single && r.scopedReads != 4 {
 		t.Fatal("unexpected provider traffic")
 	}
 	if !slug.MatchString(trace.Ticket) {

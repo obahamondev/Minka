@@ -52,23 +52,50 @@ try {
   trace.step = 'scope'
   await expect(binding).toContainText('Read only')
   await expect(page.getByLabel('Repository owner/name')).toHaveValue('example/catalog')
+  if (input.single) {
+    await expect(binding.getByTestId('issue-cap')).toContainText('GitHub #9')
+    const base = page.getByLabel('Exact base SHA')
+    const pinned = await base.inputValue()
+    await base.fill('d'.repeat(40) === pinned ? 'e'.repeat(40) : 'd'.repeat(40))
+    await expect(button('Pin policy')).toBeDisabled()
+    await button('Restore pinned values', binding).click()
+    await expect(base).toHaveValue(pinned)
+  }
   trace.step = 'pin-policy'
   await button('Pin policy').click()
   const link = page.locator('#setup-tracker')
-  await expect(button('Verify connection', link)).toBeEnabled()
-  await expect(button('Sync issues', link)).toHaveCount(0)
+  const verifyName = input.single ? 'Verify issue #9' : 'Verify connection'
+  const syncName = input.single ? 'Sync #9' : 'Sync issues'
+  await expect(button(verifyName, link)).toBeEnabled()
+  await expect(button(syncName, link)).toHaveCount(0)
+  if (input.single) {
+    trace.step = 'mobile-scope'
+    await page.setViewportSize({ width: 390, height: 844 })
+    await button('ES').click()
+    await expect(link).toContainText('Sin escrituras en GitHub')
+    await expect(button('Verificar incidencia #9', link)).toBeEnabled()
+    assert.ok(await link.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    await button('EN').click()
+  }
   trace.step = 'verify-read'
-  await button('Verify connection', link).click()
+  await button(verifyName, link).press('Enter')
   await expect(link).toContainText('Read only')
-  await expect(button('Sync issues', link)).toBeDisabled()
+  await expect(button(syncName, link)).toBeDisabled()
   const sync = async () => {
-    const check = link.getByRole('checkbox', { name: /Read one provider page/ })
+    const check = link.getByRole('checkbox', { name: input.single ? /Read only issue #9/ : /Read one provider page/ })
     await check.check()
-    await button('Sync issues', link).click()
+    await button(syncName, link).click()
   }
   trace.step = 'issue-sync'
   await sync()
-  await expect(link).toContainText('Readiness for catalog')
+  await expect(link).toContainText(input.single ? 'Title withheld' : 'Readiness for catalog')
+  if (input.single) {
+    await expect(link).not.toContainText('Readiness for catalog')
+    await expect(link.locator('[aria-current="step"]')).toContainText('Review import')
+    await expect(button('Sync issues', link)).toHaveCount(0)
+    assert.ok(await link.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    await page.setViewportSize({ width: 1320, height: 900 })
+  }
   await expect(link).not.toContainText('Excluded provider text')
   trace.step = 'import-issue'
   await button('Import issue', link).click()
@@ -131,13 +158,14 @@ try {
   trace.step = 'changed-upstream'
   await sync()
   await expect(link).toContainText('Review required')
-  await expect(link).toContainText('Revised acceptance in source')
+  if (input.single) await expect(link).not.toContainText('Revised acceptance in source')
+  else await expect(link).toContainText('Revised acceptance in source')
   await expect(button('Import issue', link)).toHaveCount(0)
   trace.step = 'revoke-reader'
   await sync()
   await expect(link).toContainText('Access is unavailable')
   await expect(button('Import issue', link)).toHaveCount(0)
-  await expect(button('Sync issues', link)).toHaveCount(0)
+  await expect(button(syncName, link)).toHaveCount(0)
   trace.step = 'preserved-review'
   await button('Board').click()
   await page.locator('.kanban-ticket').first().click()
