@@ -331,7 +331,7 @@ function leave() {
           data-ui="lang"
           :aria-label="lang === 'en' ? 'Español' : 'English'"
           @click="lang = lang === 'en' ? 'es' : 'en'"
-          >{{ lang === 'en' ? 'ES' : 'EN' }}</Button
+          >{{ lang === 'en' ? 'Español' : 'English' }}</Button
         >
         <Button size="sm" :aria-label="tr('Switch theme', 'Cambiar tema')" data-ui="theme" @click="dark = !dark"
           ><Sun v-if="dark" :size="16" /><Moon v-else :size="16"

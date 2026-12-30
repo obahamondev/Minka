@@ -494,8 +494,8 @@ html[data-theme='light'] .lr {
 .lr-stages li + li:before {
   position: absolute;
   top: 31px;
-  right: 50%;
-  width: 100%;
+  right: calc(50% + 20px);
+  width: max(0px,calc(100% - 40px));
   content: '';
   height: 2px;
   z-index: -1;

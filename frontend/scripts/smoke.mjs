@@ -1350,3 +1350,10 @@ try {
   }
   await rm(root, { recursive: true, force: true })
 }
+
+// A dedicated installation exercises bounded code generation and a local
+// release. It shares no state, credentials or proof with the recorded pilot.
+if (process.env.MINKA_VERIFY_TOUR === '1') {
+  const { localJourney } = await import('./local-live.mjs')
+  await localJourney(bin, out)
+}

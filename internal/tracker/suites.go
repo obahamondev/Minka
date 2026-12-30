@@ -50,7 +50,7 @@ var suites = map[string]suiteContract{
 	},
 	"browser": {
 		".github/workflows/minka-ui-check.yml",
-		[]string{"frontend/scripts/smoke.mjs", "frontend/scripts/pilot.mjs", "frontend/scripts/verify-pilot.mjs", "frontend/pilot/fallback.css", "frontend/scripts/verify-entry.mjs", "frontend/scripts/accessibility.mjs", "frontend/quality/package.json", "frontend/quality/package-lock.json", "internal/portable/history/pilot-42.json", "frontend/scripts/guide/export.mjs", "frontend/scripts/scale.mjs", "internal/console/scale_test.go", "ci/check-console.go"},
+		[]string{"frontend/scripts/smoke.mjs", "frontend/scripts/local-live.mjs", "frontend/scripts/pilot.mjs", "frontend/scripts/verify-pilot.mjs", "frontend/pilot/fallback.css", "frontend/scripts/verify-entry.mjs", "frontend/scripts/accessibility.mjs", "frontend/quality/package.json", "frontend/quality/package-lock.json", "internal/portable/history/pilot-42.json", "frontend/scripts/guide/export.mjs", "frontend/scripts/scale.mjs", "internal/console/scale_test.go", "ci/check-console.go"},
 		[]requiredJob{{"console", []string{"Verify locked frontend and typecheck", "Verify reviewed bundled Go control plane", "Verify the hosted browser and revision", "Verify actual browser-to-Go journey and offline evidence", "Measure the bundled console at 1000 tickets and 20000 events", "Lint the console, offline reader and browser scripts", "Preserve verified synthetic screenshots and self-contained tour"}}},
 	},
 	"macos": {

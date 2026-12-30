@@ -248,6 +248,7 @@ function showTests() {
         <div v-if="source" class="lr-code">
           <pre
             tabindex="0"
+            role="region"
             :aria-label="code"
           ><span v-for="(line,i) in source.trimEnd().split('\n')" :key="i" :class="{added:code==='patch'&&line.startsWith('+')}" ><i aria-hidden="true">{{i+1}}</i>{{line}}<br></span></pre>
           <code>{{
