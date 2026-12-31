@@ -2,6 +2,8 @@ package localrun
 
 import (
 	"encoding/base64"
+	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -103,8 +105,88 @@ func TestOfflineDelivery(t *testing.T) {
 	if _, err := archivedChecks(base64.StdEncoding.EncodeToString([]byte("{}")), d.Profile.Operator); err == nil {
 		t.Fatal("empty archive")
 	}
+	checkServiceMatch(t, d, a, now)
 	d.Image.Tests = h("changed")
 	if _, err = delivery(d, nil); err == nil {
 		t.Fatal("tampered ticket")
+	}
+}
+
+func checkServiceMatch(t *testing.T, d Ticket, qa containerCheck, completed time.Time) {
+	t.Helper()
+	h := func(s string) string { return domain.Hash([]byte(s)) }
+	raw := func(s string) string { return strings.TrimPrefix(h(s), "sha256:") }
+	mat := pilot.ServiceMaterial{CandidateSource: h("src"), Source: h("adapter"), Handler: h("handler"), Path: "/pulse"}
+	d.Candidate.Files = map[string]string{"main.go": mat.CandidateSource}
+	d.Doc.Draft.Path = mat.Path
+	cmd := d.Image.Compile
+	cmd.CommandHash = h("build service")
+	d.Service = &ServiceImage{OCIImage: OCIImage{Purpose: "http-service", Platform: "linux/arm64", Compile: cmd, Tests: qa.Tests,
+		Executable: h("exe"), Layer: h("net layer"), Config: h("net config"), Manifest: h("net manifest"), Archive: h("net archive"), Bytes: 1024}, Material: mat}
+	if !d.Service.bound(d) {
+		t.Fatal("service not linked")
+	}
+	s := qa
+	s.Schema = "minka.service.ci.v1"
+	s.Config, s.Manifest, s.Archive = d.Service.Config, d.Service.Manifest, d.Service.Archive
+	s.SBOM = raw("service inventory")
+	s.Results = raw("GET /pulse 200\nPOST /pulse 405\nGET /pulse/missing 404\n")
+	zero := 0
+	proof := &serviceCheck{containerCheck: s, Material: mat, Executable: d.Service.Executable, Probe: raw("probe"), Network: "none", Healthy: true, HTTP: []int{200, 405, 404}, Stopped: true, Exit: &zero}
+	var decoded serviceCheck
+	data, err := json.Marshal(proof)
+	if err != nil || domain.Strict(data, &decoded) != nil || !decoded.valid(qa, completed) || !decoded.matches(d) {
+		t.Fatal("service round trip", err)
+	}
+	b := hostedBundle{Task: qa, Service: proof, Qualification: tracker.SuiteReceipt{SHA: d.Profile.Operator, Run: qa.Run, Attempt: qa.Attempt}}
+	out, err := delivery(d, &b)
+	if err != nil || out.ServiceState != "archived_match" || out.Check == nil || out.Service == nil || out.Authorization || out.Budget != 0 ||
+		slices.Contains(out.Blocks, "service_image") || !slices.Contains(out.Blocks, "previous_healthy_digest") || !slices.Contains(out.Blocks, "current_scan") {
+		t.Fatal("offline service promoted or omitted")
+	}
+	for _, mutate := range []func(*serviceCheck){
+		func(p *serviceCheck) { p.Schema = qa.Schema },
+		func(p *serviceCheck) { p.Network = "bridge" },
+		func(p *serviceCheck) { p.Stopped = false },
+		func(p *serviceCheck) { p.Healthy = false },
+		func(p *serviceCheck) { p.Exit = nil },
+		func(p *serviceCheck) { p.HTTP = []int{200, 404, 405} },
+		func(p *serviceCheck) { p.HTTP = append(p.HTTP, 200) },
+		func(p *serviceCheck) { p.Probe = "" },
+		func(p *serviceCheck) { p.Archive = qa.Archive },
+		func(p *serviceCheck) { p.Material.Path = "/other" },
+		func(p *serviceCheck) { p.SBOM = qa.SBOM },
+		func(p *serviceCheck) { p.Manifest = qa.Manifest },
+		func(p *serviceCheck) { p.Run++ },
+		func(p *serviceCheck) { p.Attempt++ },
+		func(p *serviceCheck) { p.Scan.Database = raw("substitute") },
+		func(p *serviceCheck) { p.Results = raw("other checks") },
+		func(p *serviceCheck) { p.Release = nil },
+	} {
+		other := *proof
+		mutate(&other)
+		if other.valid(qa, completed) {
+			t.Fatal("incomplete or divergent service job")
+		}
+	}
+	for _, mutate := range []func(*serviceCheck){
+		func(p *serviceCheck) { p.Candidate = strings.Repeat("1", 40) },
+		func(p *serviceCheck) { p.Config = h("another config") },
+		func(p *serviceCheck) { p.Material.Handler = h("another handler") },
+		func(p *serviceCheck) { p.Material.Source = h("another adapter") },
+		func(p *serviceCheck) { p.Executable = h("other binary") },
+		func(p *serviceCheck) { p.Archive = h("other archive") },
+	} {
+		other := *proof
+		mutate(&other)
+		b.Service = &other
+		out, err = delivery(d, &b)
+		if err != nil || out.ServiceState != "different_artifact" || out.Service != nil || out.Check == nil || out.Authorization {
+			t.Fatal("service inherited unrelated QA evidence")
+		}
+	}
+	d.Service.Manifest = d.Image.Manifest
+	if _, err = delivery(d, nil); err == nil {
+		t.Fatal("served QA instead of HTTP service")
 	}
 }

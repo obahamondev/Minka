@@ -10,6 +10,7 @@ import (
 
 	"github.com/obahamondev/Minka"
 	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/pilot"
 	"github.com/obahamondev/Minka/internal/tracker"
 )
 
@@ -33,6 +34,7 @@ func Inspect(out io.Writer) error {
 	if b != nil {
 		doc["qualification"] = b.Qualification
 		doc["validation"] = b.Task
+		doc["service"] = b.Service
 	}
 	enc := json.NewEncoder(out)
 	enc.SetIndent("", "  ")
@@ -66,14 +68,34 @@ type containerCheck struct {
 	Synthetic  bool        `json:"synthetic"`
 	Release    *bool       `json:"release_authorized"`
 }
+
+// SERVICE and CHECK are independently scanned by the same immutable job.
+// Only the fixed, networkless synthetic probe can be matched offline.
+type serviceCheck struct {
+	containerCheck
+	Executable string                `json:"executable"`
+	Material   pilot.ServiceMaterial `json:"material"`
+	Probe      string                `json:"probe_sha256"`
+	Network    string                `json:"network"`
+	Healthy    bool                  `json:"self_check"`
+	HTTP       []int                 `json:"http"`
+	Stopped    bool                  `json:"stopped"`
+	Exit       *int                  `json:"exit"`
+}
+
 type hostedBundle struct {
 	Qualification tracker.SuiteReceipt `json:"qualification"`
 	Task          containerCheck       `json:"task"`
+	Service       *serviceCheck        `json:"service"`
 }
 
 func (a containerCheck) valid(revision string, run, attempt int64, completed time.Time) bool {
+	return a.Schema == "minka.validation.ci.v1" && a.validScan(revision, run, attempt, completed)
+}
+
+func (a containerCheck) validScan(revision string, run, attempt int64, completed time.Time) bool {
 	r := a.Scan
-	return a.Schema == "minka.validation.ci.v1" && a.Controller == revision && domain.SHA(revision) &&
+	return a.Controller == revision && domain.SHA(revision) &&
 		a.Run == run && run > 0 && a.Attempt == attempt && attempt > 0 && a.Release != nil && !*a.Release && a.Synthetic && a.Checks == 3 && a.Rebuilds == 2 &&
 		domain.SHA(a.Candidate) && domain.Digest(a.Tests) && domain.Digest(a.Manifest) && domain.Digest(a.Archive) && domain.Digest(a.Config) &&
 		domain.Digest("sha256:"+a.Results) && domain.Digest("sha256:"+a.SBOM) && r.Tool == "0.77.0" && r.Packages > 0 &&
@@ -84,6 +106,27 @@ func (a containerCheck) valid(revision string, run, attempt int64, completed tim
 func (a containerCheck) matches(t Ticket) bool {
 	return a.Controller == t.Profile.Operator && t.Image.bound(t) && a.Candidate == t.Candidate.Head &&
 		a.Tests == t.Doc.TestHash && a.Manifest == t.Image.Manifest && a.Archive == t.Image.Archive && a.Config == t.Image.Config
+}
+
+func (s *serviceCheck) valid(task containerCheck, completed time.Time) bool {
+	const expected = "GET /pulse 200\nPOST /pulse 405\nGET /pulse/missing 404\n"
+	if s == nil || s.Schema != "minka.service.ci.v1" || !s.validScan(task.Controller, task.Run, task.Attempt, completed) {
+		return false
+	}
+	m := s.Material
+	return s.Candidate == task.Candidate && s.Tests == task.Tests && s.Config != task.Config && s.Archive != task.Archive &&
+		s.Manifest != task.Manifest && s.SBOM != task.SBOM && s.Scan.Database == task.Scan.Database && s.Scan.Updated.Equal(task.Scan.Updated) &&
+		domain.Digest(s.Executable) && domain.Digest(m.CandidateSource) && domain.Digest(m.Handler) && m.Path == "/pulse" &&
+		domain.Digest(m.Source) && m.Source != m.CandidateSource && domain.Digest("sha256:"+s.Probe) &&
+		s.Network == "none" && s.Healthy && s.Stopped && s.Exit != nil && *s.Exit == 0 &&
+		len(s.HTTP) == 3 && s.HTTP[0] == 200 && s.HTTP[1] == 405 && s.HTTP[2] == 404 &&
+		"sha256:"+s.Results == domain.Hash([]byte(expected))
+}
+
+func (s *serviceCheck) matches(t Ticket) bool {
+	return s != nil && t.Service.bound(t) && s.Controller == t.Profile.Operator &&
+		s.Candidate == t.Candidate.Head && s.Tests == t.Doc.TestHash && s.Material == t.Service.Material &&
+		s.Manifest == t.Service.Manifest && s.Config == t.Service.Config && s.Archive == t.Service.Archive && s.Executable == t.Service.Executable
 }
 
 func archivedChecks(raw, rev string) (*hostedBundle, error) {
@@ -100,7 +143,7 @@ func archivedChecks(raw, rev string) (*hostedBundle, error) {
 		return nil, domain.ErrCorrupt
 	}
 	for _, job := range b.Qualification.Jobs {
-		if job.Name == "arm-validation" && b.Task.valid(rev, b.Qualification.Run, b.Qualification.Attempt, job.Completed) {
+		if job.Name == "arm-validation" && b.Task.valid(rev, b.Qualification.Run, b.Qualification.Attempt, job.Completed) && b.Service.valid(b.Task, job.Completed) {
 			return &b, nil
 		}
 	}
@@ -145,6 +188,8 @@ type Delivery struct {
 	ImageJob        int64           `json:"image_job,omitempty"`
 	Check           *containerCheck `json:"matched_check,omitempty"`
 	ImageState      string          `json:"image_state"`
+	ServiceState    string          `json:"service_image_state"`
+	Service         *serviceCheck   `json:"matched_service,omitempty"`
 	Authorization   bool            `json:"cloud_authorized"`
 	Budget          int             `json:"cloud_budget_usd"`
 	Blocks          []string        `json:"blocks"`
@@ -165,8 +210,15 @@ func delivery(t Ticket, b *hostedBundle) (Delivery, error) {
 		return Delivery{}, domain.ErrCorrupt
 	}
 	d := Delivery{Mode: "offline", Controller: t.Profile.Operator, InputDigest: domain.Hash(inputs), CheckTemplate: "sha256:" + sums[0],
-		ServiceTemplate: "sha256:" + sums[2], Purpose: "acceptance-only", Estimate: illustrativeCost(), ImageState: "pending",
-		Blocks: []string{"aws_identity", "private_network", "approved_total", "ecr_publication", "account_diff", "release_decision", "previous_healthy_digest", "service_image"}}
+		ServiceTemplate: "sha256:" + sums[2], Purpose: "acceptance-only", Estimate: illustrativeCost(), ImageState: "pending", ServiceState: "pending",
+		Blocks: []string{"aws_identity", "private_network", "effective_iam", "approved_total", "immutable_repository", "current_scan", "ecr_publication", "account_diff", "release_decision", "previous_healthy_digest", "independent_health"}}
+	if t.Service == nil {
+		d.Blocks = append(d.Blocks, "service_image")
+	} else if !t.Service.bound(t) {
+		return Delivery{}, domain.ErrCorrupt
+	} else {
+		d.ServiceState = "unscanned"
+	}
 	if t.Image != nil {
 		if !t.Image.bound(t) || !domain.Digest(t.Package) {
 			return Delivery{}, domain.ErrCorrupt
@@ -184,6 +236,13 @@ func delivery(t Ticket, b *hostedBundle) (Delivery, error) {
 				d.ImageJob = j.ID
 			case "template":
 				d.TemplateJob = j.ID
+			}
+		}
+		if t.Service != nil && b.Service != nil {
+			d.ServiceState = "different_artifact"
+			if b.Task.matches(t) && b.Service.matches(t) {
+				d.Service = b.Service
+				d.ServiceState = "archived_match"
 			}
 		}
 		if t.Image != nil {

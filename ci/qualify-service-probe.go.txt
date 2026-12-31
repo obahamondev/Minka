@@ -1,0 +1,46 @@
+// This isolated black-box probe is compiled separately from the application.
+// Its expected responses are fixed by the qualification job, not by the image.
+package main
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"time"
+)
+
+func main() {
+	client := http.Client{
+		Transport:     &http.Transport{DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 4096},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
+	defer cancel()
+	for _, check := range []struct {
+		method, path string
+		status       int
+	}{{"GET", "/pulse", 200}, {"POST", "/pulse", 405}, {"GET", "/pulse/missing", 404}} {
+		req, err := http.NewRequestWithContext(ctx, check.method, "http://127.0.0.1:8080"+check.path, nil)
+		if err != nil {
+			os.Exit(2)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			os.Exit(3)
+		}
+		b, err := io.ReadAll(io.LimitReader(res.Body, 2048))
+		res.Body.Close()
+		if err != nil || len(b) >= 2048 || res.StatusCode != check.status {
+			os.Exit(4)
+		}
+		if check.status == 200 && (string(b) != "{\"status\":\"healthy\"}\n" || res.Header.Get("Content-Type") != "application/json" || res.Header.Get("Cache-Control") != "no-store") {
+			os.Exit(5)
+		}
+		if check.status == 405 && res.Header.Get("Allow") != "GET" {
+			os.Exit(6)
+		}
+		fmt.Println(check.method, check.path, res.StatusCode)
+	}
+}

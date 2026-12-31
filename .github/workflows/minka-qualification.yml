@@ -105,6 +105,22 @@ jobs:
             ${{ runner.temp }}/arm-validation/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
+      - name: Inspect and probe the isolated ARM64 service by digest
+        run: bash ci/qualify-service.sh
+      - name: Preserve service health, inventory and scan without executable content
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: service-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/arm-service/manifest.json
+            ${{ runner.temp }}/arm-service/config.json
+            ${{ runner.temp }}/arm-service/service.json
+            ${{ runner.temp }}/arm-service/scan.json
+            ${{ runner.temp }}/arm-service/checks.log
+            ${{ runner.temp }}/arm-service/service.cdx.json
+            ${{ runner.temp }}/arm-service/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
   image:
     if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
     runs-on: ubuntu-24.04

@@ -35,7 +35,7 @@ func (e *engine) presentationReceipt(ctx context.Context, w io.Writer, diagnosti
 	c := &change{j: e.j, tx: tx}
 	if t.Stage != stopped || t.Profile != e.j.profile || t.Problem != "" || !t.Launch.Closed ||
 		!loopback(t.Launch.Address) || len(t.Launch.Checks) != 3 || c.validArchive(t) != nil ||
-		!t.Image.bound(t) || c.verifyRelease(t) != nil || e.j.decision(tx, t, t.Release, staged) != nil {
+		!t.Image.bound(t) || !t.Service.bound(t) || c.verifyRelease(t) != nil || e.j.decision(tx, t, t.Release, staged) != nil {
 		return domain.ErrCorrupt
 	}
 	events, err := e.j.history(tx, t.ID)
@@ -61,7 +61,7 @@ func (e *engine) presentationReceipt(ctx context.Context, w io.Writer, diagnosti
 		}
 		hooks = source.Hooks
 	}
-	if e.j.hosted != nil && (plan.Check == nil || hooks != 1) {
+	if e.j.hosted != nil && (plan.Check == nil || plan.Service == nil || hooks != 1) {
 		return domain.ErrCorrupt
 	}
 	return json.NewEncoder(w).Encode(map[string]any{

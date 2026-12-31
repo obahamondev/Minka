@@ -16,6 +16,7 @@ import "embed"
 //go:embed desktop/GitHub.command desktop/reader.py ci/check-reader.py
 //go:embed .github/workflows/minka-vercel-catalog.yml ci/catalog-release.py cmd/minka-catalog/check_smoke.go
 //go:embed .github/workflows/minka-qualification.yml ci/qualify-image.sh ci/qualify-cdk.sh ci/qualify-template.go.txt ci/qualify-scan.sh ci/qualify-arm.sh
+//go:embed ci/qualify-service.sh ci/qualify-service-probe.go.txt
 //go:embed Dockerfile .dockerignore ci/prepare-operator.sh frontend/scripts/bundle.mjs ci/qualify-cdk.sha256 ci/qualify-plans.sha256
 //go:embed ci/plans/review-CHECK.template.json ci/plans/review-SERVICE.template.json
 var integrationFiles embed.FS

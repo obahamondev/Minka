@@ -55,7 +55,9 @@ done
 "$out/bin/minka" local -inspect > "$out/evidence.json"
 if [[ -n "$archive" ]]; then
   node -e 'const doc=JSON.parse(require("node:fs").readFileSync(process.argv[1]))
-  if(doc.qualification?.SHA!==process.argv[2]||!doc.validation?.manifest||doc.live_verified!==false||doc.cloud_authorized!==false)process.exit(1)' "$out/evidence.json" "$sha"
+  if(doc.qualification?.SHA!==process.argv[2]||!doc.validation?.manifest||
+     !doc.service?.manifest||doc.service.manifest===doc.validation.manifest||doc.service?.stopped!==true||
+     doc.service?.network!=="none"||doc.service?.release_authorized!==false||doc.live_verified!==false||doc.cloud_authorized!==false)process.exit(1)' "$out/evidence.json" "$sha"
 fi
 node -e '
  const v=JSON.parse(require("node:fs").readFileSync(process.argv[1]))
