@@ -29,6 +29,12 @@ func (c *LocalCheckout) ValidationBinary(ctx context.Context, pin Candidate, ite
 	}
 	// Always use a named file list. Never discover packages via a supplied module.
 	args := []string{"test", "-c", "-p=2", "-trimpath", "-buildvcs=false", "-mod=readonly", "-ldflags=-s -w -buildid=", "-o", "verify", "main.go", "acceptance_test.go"}
+	return c.staticARM(ctx, pin, args, "verify", path, tests)
+}
+
+// Only controller-defined argument lists and an already verified checkout
+// reach this compiler. Check the inputs again before accepting the static ELF.
+func (c *LocalCheckout) staticARM(ctx context.Context, pin Candidate, args []string, output, path string, input []byte) (Receipt, []byte, error) {
 	cmd, err := c.r.tool(ctx, "go", args...)
 	if err != nil {
 		return Receipt{}, nil, err
@@ -46,10 +52,10 @@ func (c *LocalCheckout) ValidationBinary(ctx context.Context, pin Candidate, ite
 		return rec, nil, err
 	}
 	checked, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(checked, tests) {
+	if err != nil || !bytes.Equal(checked, input) {
 		return rec, nil, domain.ErrCorrupt
 	}
-	b, err := os.ReadFile(filepath.Join(c.r.Dir, "verify"))
+	b, err := os.ReadFile(filepath.Join(c.r.Dir, output))
 	if err != nil || len(b) < 1000 || len(b) > 32<<20 {
 		return rec, nil, domain.ErrCorrupt
 	}
