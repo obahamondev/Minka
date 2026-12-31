@@ -244,8 +244,16 @@ function showTests() {
               )
             }}
           </p>
-          <h2>{{ choices.find((c) => c[0] === design)?.[1] }}</h2>
-          <small v-if="lang === 'es'">Documento original en inglés · El ZIP incluye el lector en español.</small>
+          <div class="lr-between lr-reading-heading">
+            <h2>{{ choices.find((c) => c[0] === design)?.[1] }}</h2>
+            <button v-if="entry.current" type="button" data-ui="reader-decision" class="lr-link"
+              @click="emit('decision')">
+              <ShieldCheck :size="15" aria-hidden="true" />
+              {{ tr('Decision', 'Decisión') }} · {{ t.id }} · r{{ t.revision }}
+              <ArrowRight :size="14" aria-hidden="true" />
+            </button>
+          </div>
+          <small v-if="lang === 'es'">Documento original en inglés. El ZIP incluye el lector en español.</small>
           <small v-if="design === 'technical'" data-ui="spec-budget">
             {{ tr(
               'Limits below are design assumptions. Observed usage is shown separately. This local template makes no model calls.',

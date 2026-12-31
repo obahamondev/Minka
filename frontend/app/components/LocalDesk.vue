@@ -830,9 +830,10 @@ Cache-Control: no-store
                 }"
               >
                 <div class="lr-between">
-                  <span class="lr-kicker">{{
-                    work ? tr('Running', 'En ejecución') : tr('Decision & status', 'Decisión y estado')
-                  }}</span>
+                  <span class="lr-kicker mono" data-ui="decision-identity">
+                    <span class="sr-only">{{ tr('Decision for', 'Decisión de') }}</span>
+                    {{ ticket.id }} · r{{ ticket.revision }} · v{{ ticket.version }}
+                  </span>
                   <time v-if="deadline && (state === 'live' || state.startsWith('awaiting'))" class="lr-group mono"
                     ><Clock3 :size="14" />{{ countdown }}</time
                   >
