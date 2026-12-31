@@ -219,7 +219,7 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 			return raw, nil
 		}
 		return object(tx, t.Package)
-	case "evidence.json", "aws-review.json", "aws-review.zip":
+	case "evidence.json", "aws-review.json", "aws-review.zip", "cd-receipt.json":
 		events, err := j.history(tx, id)
 		if err != nil {
 			return nil, err
@@ -252,7 +252,8 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 			}
 			plan = &d
 		}
-		evidence, err := json.MarshalIndent(exportEvidence{Profile, t, events[:version], usage(), evidenceScope(), plan}, "", "  ")
+		doc := exportEvidence{Profile, t, events[:version], usage(), evidenceScope(), plan}
+		evidence, err := json.MarshalIndent(doc, "", "  ")
 		if err != nil || name == "evidence.json" {
 			return evidence, err
 		}
@@ -264,6 +265,14 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 		// selected head, in the same SQLite snapshot as the two documents.
 		if len(events) != version {
 			return nil, domain.ErrStale
+		}
+		if name == "cd-receipt.json" {
+			// cloudReview already verified the SERVICE archive from this transaction.
+			validated, _, err := verifyDocuments(doc, evidence, review, domain.Hash(review), j.profile.Operator)
+			if err != nil {
+				return nil, err
+			}
+			return projectCD(doc, validated)
 		}
 		return evidenceZip(map[string][]byte{"aws-review.json": review, "evidence.json": evidence})
 	}

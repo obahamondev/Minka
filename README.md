@@ -47,6 +47,8 @@ bash desktop/build.sh "$out" "$GO_ARCHIVE"
 bash "$out"/Minka-Mac-*/Start.command --check
 ```
 
+Try the [ticket-to-delivery rehearsal](docs/delivery-rehearsal.md). A synthetic ticket goes through two local roles, a real Go build, independent QA, a private HTTP service and a verified stop. The same service archive then exercises five in-memory ECR and ECS paths. The inspector and CLI verify the same receipt. Cloud delivery stays disabled.
+
 The [local profile](docs/specs/local-execution.md) has no provider credentials or model calls. Both sessions are controlled by one operator. Live tracker authorization belongs to the [authenticated console](docs/provider-setup.md). The historical portable pilot and strict worker have distinct trust boundaries.
 
 ## Inspect a proposed design

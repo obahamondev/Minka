@@ -12,6 +12,8 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.4
 	github.com/aws/aws-sdk-go-v2/service/secretsmanager v1.53.4
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.4
+	github.com/go-jose/go-jose/v4 v4.1.8
+	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/obahamondev/Minka v0.0.0
 )
 

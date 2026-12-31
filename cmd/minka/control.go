@@ -22,6 +22,8 @@ import (
 const help = `minka version
 minka local -state PRIVATE_DIR [-handoff NEW_PRIVATE_FILE | -presentation-check]
 minka aws plan -review SHA256 [-service SERVICE.oci.tar] < aws-review.zip
+minka aws status -review SHA256 -service SERVICE.oci.tar < aws-review.zip
+minka aws verify -review SHA256 -receipt SHA256 -service SERVICE.oci.tar < aws-review.zip
 minka aws apply -review SHA256 -plan SHA256 [-service SERVICE.oci.tar] < aws-review.zip
   Offline integrity review only. Local apply always returns a denial receipt.
 minka list|tick|recover [-state DIR]

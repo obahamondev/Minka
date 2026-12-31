@@ -73,7 +73,31 @@ func assertOfflinePlan(t *testing.T, j *journal, current Ticket, pin string, dow
 	run([]string{"plan", "-review", domain.Hash(nil)}, raw, controller, domain.ErrCorrupt)
 	run(plan, append(bytes.Clone(raw), 0), controller, domain.ErrCorrupt)
 	run(plan, raw[:len(raw)/2], controller, domain.ErrCorrupt)
+	receipt := download("cd-receipt.json")
+	var r cdReceipt
+	if domain.Strict(receipt, &r) != nil || r.Deployed || r.CloudAuthorized || r.AWSRequests != 0 || r.Plan.Review != pin || !r.Plan.BytesChecked ||
+		r.QAPassed != 3 || r.LocalStage != current.Stage || r.Rollback != (current.Stage == stopped) || r.Closed != current.Launch.Closed {
+		t.Fatal("projection disagrees with journal")
+	}
+	path := filepath.Join(t.TempDir(), "current.tar")
+	if err := os.WriteFile(path, download("service.oci.tar"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	status := []string{"status", "-review", pin, "-service", path}
+	confirm := []string{"verify", "-review", pin, "-receipt", domain.Hash(receipt), "-service", path}
+	for _, op := range [][]string{status, confirm} {
+		if !bytes.Equal(receipt, run(op, raw, controller, nil)) {
+			t.Fatal("receipt differs across operator and UI")
+		}
+	}
+	confirm[4] = pin
+	run(confirm, raw, controller, domain.ErrStale)
+	run(status[:3], raw, controller, domain.ErrInvalid)
+	run(status, raw, current.Candidate.Head, domain.ErrCorrupt)
 	if current.Release != nil {
+		if len(r.HTTP) != 3 || r.Release == "" || !r.Rollback {
+			t.Fatal("missing local service evidence")
+		}
 		return
 	}
 
@@ -129,6 +153,7 @@ func assertOfflinePlan(t *testing.T, j *journal, current Ticket, pin string, dow
 	}
 	withImage := append(slices.Clone(plan), "-service", name)
 	write(download("validation.oci.tar"))
+	run([]string{"status", "-review", pin, "-service", name}, raw, controller, domain.ErrCorrupt)
 	run(withImage, raw, controller, domain.ErrCorrupt)
 	archive := download("service.oci.tar")
 	write(archive)

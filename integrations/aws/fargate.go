@@ -105,10 +105,19 @@ func sameNetwork(active, want *ecs.NetworkConfiguration) bool {
 // A steady count can still describe a deployment that failed or rolled back.
 // Require the single primary to have completed with the reported task revision.
 func stableService(s ecs.Service, d release.Destination) bool {
+	return serviceInMode(s, d, 1, true)
+}
+
+// Observation only. The upgrade path always requires one healthy predecessor
+// and the rollback circuit. A cold service is never a predecessor.
+func serviceInMode(s ecs.Service, d release.Destination, desired int32, rollback bool) bool {
+	if desired != 0 && desired != 1 || desired == 0 && rollback {
+		return false
+	}
 	if aws.ToString(s.ServiceArn) != d.Resource || aws.ToString(s.ClusterArn) != ecsPrefix(d)+"cluster/"+d.Slot ||
 		aws.ToString(s.Status) != "ACTIVE" || !taskIn(d, aws.ToString(s.TaskDefinition)) ||
 		s.LaunchType != ecs.LaunchTypeFargate || aws.ToString(s.PlatformVersion) != "1.4.0" ||
-		s.EnableExecuteCommand || s.PendingCount != 0 || s.DesiredCount != 1 || s.RunningCount != 1 ||
+		s.EnableExecuteCommand || s.PendingCount != 0 || s.DesiredCount != desired || s.RunningCount != desired ||
 		len(s.Deployments) != 1 || s.NetworkConfiguration == nil || s.NetworkConfiguration.AwsvpcConfiguration == nil ||
 		s.DeploymentController == nil || s.DeploymentController.Type != ecs.DeploymentControllerTypeEcs ||
 		s.DeploymentConfiguration == nil || s.DeploymentConfiguration.DeploymentCircuitBreaker == nil ||
@@ -131,12 +140,12 @@ func stableService(s ecs.Service, d release.Destination) bool {
 	return network.AssignPublicIp == ecs.AssignPublicIpDisabled && len(network.Subnets) == 2 &&
 		subnetID.MatchString(network.Subnets[0]) && subnetID.MatchString(network.Subnets[1]) &&
 		network.Subnets[0] != network.Subnets[1] && len(network.SecurityGroups) == 1 && groupID.MatchString(network.SecurityGroups[0]) &&
-		guard.Enable && guard.Rollback && lb.AdvancedConfiguration == nil && lb.LoadBalancerName == nil &&
+		guard.Enable && guard.Rollback == rollback && lb.AdvancedConfiguration == nil && lb.LoadBalancerName == nil &&
 		aws.ToString(lb.ContainerName) == d.Container &&
 		aws.ToInt32(lb.ContainerPort) == 8080 && bound && targetGroup.MatchString(group) &&
 		aws.ToString(primary.Status) == "PRIMARY" && primary.RolloutState == ecs.DeploymentRolloutStateCompleted &&
 		aws.ToString(primary.TaskDefinition) == aws.ToString(s.TaskDefinition) &&
-		primary.DesiredCount == 1 && primary.RunningCount == 1 && primary.PendingCount == 0 && primary.FailedTasks == 0 &&
+		primary.DesiredCount == desired && primary.RunningCount == desired && primary.PendingCount == 0 && primary.FailedTasks == 0 &&
 		primary.LaunchType == s.LaunchType && aws.ToString(primary.PlatformVersion) == aws.ToString(s.PlatformVersion) &&
 		sameNetwork(primary.NetworkConfiguration, s.NetworkConfiguration) &&
 		len(primary.CapacityProviderStrategy)+len(primary.ServiceConnectResources)+len(primary.VolumeConfigurations)+len(primary.VpcLatticeConfigurations) == 0 &&

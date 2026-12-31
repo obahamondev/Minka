@@ -296,6 +296,20 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
       >
         <Download :size="16" />{{ tr('Plan and evidence', 'Plan y evidencia') }} · ZIP
       </a>
+      <template v-if="report.cd">
+        <a class="lr-link" data-artifact="cd-receipt.json" :href="download('cd-receipt.json')" download="cd-receipt.json">
+          <Download :size="16" />{{ tr('Local release receipt', 'Recibo de entrega local') }} · JSON
+        </a>
+        <p data-ui="cd-status">
+          {{ t.id }} · r{{ t.revision }} · QA 3/3
+          <template v-if="report.cd.codes.length"> · HTTP {{ report.cd.codes.join(' / ') }}</template>
+          · {{ report.cd.rollback ? tr('Local rollback verified', 'Reversión local verificada')
+            : report.cd.closed ? tr('Local service stopped', 'Servicio local detenido')
+            : tr('Local snapshot', 'Estado local') }}
+        </p>
+        <p>{{ tr('AWS blocked. Verify a current scan and SBOM for this service before a separate release review.',
+          'AWS bloqueado. Verifica el escaneo vigente y el SBOM de este servicio antes de solicitar una aprobación de entrega independiente.') }}</p>
+      </template>
       <p>{{ tr('Includes the event history. Share the review hash separately.',
         'Incluye el historial. Comparte la huella de la revisión por separado.') }}</p>
       <details class="lr-proof">
@@ -303,6 +317,10 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
         <p>{{ tr('Minka has already compared the plans here. Only the separate CLI kit for this same revision uses this command.',
           'Minka ya comparó los planes aquí. Este comando se usa solo con el kit de consola separado de la misma revisión.') }}</p>
         <code data-ui="handoff-command" tabindex="0">./bin/minka aws plan -review {{ report.digest }} -service "$HOME/Downloads/Minka-service.oci.tar" &lt; "$HOME/Downloads/Minka-aws-review.zip"</code>
+        <template v-if="report.cd">
+          <p>{{ tr('Verify this receipt against the original plan and image.', 'Compara el recibo con el plan y la imagen originales.') }}</p>
+          <code data-ui="cd-verify" tabindex="0">./bin/minka aws verify -review {{ report.digest }} -receipt {{ report.cd.digest }} -service "$HOME/Downloads/Minka-service.oci.tar" &lt; "$HOME/Downloads/Minka-aws-review.zip"</code>
+        </template>
       </details>
     </div>
     <details v-if="selected && report" class="lr-proof">

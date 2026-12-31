@@ -138,8 +138,15 @@ func (x exportEvidence) verifyHistory() bool {
 
 func verifyHandoff(r io.Reader, pin, rev string) (offlinePlan, *ServiceImage, error) {
 	doc, body, review, err := readHandoff(r, pin)
-	bad := func() (offlinePlan, *ServiceImage, error) { return offlinePlan{}, nil, domain.ErrCorrupt }
 	if err != nil {
+		return offlinePlan{}, nil, err
+	}
+	return verifyDocuments(doc, body, review, pin, rev)
+}
+
+func verifyDocuments(doc exportEvidence, body, review []byte, pin, rev string) (offlinePlan, *ServiceImage, error) {
+	bad := func() (offlinePlan, *ServiceImage, error) { return offlinePlan{}, nil, domain.ErrCorrupt }
+	if domain.Hash(review) != pin {
 		return bad()
 	}
 	t := doc.Ticket
@@ -221,6 +228,9 @@ func AWSCommand(args []string, in io.Reader, out io.Writer) error {
 }
 
 func offlineAWS(args []string, in io.Reader, out io.Writer, rev string) error {
+	if len(args) > 0 && (args[0] == "status" || args[0] == "verify") {
+		return cdCommand(args, in, out, rev)
+	}
 	if len(args) < 3 || (args[0] != "plan" && args[0] != "apply") || args[1] != "-review" || !domain.Digest(args[2]) {
 		return domain.ErrInvalid
 	}

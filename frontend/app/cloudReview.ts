@@ -161,5 +161,47 @@ export async function verifyCloudReview(
     throw Error('wrong_revision')
   await checkTarget(entry, x.check, false)
   await checkTarget(entry, x.service, true)
-  return { digest, evidence, check: x.check, service: x.service }
+  const cd = t.service_image
+    ? await readCD(entry, download('cd-receipt.json'), signal, digest, evidence)
+    : undefined
+  return { digest, evidence, check: x.check, service: x.service, cd }
+}
+
+// Check the receipt against the selected revision, not the latest event on a
+// different tab. Its digest is a comparison pin, never an AWS credential.
+async function readCD(entry: Entry, url: string, signal: AbortSignal, review: string, evidence: string) {
+  const t = entry.ticket
+  if (!url.endsWith(`/artifacts/${t.id}/${t.version}/${entry.subject}/cd-receipt.json`))
+    throw Error('wrong_ticket')
+  const { digest, doc } = await readPinnedJSON(url, signal)
+  const r = doc as {
+    schema: string; status: string; synthetic: boolean; cloud_authorized: boolean; deployed: boolean
+    aws_requests: number; plan: Record<string, unknown>; plan_sha256: string; qa_passed: number
+    build_sha256: string; qa_sha256: string; design_decision_sha256: string; local_release_decision_sha256?: string
+    local_stage: string; local_http: number[]; local_closed: boolean; local_rollback_verified: boolean
+  }
+  const p = r.plan
+  const key = (v: unknown) => hashBytes(new TextEncoder().encode(JSON.stringify([v])).buffer)
+  const last = entry.events[t.version - 1]
+  const codes = t.launch.checks?.map((check) => check.status) ?? []
+  const rollback = t.launch.closed && codes.length === 3 && last?.action === 'rollback_checked'
+  if (
+    r.schema !== 'minka.cd.local.v1' || r.status !== 'offline_blocked' || r.synthetic !== true ||
+    r.deployed !== false || r.cloud_authorized !== false || r.aws_requests !== 0 || r.qa_passed !== 3 ||
+    r.build_sha256 !== await key(t.build) || r.qa_sha256 !== await key(t.qa) ||
+    r.design_decision_sha256 !== await key(t.approval) ||
+    r.local_release_decision_sha256 !== (t.release ? await key(t.release) : undefined) ||
+    r.local_stage !== t.stage || !same(r.local_http, codes) || r.local_closed !== t.launch.closed ||
+    r.local_rollback_verified !== rollback || p.ticket !== t.id || p.revision !== t.revision ||
+    p.version !== t.version || p.event !== last?.hash || p.controller !== t.profile.operator ||
+    p.review_sha256 !== review || p.evidence_sha256 !== evidence || p.candidate !== t.candidate?.Head ||
+    p.design_sha256 !== t.design.manifest || p.tests_sha256 !== t.design.test_hash || p.package_sha256 !== t.package ||
+    p.service_bytes_verified !== true || p.service_digest !== t.service_image?.manifest ||
+    p.service_archive_sha256 !== t.service_image?.archive || p.acceptance_only_digest !== t.validation_image?.manifest ||
+    p.service_template_sha256 !== entry.delivery?.service_template || p.service_health_path !== t.design.draft.path ||
+    p.permitted_cloud_budget_usd !== 0 || p.total_cost_usd !== null || !same(p.blocked_by, releaseGates(true, true)) ||
+    r.plan_sha256 !== (await hashBytes(new TextEncoder().encode(JSON.stringify(p)).buffer))
+  )
+    throw Error('wrong_revision')
+  return { digest, codes, rollback, closed: t.launch.closed }
 }

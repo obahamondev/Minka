@@ -195,6 +195,36 @@ func TestECRLostAcknowledgement(t *testing.T) {
 		t.Fatal("later readback issued another write", err)
 	}
 }
+
+const taskResponse = `{"taskDefinition":{
+		"taskDefinitionArn":%q,"status":"ACTIVE","requiresCompatibilities":["FARGATE"],
+		"networkMode":"awsvpc","cpu":"256","memory":"512",
+		"executionRoleArn":"arn:aws:iam::000000000000:role/minka-review",
+		"runtimePlatform":{"cpuArchitecture":"ARM64","operatingSystemFamily":"LINUX"},
+		"containerDefinitions":[{"name":"api","image":%q,"user":"65532:65532",
+			"essential":true,"readonlyRootFilesystem":true,"privileged":false,
+			"linuxParameters":{"capabilities":{"drop":["ALL"]}},
+			"healthCheck":{"command":["CMD","/service","check"],"interval":15,"timeout":4,"retries":3,"startPeriod":15},
+			"portMappings":[{"containerPort":8080,"protocol":"tcp"}],
+			"logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":"/minka/review/service","awslogs-region":"us-east-1","awslogs-stream-prefix":"LAB-1","mode":"non-blocking","max-buffer-size":"4m"}}
+		}]}}`
+
+const primaryResponse = `{"services":[{"serviceArn":%q,"status":"ACTIVE","taskDefinition":%q,
+		"clusterArn":"arn:aws:ecs:us-east-1:000000000000:cluster/test","desiredCount":1,"runningCount":1,
+		"launchType":"FARGATE","platformVersion":"1.4.0","enableExecuteCommand":false,
+		"networkConfiguration":{"awsvpcConfiguration":{"assignPublicIp":"DISABLED",
+			"securityGroups":["sg-00000000000000000"],"subnets":["subnet-00000000000000000","subnet-11111111111111111"]}},
+		"loadBalancers":[{"containerName":"api","containerPort":8080,"targetGroupArn":"arn:aws:elasticloadbalancing:us-east-1:000000000000:targetgroup/minka-test/0000000000000000"}],
+		"schedulingStrategy":"REPLICA","propagateTags":"TASK_DEFINITION","healthCheckGracePeriodSeconds":45,
+        "deploymentController":{"type":"ECS"},"deploymentConfiguration":{"minimumHealthyPercent":100,"maximumPercent":200,"strategy":"ROLLING","deploymentCircuitBreaker":{"enable":true,"rollback":true}},
+		"deployments":[{"status":"PRIMARY","rolloutState":"COMPLETED","taskDefinition":%q,"desiredCount":1,"runningCount":1,
+            "launchType":"FARGATE","platformVersion":"1.4.0","networkConfiguration":{"awsvpcConfiguration":{"assignPublicIp":"DISABLED",
+            "securityGroups":["sg-00000000000000000"],"subnets":["subnet-11111111111111111","subnet-00000000000000000"]}}}]}]}`
+
+const runningResponse = `{"tasks":[{"taskArn":%q,"clusterArn":"arn:aws:ecs:us-east-1:000000000000:cluster/test","group":"service:sample",
+      "taskDefinitionArn":%q,"launchType":"FARGATE","platformVersion":"1.4.0","lastStatus":"RUNNING","desiredStatus":"RUNNING",
+      "healthStatus":"HEALTHY","containers":[{"taskArn":%q,"name":"api","image":%q,"imageDigest":%q,"lastStatus":"RUNNING","healthStatus":"HEALTHY"}]}]}`
+
 func TestECSRevision(t *testing.T) {
 	dest := release.Destination{Account: "000000000000", Region: "us-east-1", Resource: "arn:aws:ecs:us-east-1:000000000000:service/test/sample", Slot: "test", Container: "api", ProbeURL: "https://example.invalid/check"}
 	task := "arn:aws:ecs:us-east-1:000000000000:task-definition/demo:8"
@@ -211,35 +241,12 @@ func TestECSRevision(t *testing.T) {
 	}
 	v := release.Binding{Destination: dest, Plan: plan, Revision: task}
 	current := strings.TrimSuffix(task, ":8") + ":7"
-	sampleTask := fmt.Sprintf(`{"taskDefinition":{
-		"taskDefinitionArn":%q,"status":"ACTIVE","requiresCompatibilities":["FARGATE"],
-		"networkMode":"awsvpc","cpu":"256","memory":"512",
-		"executionRoleArn":"arn:aws:iam::000000000000:role/minka-review",
-		"runtimePlatform":{"cpuArchitecture":"ARM64","operatingSystemFamily":"LINUX"},
-		"containerDefinitions":[{"name":"api","image":%q,"user":"65532:65532",
-			"essential":true,"readonlyRootFilesystem":true,"privileged":false,
-			"linuxParameters":{"capabilities":{"drop":["ALL"]}},
-			"healthCheck":{"command":["CMD","/service","check"],"interval":15,"timeout":4,"retries":3,"startPeriod":15},
-			"portMappings":[{"containerPort":8080,"protocol":"tcp"}],
-			"logConfiguration":{"logDriver":"awslogs","options":{"awslogs-group":"/minka/review/service","awslogs-region":"us-east-1","awslogs-stream-prefix":"LAB-1","mode":"non-blocking","max-buffer-size":"4m"}}
-		}]}}`, task, a.RegistryRef)
-	sampleService := `{"services":[{"serviceArn":%q,"status":"ACTIVE","taskDefinition":%q,
-		"clusterArn":"arn:aws:ecs:us-east-1:000000000000:cluster/test","desiredCount":1,"runningCount":1,
-		"launchType":"FARGATE","platformVersion":"1.4.0","enableExecuteCommand":false,
-		"networkConfiguration":{"awsvpcConfiguration":{"assignPublicIp":"DISABLED",
-			"securityGroups":["sg-00000000000000000"],"subnets":["subnet-00000000000000000","subnet-11111111111111111"]}},
-		"loadBalancers":[{"containerName":"api","containerPort":8080,"targetGroupArn":"arn:aws:elasticloadbalancing:us-east-1:000000000000:targetgroup/minka-test/0000000000000000"}],
-		"schedulingStrategy":"REPLICA","propagateTags":"TASK_DEFINITION","healthCheckGracePeriodSeconds":45,
-        "deploymentController":{"type":"ECS"},"deploymentConfiguration":{"minimumHealthyPercent":100,"maximumPercent":200,"strategy":"ROLLING","deploymentCircuitBreaker":{"enable":true,"rollback":true}},
-		"deployments":[{"status":"PRIMARY","rolloutState":"COMPLETED","taskDefinition":%q,"desiredCount":1,"runningCount":1,
-            "launchType":"FARGATE","platformVersion":"1.4.0","networkConfiguration":{"awsvpcConfiguration":{"assignPublicIp":"DISABLED",
-            "securityGroups":["sg-00000000000000000"],"subnets":["subnet-11111111111111111","subnet-00000000000000000"]}}}]}]}`
+	sampleTask := fmt.Sprintf(taskResponse, task, a.RegistryRef)
+	sampleService := primaryResponse
 	describedTask, describedService := sampleTask, sampleService
 	taskARN := ecsPrefix(dest) + "task/test/" + strings.Repeat("c", 32)
 	listed := fmt.Sprintf(`{"taskArns":[%q]}`, taskARN)
-	healthy := fmt.Sprintf(`{"tasks":[{"taskArn":%q,"clusterArn":"arn:aws:ecs:us-east-1:000000000000:cluster/test","group":"service:sample",
-      "taskDefinitionArn":%q,"launchType":"FARGATE","platformVersion":"1.4.0","lastStatus":"RUNNING","desiredStatus":"RUNNING",
-      "healthStatus":"HEALTHY","containers":[{"taskArn":%q,"name":"api","image":%q,"imageDigest":%q,"lastStatus":"RUNNING","healthStatus":"HEALTHY"}]}]}`, taskARN, task, taskARN, a.RegistryRef, digest)
+	healthy := fmt.Sprintf(runningResponse, taskARN, task, taskARN, a.RegistryRef, digest)
 	running := healthy
 	oldTask, oldDigest := current, domain.Key("old")
 	initial := strings.ReplaceAll(strings.ReplaceAll(healthy, task, oldTask), digest, oldDigest)

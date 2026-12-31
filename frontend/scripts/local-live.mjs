@@ -471,6 +471,16 @@ export async function localJourney(bin, out) {
     const args = ['-review', sha(bytes)]
     const imageArgs = ['-service', 'service.oci.tar']
     const decision = runAWS(['plan', ...args, ...imageArgs], 0)
+    const cdBytes = await download(a, 'cd-receipt.json')
+    const cd = JSON.parse(cdBytes.toString())
+    await expect(ui(a, 'cd-status')).toContainText('QA 3/3')
+    await expect(ui(a, 'cd-verify')).toContainText(sha(cdBytes))
+    assert.deepEqual(cd, runAWS(['status', ...args, ...imageArgs], 0))
+    assert.deepEqual(cd, runAWS(['verify', ...args, '-receipt', sha(cdBytes), ...imageArgs], 0))
+    assert.equal(runAWS(['verify', ...args, '-receipt', sha(handoff), ...imageArgs], 1), null)
+    assert.equal(cd.plan_sha256, decision.plan_sha256)
+    assert.equal(cd.deployed, false)
+    assert.equal(cd.aws_requests, 0)
     assert.equal(decision.status, 'offline_blocked')
     assert.equal(decision.plan.controller, revision.commit)
     assert.equal(decision.plan.candidate, receipt.ticket.candidate.Head)
@@ -619,6 +629,7 @@ export async function localJourney(bin, out) {
     await expect(ui(c, 'cloud-recovery')).toContainText('Sin release anterior')
     await expect(ui(c, 'cloud-status')).toContainText('Sin desplegar')
     await expect(c.locator('[data-artifact="aws-review.zip"]')).toBeVisible()
+    await expect(ui(c, 'cd-status')).toContainText('HTTP 200 / 405 / 404')
     log.releaseContrast.mobile = await receiptContrast(c, 'release')
     await observe(c, 'local-plan-mobile-es')
     await ui(c, 'rollback').click()
@@ -826,6 +837,7 @@ export async function localJourney(bin, out) {
       await mkdir(example, { mode: 0o700 })
       for (const [file, content] of [
         ['Minka-aws-review.zip', handoff],
+        ['cd-receipt.json', cdBytes],
         ['Minka-service.oci.tar', serviceBytes],
         ['plan.json', JSON.stringify(decision, null, 2) + '\n'],
         ['denied.json', JSON.stringify(denied, null, 2) + '\n'],

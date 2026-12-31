@@ -45,8 +45,8 @@ func (r WriteReview) Subject() string {
 		r.CostMicros, r.LimitMicros, r.ApprovedAt, r.Expires, r.ScanExpires, r.QuoteExpires, r.StopBy, r.PeakTasks, r.Watchdog)
 }
 
-func (r *WriteReview) consume(ctx context.Context, i WriteIntent, p *release.Profile) error {
-	if r == nil || r.Consume == nil || r.Intent != i || !domain.Digest(i.Operation) || !domain.SHA(i.Candidate) ||
+func (r *WriteReview) validFor(i WriteIntent, p *release.Profile) error {
+	if r == nil || r.Intent != i || !domain.Digest(i.Operation) || !domain.SHA(i.Candidate) ||
 		!domain.Digest(i.Digest) || !domain.Digest(i.Artifact) || !domain.Digest(i.Destination) ||
 		!accountID.MatchString(i.Account) || !regionID.MatchString(i.Region) || i.Resource == "" ||
 		!logPrefix.MatchString(r.Ticket) || !domain.ID(r.RequestedBy) || !domain.ID(r.ApprovedBy) ||
@@ -77,12 +77,22 @@ func (r *WriteReview) consume(ctx context.Context, i WriteIntent, p *release.Pro
 	default:
 		return domain.ErrDenied
 	}
-	current := func() bool {
-		now := time.Now().Unix()
-		return r.ApprovedAt > 0 && r.ApprovedAt <= now && r.Expires > now && r.Expires <= r.ApprovedAt+900 &&
-			r.Expires <= r.ScanExpires && r.Expires <= r.QuoteExpires
+	return nil
+}
+
+func (r *WriteReview) current() bool {
+	now := time.Now().Unix()
+	return r.ApprovedAt > 0 && r.ApprovedAt <= now && r.Expires > now && r.Expires <= r.ApprovedAt+900 &&
+		r.Expires <= r.ScanExpires && r.Expires <= r.QuoteExpires
+}
+func (r *WriteReview) consume(ctx context.Context, i WriteIntent, p *release.Profile) error {
+	if r == nil || r.Consume == nil {
+		return domain.ErrDenied
 	}
-	if !current() {
+	if e := r.validFor(i, p); e != nil {
+		return e
+	}
+	if !r.current() {
 		return domain.ErrStale
 	}
 	if err := ctx.Err(); err != nil {
@@ -92,7 +102,7 @@ func (r *WriteReview) consume(ctx context.Context, i WriteIntent, p *release.Pro
 	if err := r.Consume(ctx, intent, decision); err != nil {
 		return err
 	}
-	if !current() || r.Decision != decision || r.Subject() != decision {
+	if !r.current() || r.Decision != decision || r.Subject() != decision {
 		return domain.ErrStale
 	}
 	return ctx.Err()
