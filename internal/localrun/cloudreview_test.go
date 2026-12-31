@@ -83,7 +83,11 @@ func assertCloudExport(t *testing.T, j *journal, snapshot Ticket) []byte {
 	if json.Unmarshal(b, &x) != nil || x.Schema != "minka.aws.review.v1" || !x.Synthetic ||
 		x.Subject != snapshot.subject() || x.Approval != *snapshot.Approval ||
 		x.Check.Inputs["ManifestDigest"] != snapshot.Image.Manifest ||
-		x.Service.Inputs["ManifestDigest"] != "" || bytes.Contains(x.Service.Template, []byte(snapshot.Image.Manifest)) ||
+		snapshot.Service == nil || x.ServiceImage == nil || *x.ServiceImage != *snapshot.Service ||
+		x.Service.Inputs["ManifestDigest"] != snapshot.Service.Manifest || x.ServiceImage.Manifest == snapshot.Image.Manifest ||
+		slices.Contains(x.Service.Missing, "ManifestDigest") || slices.Contains(x.Service.Blocks, "service_image") ||
+		!slices.Contains(x.Service.Blocks, "previous_healthy_digest") || !slices.Contains(x.Service.Blocks, "current_scan") ||
+		bytes.Contains(x.Service.Template, []byte(snapshot.Image.Manifest)) ||
 		x.Package != snapshot.Package || x.Delivery.Mode != "offline" || x.Delivery.Authorization || x.Delivery.Budget != 0 ||
 		x.Delivery.Estimate.Bill != nil || x.Evidence != domain.Hash(download("evidence.json")) ||
 		domain.Hash(x.Check.Template) != x.Delivery.CheckTemplate || domain.Hash(x.Service.Template) != x.Delivery.ServiceTemplate ||

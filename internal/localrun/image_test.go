@@ -161,6 +161,18 @@ func checkValidation(t *testing.T, e *engine, done Ticket, out string) {
 	if _, err = e.j.download(t.Context(), done.ID, done.Version, domain.Hash([]byte("wrong")), "validation.oci.tar"); !errors.Is(err, domain.ErrStale) {
 		t.Fatal("wrong subject", err)
 	}
+	service := done.Service
+	if !service.bound(done) || service.Material.Path != "/pulse" {
+		t.Fatal("missing service or health path")
+	}
+	svc, err := e.j.download(t.Context(), done.ID, done.Version, done.subject(), "service.oci.tar")
+	if err != nil || verifyServiceImage(service, svc) != nil || verifyCheckImage(done.Image, svc) == nil || verifyServiceImage(service, raw) == nil {
+		t.Fatal("invalid OCI service or accepted cross-purpose archive", err)
+	}
+	if _, err = e.j.download(t.Context(), done.ID, done.Version, domain.Hash([]byte("wrong")), "service.oci.tar"); !errors.Is(err, domain.ErrStale) {
+		t.Fatal("stale service revision", err)
+	}
+	inspectServiceOCI(t, service, svc)
 	if out == "" {
 		return
 	}
@@ -172,15 +184,84 @@ func checkValidation(t *testing.T, e *engine, done Ticket, out string) {
 	if err != nil || second.Manifest != done.Image.Manifest || !bytes.Equal(again, raw) {
 		t.Fatal("independent rebuild mismatch", err)
 	}
+	rebuild, serviceAgain, err := e.serviceImage(t.Context(), done, rev)
+	if err != nil || rebuild.Manifest != service.Manifest || rebuild.Material != service.Material || !bytes.Equal(svc, serviceAgain) {
+		t.Fatal("service rebuild mismatch", err)
+	}
 	data, err := json.Marshal(map[string]any{"schema": "minka.arm64.check.v1", "controller_sha": done.Profile.Operator, "synthetic": true,
 		"release_authorized": false, "ticket": done.ID, "revision": done.Revision, "design": done.Doc.Manifest, "candidate": done.Candidate.Head,
-		"tests": done.Doc.TestHash, "accepted": done.QA.Passed, "validation": done.Image, "rebuilds": 2})
+		"tests": done.Doc.TestHash, "accepted": done.QA.Passed, "validation": done.Image, "service": service, "rebuilds": 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, b := range map[string][]byte{"validation.tar": raw, "proof.json": data} {
+	for name, b := range map[string][]byte{"validation.tar": raw, "service.tar": svc, "proof.json": data} {
 		if err := os.WriteFile(filepath.Join(out, name), b, 0600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func inspectServiceOCI(t *testing.T, svc *ServiceImage, raw []byte) {
+	t.Helper()
+	f := readArchive(t, raw, 0444)
+	root := readArchive(t, f[blob(svc.Layer)], 0555)
+	var cfg struct {
+		OS, Architecture string
+		Config           struct {
+			User                 string
+			Entrypoint, Cmd, Env []string
+			Labels               map[string]string
+			ExposedPorts         map[string]any
+		}
+	}
+	if len(f) != 6 || len(root) != 1 || domain.Hash(root["service"]) != svc.Executable ||
+		json.Unmarshal(f[blob(svc.Config)], &cfg) != nil || cfg.OS != "linux" || cfg.Architecture != "arm64" {
+		t.Fatal("unexpected service layout")
+	}
+	c := cfg.Config
+	if _, ok := c.ExposedPorts["8080/tcp"]; !ok || len(c.ExposedPorts) != 1 || c.User != "65532:65532" ||
+		strings.Join(c.Entrypoint, " ") != "/service" || len(c.Cmd) != 0 || len(c.Env) != 0 ||
+		c.Labels["io.minka.purpose"] != "http-service" || c.Labels["io.minka.handler"] != svc.Material.Handler ||
+		c.Labels["io.minka.service-source"] != svc.Material.Source || c.Labels["io.minka.candidate-source"] != svc.Material.CandidateSource ||
+		c.Labels["io.minka.health-path"] != svc.Material.Path || c.Labels["io.minka.tests"] != svc.Tests ||
+		c.Labels["io.minka.binary"] != svc.Executable || c.Labels["org.opencontainers.image.revision"] != svc.Compile.SHA {
+		t.Fatal("service runtime is not the reviewed command")
+	}
+}
+
+func TestServiceArchiveRejectsSubstitution(t *testing.T) {
+	h := func(s string) string { return domain.Hash([]byte(s)) }
+	mat := pilot.ServiceMaterial{CandidateSource: h("candidate"), Handler: h("handler"), Source: h("adapter"), Path: "/pulse"}
+	receipt := pilot.Receipt{SHA: strings.Repeat("d", 40)}
+	v, data, err := assembleOCI(receipt, h("tests"), []byte("inert service data"), &mat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := ServiceImage{*v, mat}
+	if verifyServiceImage(&img, data) != nil {
+		t.Fatal("valid service layout")
+	}
+	inspectServiceOCI(t, &img, data)
+	for _, edit := range []func(*ServiceImage){
+		func(s *ServiceImage) { s.Material.CandidateSource = h("other") },
+		func(s *ServiceImage) { s.Material.Source = h("other") },
+		func(s *ServiceImage) { s.Material.Handler = h("other") },
+		func(s *ServiceImage) { s.Material.Path = "/other" },
+		func(s *ServiceImage) { s.Tests = h("other") },
+		func(s *ServiceImage) { s.Executable = h("other") },
+		func(s *ServiceImage) { s.Purpose = "acceptance-only" },
+		func(s *ServiceImage) { s.Manifest = h("other") },
+		func(s *ServiceImage) { s.Compile.SHA = strings.Repeat("f", 40) },
+	} {
+		other := img
+		edit(&other)
+		if verifyServiceImage(&other, data) == nil {
+			t.Fatal("substituted service material")
+		}
+	}
+	extra := append(bytes.Clone(data), 0)
+	img.Archive, img.Bytes = domain.Hash(extra), len(extra)
+	if verifyServiceImage(&img, extra) == nil {
+		t.Fatal("rehashed trailing data")
 	}
 }

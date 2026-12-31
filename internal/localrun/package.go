@@ -28,6 +28,7 @@ type proof struct {
 	QA            pilot.Receipt    `json:"qa"`
 	Binary        string           `json:"binary"`
 	Image         *ValidationImage `json:"validation_image,omitempty"`
+	Service       *ServiceImage    `json:"service_image,omitempty"`
 }
 
 func validReceipt(t Ticket, r *pilot.Receipt, want int) bool {
@@ -51,12 +52,19 @@ func packageArtifact(t Ticket, r review, bin, patch []byte) ([]byte, error) {
 	if t.Image != nil && !t.Image.bound(t) {
 		return nil, domain.ErrCorrupt
 	}
-	receipt, err := json.MarshalIndent(proof{t.Profile, t.ID, t.Revision, t.Doc.Manifest, t.Doc.Archive, *t.Approval, *t.Candidate, t.Doc.TestHash, *t.Build, *t.QA, t.Binary, t.Image}, "", "  ")
+	receipt, err := json.MarshalIndent(proof{t.Profile, t.ID, t.Revision, t.Doc.Manifest, t.Doc.Archive, *t.Approval, *t.Candidate, t.Doc.TestHash, *t.Build, *t.QA, t.Binary, t.Image, t.Service}, "", "  ")
 	if err != nil || domain.Sensitive(receipt) {
 		return nil, domain.ErrCorrupt
 	}
 	files := map[string][]byte{"src/go.mod": []byte(pilot.Module), "src/main.go": src, "qa/acceptance_test.go": tests, "candidate.patch": patch,
 		"review.zip": r.zip, "proof.json": append(receipt, '\n'), "bin/service": bin}
+	if t.Service != nil {
+		adapter, mat, err := pilot.ServiceSource(r.plan)
+		if err != nil || !t.Service.bound(t) || t.Service.Material != mat {
+			return nil, domain.ErrCorrupt
+		}
+		files["service/service_linux_arm64.go"] = adapter
+	}
 	return evidenceZip(files)
 }
 
@@ -119,6 +127,12 @@ func (c *change) verifyRelease(t Ticket) error {
 	if t.Image != nil {
 		raw, err := object(c.tx, t.Image.Archive)
 		if err != nil || len(raw) != t.Image.Bytes {
+			return domain.ErrCorrupt
+		}
+	}
+	if t.Service != nil {
+		raw, err := object(c.tx, t.Service.Archive)
+		if err != nil || len(raw) != t.Service.Bytes {
 			return domain.ErrCorrupt
 		}
 	}

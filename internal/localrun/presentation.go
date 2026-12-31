@@ -71,8 +71,8 @@ func (e *engine) presentationReceipt(ctx context.Context, w io.Writer, diagnosti
 		"shell": ShellHash, "toolchain": t.Profile.Toolchain, "id": t.ID, "revision": t.Revision,
 		"manifest": t.Doc.Manifest, "approval_subject": t.Approval.Subject, "candidate": t.Candidate.Head,
 		"build": t.Build, "qa": t.QA, "binary": t.Binary, "package": t.Package, "release_subject": t.Release.Subject,
-		"validation_image": t.Image,
-		"checks":           t.Launch.Checks, "events": len(events), "event_head": events[len(events)-1].Hash,
+		"validation_image": t.Image, "service_image": t.Service,
+		"checks": t.Launch.Checks, "events": len(events), "event_head": events[len(events)-1].Hash,
 		"usage": usage(), "stage": t.Stage, "destination": "loopback", "cloud_release": false,
 	})
 }

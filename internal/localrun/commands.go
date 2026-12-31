@@ -152,7 +152,7 @@ func (j *journal) decision(q query, t Ticket, d *Decision, stage string) error {
 	if saved == nil || *saved != *d || ev.Action != action || ev.Stage != target {
 		return domain.ErrCorrupt
 	}
-	if stage == staged && (before.Package != t.Package || before.Binary != t.Binary || domain.Key(before.Candidate, before.Build, before.QA, before.Image, before.Approval) != domain.Key(t.Candidate, t.Build, t.QA, t.Image, t.Approval)) {
+	if stage == staged && (before.Package != t.Package || before.Binary != t.Binary || domain.Key(before.Candidate, before.Build, before.QA, before.Image, before.Service, before.Approval) != domain.Key(t.Candidate, t.Build, t.QA, t.Image, t.Service, t.Approval)) {
 		return domain.ErrCorrupt
 	}
 	return nil

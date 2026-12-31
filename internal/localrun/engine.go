@@ -341,13 +341,18 @@ func (e *engine) develop(ctx context.Context, t *Ticket) error {
 		return domain.ErrCorrupt
 	}
 	t.Image = img
+	service, serviceRaw, err := e.serviceImage(ctx, *t, r)
+	if err != nil {
+		return err
+	}
+	t.Service = service
 	artifact, err := packageArtifact(*t, r, bin, patch)
 	if err != nil {
 		return err
 	}
 	t.Package = domain.Hash(artifact)
 	t.Expires = time.Now().Add(reviewTTL).UnixMilli()
-	return e.step(ctx, t, "archive_sealed", staged, artifact, raw)
+	return e.step(ctx, t, "archive_sealed", staged, artifact, raw, serviceRaw)
 }
 
 func (e *engine) build(ctx context.Context, t Ticket, r review) (pilot.Receipt, []byte, error) {

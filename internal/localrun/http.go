@@ -349,7 +349,7 @@ func (wb *web) read(w http.ResponseWriter, r *http.Request, s session, route str
 		if parts[4] == "evidence.json" || parts[4] == "aws-review.json" {
 			typ = "application/json"
 		}
-		if parts[4] == "validation.oci.tar" {
+		if parts[4] == "validation.oci.tar" || parts[4] == "service.oci.tar" {
 			typ = "application/x-tar"
 		}
 		w.Header().Set("Content-Type", typ)

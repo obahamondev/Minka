@@ -171,8 +171,8 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 	switch name {
 	case "review.zip":
 		return object(tx, t.Doc.Archive)
-	case "package.zip", "validation.oci.tar":
-		if t.Package == "" || name == "validation.oci.tar" && t.Image == nil {
+	case "package.zip", "validation.oci.tar", "service.oci.tar":
+		if t.Package == "" || name == "validation.oci.tar" && t.Image == nil || name == "service.oci.tar" && t.Service == nil {
 			return nil, sql.ErrNoRows
 		}
 		if err = (&change{j: j, tx: tx}).verifyRelease(t); err != nil {
@@ -180,6 +180,13 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 		}
 		if name == "validation.oci.tar" {
 			return object(tx, t.Image.Archive)
+		}
+		if name == "service.oci.tar" {
+			raw, err := object(tx, t.Service.Archive)
+			if err != nil || verifyServiceImage(t.Service, raw) != nil {
+				return nil, domain.ErrCorrupt
+			}
+			return raw, nil
 		}
 		return object(tx, t.Package)
 	case "evidence.json", "aws-review.json":

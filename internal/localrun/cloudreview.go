@@ -10,27 +10,29 @@ import (
 
 	"github.com/obahamondev/Minka"
 	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/pilot"
 )
 
 // These are review documents, not a stack request. A tag, a local approval
 // and a checksum can never select a destination or grant a cloud operation.
 type cloudReview struct {
-	Schema    string          `json:"schema"`
-	Synthetic bool            `json:"synthetic"`
-	Ticket    string          `json:"ticket"`
-	Revision  int             `json:"revision"`
-	Version   int             `json:"version"`
-	Subject   string          `json:"subject"`
-	Event     string          `json:"event"`
-	Evidence  string          `json:"evidence_sha256"`
-	Source    *Origin         `json:"source"`
-	Approval  Decision        `json:"local_design_approval"`
-	Package   string          `json:"package"`
-	Tests     string          `json:"tests"`
-	Image     ValidationImage `json:"validation_image"`
-	Delivery  Delivery        `json:"delivery"`
-	Check     reviewTarget    `json:"check"`
-	Service   reviewTarget    `json:"service"`
+	Schema       string          `json:"schema"`
+	Synthetic    bool            `json:"synthetic"`
+	Ticket       string          `json:"ticket"`
+	Revision     int             `json:"revision"`
+	Version      int             `json:"version"`
+	Subject      string          `json:"subject"`
+	Event        string          `json:"event"`
+	Evidence     string          `json:"evidence_sha256"`
+	Source       *Origin         `json:"source"`
+	Approval     Decision        `json:"local_design_approval"`
+	Package      string          `json:"package"`
+	Tests        string          `json:"tests"`
+	Image        ValidationImage `json:"validation_image"`
+	ServiceImage *ServiceImage   `json:"service_image,omitempty"`
+	Delivery     Delivery        `json:"delivery"`
+	Check        reviewTarget    `json:"check"`
+	Service      reviewTarget    `json:"service"`
 }
 
 type reviewTarget struct {
@@ -72,7 +74,15 @@ func previewTarget(t Ticket, d Delivery, service bool) (reviewTarget, error) {
 	blocks := []string{"aws_identity", "private_network", "effective_iam", "approved_total", "immutable_repository", "current_scan", "ecr_publication", "account_diff", "release_decision"}
 	if service {
 		// No path may suggest running the test executable as a service.
-		blocks = append(blocks, "service_image", "previous_healthy_digest", "independent_health")
+		if t.Service == nil {
+			blocks = append(blocks, "service_image")
+		} else {
+			if !t.Service.bound(t) {
+				return reviewTarget{}, domain.ErrCorrupt
+			}
+			inputs["ManifestDigest"] = t.Service.Manifest
+		}
+		blocks = append(blocks, "previous_healthy_digest", "independent_health")
 	} else {
 		inputs["ManifestDigest"] = t.Image.Manifest
 		blocks = append(blocks, "bounded_runner")
@@ -86,10 +96,21 @@ func previewTarget(t Ticket, d Delivery, service bool) (reviewTarget, error) {
 	return reviewTarget{digest, raw, inputs, slices.Sorted(maps.Keys(plan.Parameters)), blocks}, nil
 }
 
-// Recreate the entire one-shot image from the bounded, in-memory executable.
+// Recreate the complete archive from the bounded, in-memory executable.
 // No file is extracted, mounted or run. This binds the actual archive to the
 // locked tests, candidate label, entry point, platform, config and manifest.
 func verifyCheckImage(v *ValidationImage, raw []byte) error {
+	return verifyOCI((*OCIImage)(v), raw, nil)
+}
+
+func verifyServiceImage(v *ServiceImage, raw []byte) error {
+	if v == nil {
+		return domain.ErrCorrupt
+	}
+	return verifyOCI(&v.OCIImage, raw, &v.Material)
+}
+
+func verifyOCI(v *OCIImage, raw []byte, material *pilot.ServiceMaterial) error {
 	if v == nil || len(raw) != v.Bytes || len(raw) > 48<<20 || domain.Hash(raw) != v.Archive {
 		return domain.ErrCorrupt
 	}
@@ -117,11 +138,15 @@ func verifyCheckImage(v *ValidationImage, raw []byte) error {
 	if err != nil || domain.Hash(layer) != v.Layer {
 		return domain.ErrCorrupt
 	}
-	exe, err := member(layer, "verify", 32<<20)
+	name := "verify"
+	if material != nil {
+		name = "service"
+	}
+	exe, err := member(layer, name, 32<<20)
 	if err != nil || domain.Hash(exe) != v.Executable {
 		return domain.ErrCorrupt
 	}
-	expected, data, err := makeImage(v.Compile, v.Tests, exe)
+	expected, data, err := assembleOCI(v.Compile, v.Tests, exe, material)
 	if err != nil || domain.Key(expected) != domain.Key(v) || !bytes.Equal(data, raw) {
 		return domain.ErrCorrupt
 	}
@@ -143,6 +168,12 @@ func (c *change) cloudReview(t Ticket, ev Event, evidence []byte, d *Delivery) (
 	if err != nil || verifyCheckImage(t.Image, raw) != nil {
 		return nil, domain.ErrCorrupt
 	}
+	if t.Service != nil {
+		raw, err := object(c.tx, t.Service.Archive)
+		if err != nil || verifyServiceImage(t.Service, raw) != nil {
+			return nil, domain.ErrCorrupt
+		}
+	}
 	check, err := previewTarget(t, *d, false)
 	if err != nil {
 		return nil, err
@@ -155,6 +186,6 @@ func (c *change) cloudReview(t Ticket, ev Event, evidence []byte, d *Delivery) (
 		Schema: "minka.aws.review.v1", Synthetic: true, Ticket: t.ID, Revision: t.Revision, Version: t.Version,
 		Subject: t.subject(), Event: ev.Hash, Evidence: domain.Hash(evidence), Source: t.Doc.Origin,
 		Approval: *t.Approval, Package: t.Package, Tests: t.Doc.TestHash, Image: *t.Image, Delivery: *d,
-		Check: check, Service: service,
+		Check: check, Service: service, ServiceImage: t.Service,
 	})
 }
