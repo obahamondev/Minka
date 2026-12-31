@@ -203,6 +203,8 @@ const path = computed(() => [
             <code>{{ t.design.test_hash }}</code>
             <p v-if="arm">{{ tr('QA image', 'Imagen de QA') }} · OCI</p>
             <code v-if="arm">{{ arm.manifest }}</code>
+            <p v-if="t.service_image">{{ tr('Service image', 'Imagen de servicio') }} · OCI</p>
+            <code v-if="t.service_image">{{ t.service_image.manifest }}</code>
             <p>package.zip</p>
             <code>{{ t.package }}</code>
             <p v-if="t.release">{{ tr('Launch decision', 'Decisión de inicio') }}</p>
@@ -290,7 +292,7 @@ const path = computed(() => [
         </section>
       </div>
       <button class="lr-link" @click="aws = true">
-        {{ tr('Review cloud restrictions', 'Ver restricciones de la nube') }} <ArrowRight :size="15" />
+        {{ tr('Review service image and AWS plan', 'Revisar imagen del servicio y plan AWS') }} <ArrowRight :size="15" />
       </button>
     </template>
     <LocalCloudReview

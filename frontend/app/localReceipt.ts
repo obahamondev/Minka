@@ -1,5 +1,41 @@
 import type { Entry } from './local'
 
+const pin = (value: string) => /^sha256:[0-9a-f]{64}$/.test(value)
+const hash = (value: string) => /^[0-9a-f]{64}$/.test(value)
+
+// Compare the service with the candidate, never with the local launcher or QA
+// task alone. Historical bundle matches are observations, not release rights.
+export function serviceBound(entry: Entry) {
+  const t = entry.ticket
+  const qa = t.validation_image
+  const image = t.service_image
+  const plan = entry.delivery
+  if (!qa || !image || !plan || !t.candidate) return false
+  const m = image.material
+  if (
+    image.purpose !== 'http-service' || image.platform !== 'linux/arm64' ||
+    image.compile.SHA !== t.candidate.Head || image.compile.Exit !== 0 ||
+    image.compile.CommandHash === qa.compile.CommandHash || image.tests !== t.design.test_hash ||
+    image.executable === t.binary || m.candidate_source !== t.candidate.Files['main.go'] ||
+    m.health_path !== t.design.draft.path || m.service_source === m.candidate_source ||
+    ![m.candidate_source, m.service_source, m.handler].every(pin) ||
+    (['manifest', 'archive', 'config', 'executable', 'layer'] as const)
+      .some((key) => !pin(image[key]) || image[key] === qa[key])
+  ) return false
+  const ci = plan.matched_service
+  if (!ci) return plan.service_image_state === 'unscanned' || plan.service_image_state === 'different_artifact'
+  return plan.service_image_state === 'archived_match' && !!plan.matched_check &&
+    ci.controller === t.profile.operator && ci.candidate === t.candidate.Head &&
+    ci.run === plan.run && ci.attempt === plan.attempt && ci.tests === image.tests &&
+    ci.manifest === image.manifest && ci.archive === image.archive &&
+    ci.config === image.config && ci.executable === image.executable &&
+    JSON.stringify(ci.material) === JSON.stringify(m) && ci.rebuilds === 2 && ci.checks === 3 &&
+    ci.synthetic === true && ci.release_authorized === false && ci.network === 'none' &&
+    ci.self_check === true && ci.stopped === true && ci.exit === 0 &&
+    JSON.stringify(ci.http) === '[200,405,404]' && ci.scan.high_or_critical === 0 &&
+    ci.scan.secrets === 0 && ci.scan.packages > 0 && [ci.probe_sha256, ci.results_sha256, ci.sbom_sha256].every(hash)
+}
+
 export async function hashBytes(bytes: ArrayBuffer) {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
   return 'sha256:' + Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('')
@@ -78,6 +114,7 @@ export async function checkReceipt(entry: Entry, url: string, signal: AbortSigna
     t.qa.Passed !== 3 ||
     !t.package ||
     !t.validation_image ||
+    !serviceBound(entry) ||
     !entry.delivery ||
     entry.delivery.controller !== t.profile.operator ||
     entry.delivery.cloud_authorized !== false ||

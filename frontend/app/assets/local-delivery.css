@@ -273,6 +273,14 @@
   }
 }
 
+.lr-service-evidence {
+  min-width: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+.lr-service-evidence .lr-matched {
+  overflow-wrap: anywhere;
+}
 .lr-cloud-review {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

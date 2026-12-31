@@ -22,6 +22,8 @@ const props = defineProps<{
 const tr = (en: string, es: string) => (props.lang === 'es' ? es : en)
 const t = computed(() => props.entry.ticket)
 const arm = computed(() => t.value.validation_image)
+const web = computed(() => t.value.service_image)
+const scan = computed(() => props.p.matched_service)
 const cost = computed(() => props.p.estimate.compute_usd.replace(/0+$/, ''))
 const service = ref(false)
 const report = shallowRef<Awaited<ReturnType<typeof verifyCloudReview>>>()
@@ -85,12 +87,19 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
     <div aria-live="polite" aria-atomic="true" data-ui="plan-summary">
       <strong>{{
         service
-          ? tr('Missing a service image', 'Falta una imagen de servicio')
+          ? web
+            ? tr('HTTP service ready for review', 'Servicio HTTP listo para revisión')
+            : tr('Waiting for a service image', 'Esperando imagen de servicio')
           : arm
             ? tr('Test image only', 'Imagen exclusiva de QA')
             : tr('Waiting for QA', 'Esperando QA')
       }}</strong>
-      <p v-if="service">
+      <p v-if="service && web">
+        {{ tr('Same handler as the approved candidate. The ARM64 container adds a listener on port 8080 and its own health check.',
+          'Mismo handler del candidato aprobado. El contenedor ARM64 agrega el puerto 8080 y su propia prueba de salud.') }}
+        <span class="mono">GET {{ web.material.health_path }}</span>
+      </p>
+      <p v-else-if="service">
         {{
           tr(
             'The test process exits. A service needs a different digest, a private target on port 8080, a health check and a known healthy revision.',
@@ -115,7 +124,60 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
         }}
       </p>
     </div>
+    <section v-if="service && web" class="lr-service-evidence" data-ui="service-evidence">
+      <div v-if="scan" class="lr-matched" data-ui="service-ci">
+        <div class="lr-group">
+          <ShieldCheck :size="17" />
+          <b>{{ tr('Isolated CI match', 'Coincide con la CI aislada') }} · #{{ p.run }} / {{ p.attempt }}</b>
+        </div>
+        <p>{{ scan.rebuilds }} {{ tr('identical builds', 'compilaciones idénticas') }} ·
+          HTTP {{ scan.http.join(' / ') }} · {{ tr('Stopped cleanly', 'Cierre correcto') }}</p>
+        <p>Trivy {{ scan.scan.trivy }} · {{ scan.scan.high_or_critical }}
+          {{ tr('high or critical', 'altos o críticos') }} · {{ scan.scan.secrets }}
+          {{ tr('secrets', 'secretos') }} · {{ scan.scan.db_updated.slice(0, 10) }}</p>
+        <small>{{ tr('Archived synthetic check. Cloud health and rollback are pending.',
+          'Prueba sintética archivada. Falta verificar salud y reversión en la nube.') }}</small>
+      </div>
+      <p v-else class="lr-dim" data-ui="service-no-match">
+        {{ p.service_image_state === 'different_artifact'
+          ? tr('Different image from CI. This service still needs its own scan and HTTP checks.',
+            'La imagen difiere de la CI. Faltan el análisis y las pruebas HTTP de este servicio.')
+          : tr('Built locally. No matching CI scan or service run is attached.',
+            'Compilación local. Falta acreditar el escaneo y la ejecución de esta imagen.') }}
+      </p>
+      <details class="lr-proof">
+        <summary>{{ tr('Service identity and health', 'Identidad y salud del servicio') }}</summary>
+        <p>{{ tr('Candidate handler', 'Handler del candidato') }}</p>
+        <code>{{ web.material.handler }}</code>
+        <p>service/service_linux_arm64.go</p>
+        <code>{{ web.material.service_source }}</code>
+        <p>{{ tr('Binary', 'Binario') }} · /service · {{ web.compile.DurationMS }} ms</p>
+        <code>{{ web.executable }}</code>
+        <p>{{ tr('Image manifest', 'Manifiesto de imagen') }} · OCI</p>
+        <code data-ui="service-digest">{{ web.manifest }}</code>
+        <p>{{ tr('ECR digest required after push', 'Digest requerido en ECR tras la publicación') }}</p>
+        <code data-ui="service-pin">&lt;repository&gt;@{{ web.manifest }}</code>
+        <p>service.oci.tar</p>
+        <code>{{ web.archive }}</code>
+        <p>{{ tr('Container check', 'Comprobación del contenedor') }}</p>
+        <code>/service check · GET {{ web.material.health_path }}</code>
+        <template v-if="scan">
+          <p>SBOM · CycloneDX · {{ scan.scan.packages }} {{ tr('packages', 'paquetes') }}</p>
+          <code>sha256:{{ scan.sbom_sha256 }}</code>
+          <p>{{ tr('Independent HTTP results', 'Resultados HTTP independientes') }}</p>
+          <code>sha256:{{ scan.results_sha256 }}</code>
+        </template>
+      </details>
+    </section>
     <div v-if="arm && entry.current" class="lr-group">
+      <a
+        v-if="service && web"
+        class="lr-link"
+        data-artifact="service.oci.tar"
+        :href="download('service.oci.tar')"
+        download="service.oci.tar"
+        ><Download :size="15" />{{ tr('Service OCI', 'OCI de servicio') }} · {{ (web.bytes / 1048576).toFixed(1) }} MiB</a>
+
       <button
         type="button"
         class="lr-link"
@@ -200,7 +262,7 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
   <div class="lr-cloud-map" role="group" aria-label="AWS">
     <span
       ><Container :size="19" />OCI<small>{{
-        arm && !service ? 'ARM64' : tr('Pending', 'Pendiente')
+        (service ? web : arm) ? 'ARM64' : tr('Pending', 'Pendiente')
       }}</small></span
     >
     <ArrowRight :size="15" /><span
@@ -263,7 +325,7 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
       }}
     </h3>
     <ul>
-      <li v-for="b in selected?.blocked_by ?? releaseGates(service)" :key="b">
+      <li v-for="b in selected?.blocked_by ?? releaseGates(service, !!web)" :key="b">
         <LockKeyhole :size="13" aria-hidden="true" />{{ cloudBlocks[b] || b }}
       </li>
     </ul>
@@ -289,8 +351,8 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
     <p v-else>
       {{
         tr(
-          'A separate service plan requires the previous healthy digest, a private target and independent smoke checks. Automatic rollback on deployment failure.',
-          'El plan del servicio exige el digest estable anterior, un destino privado y pruebas independientes. Reversión automática si falla el despliegue.',
+          'The plan requires a prior healthy digest and a private target. ECS rollback is configured on failure. Verify the restored revision with an independent smoke check.',
+          'El plan exige un digest estable anterior y un destino privado. ECS contempla reversión si falla el despliegue. Verifica la versión restaurada con una prueba independiente.',
         )
       }}
     </p>

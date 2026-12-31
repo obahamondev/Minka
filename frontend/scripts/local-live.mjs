@@ -326,7 +326,21 @@ export async function localJourney(bin, out) {
     assert.equal(preview.check.bound.Candidate, log.candidate)
     assert.equal(preview.check.bound.Design, log.manifest)
     assert.equal(preview.check.bound.ManifestDigest, image.manifest)
-    assert.ok(!Object.hasOwn(preview.service.bound, 'ManifestDigest'))
+    const service = receipt.ticket.service_image
+    assert.equal(service.platform, 'linux/arm64')
+    assert.equal(service.purpose, 'http-service')
+    assert.equal(service.compile.SHA, log.candidate)
+    assert.equal(service.tests, image.tests)
+    assert.equal(service.material.health_path, '/pulse')
+    assert.equal(service.material.candidate_source, receipt.ticket.candidate.Files['main.go'])
+    assert.notEqual(service.material.service_source, service.material.candidate_source)
+    for (const field of ['manifest', 'config', 'archive', 'executable', 'layer']) {
+      assert.match(service[field], /^sha256:[0-9a-f]{64}$/)
+      assert.notEqual(service[field], image[field])
+    }
+    assert.deepEqual(preview.service_image, service)
+    assert.equal(preview.service.bound.ManifestDigest, service.manifest)
+    assert.ok(!preview.delivery.matched_service)
     assert.equal(preview.delivery.cloud_authorized, false)
     assert.equal(preview.delivery.cloud_budget_usd, 0)
     for (const target of [preview.check, preview.service]) {
@@ -346,11 +360,20 @@ export async function localJourney(bin, out) {
     await ui(a, 'target-service').focus()
     await a.keyboard.press('Space')
     await expect(ui(a, 'no-service-price')).toBeVisible()
-    await expect(a.locator('.lr-hold li')).toHaveCount(12)
-    await expect(a.locator('.lr-hold')).toContainText('Service image')
+    await expect(a.locator('.lr-hold li')).toHaveCount(11)
+    await expect(a.locator('.lr-hold')).not.toContainText('Service image')
+    await expect(a.locator('.lr-hold')).toContainText('Rollback target')
     await expect(ui(a, 'example-cost')).toHaveCount(0)
-    await expect(ui(a, 'bound-image')).toHaveText('No image assigned')
-    await expect(ui(a, 'plan-unresolved')).toContainText('ManifestDigest')
+    await expect(ui(a, 'bound-image')).toHaveText('OCI · ' + service.manifest.slice(7, 17))
+    await expect(ui(a, 'service-no-match')).toBeVisible()
+    await expect(ui(a, 'service-ci')).toHaveCount(0)
+    const serviceSummary = ui(a,'service-evidence').locator('summary')
+    await serviceSummary.press('Enter')
+    await expect(ui(a, 'service-digest')).toHaveText(service.manifest)
+    await expect(ui(a, 'service-pin')).toContainText('@' + service.manifest)
+    await expect(ui(a,'service-evidence')).toContainText('/service check · GET /pulse')
+    assert.equal(sha(await download(a, 'service.oci.tar')), service.archive)
+    await expect(ui(a, 'plan-unresolved')).not.toContainText('ManifestDigest')
     await expect(ui(a, 'plan-unresolved')).toContainText('TargetGroup')
     await observe(a, 'local-service-plan')
     const planURL = await a.locator('[data-artifact="aws-review.json"]').evaluate((el) => el.href)
@@ -359,6 +382,12 @@ export async function localJourney(bin, out) {
     for (const edit of [
       (doc) => {
         doc.service.bound.ManifestDigest = doc.check.bound.ManifestDigest
+      },
+      (doc) => {
+        doc.service_image.material.handler = sha('another route')
+      },
+      (doc) => {
+        doc.service_image.executable = doc.validation_image.executable
       },
       (doc) => {
         doc.check.template.Resources.ExecutionRole.Properties.ManagedPolicyArns = ['unapproved']
@@ -399,13 +428,22 @@ export async function localJourney(bin, out) {
       service: preview.service.template_sha256,
       account_contacted: false,
       release_authorized: false,
-      service_image: null,
-      modified_inputs_rejected: 4,
+      service_image: {
+        manifest: service.manifest,
+        archive: service.archive,
+        handler: service.material.handler,
+        service_source: service.material.service_source,
+        binary: service.executable,
+        scan: receipt.delivery.service_image_state,
+      },
+      modified_inputs_rejected: 6,
     }
     log.checks.push(
       'compare two pinned, inert CDK templates to exact ticket evidence',
       'deny altered IAM, service digest, permission and evidence even with a fresh checksum',
       'same SHA and locked tests in the QA-only OCI archive',
+      'separate service archive, source, handler, executable and digest',
+      'unrelated service cannot inherit an archived CI scan',
       'cloud plan shows zero budget and no activation',
     )
     await stop()
@@ -441,7 +479,10 @@ export async function localJourney(bin, out) {
     await ui(c, 'plan-check').click()
     await expect(ui(c, 'plan-match')).toContainText('2/2 plantillas')
     await expect(ui(c, 'no-service-price')).toHaveText('Sin cotizar')
-    await expect(ui(c, 'bound-image')).toHaveText('Sin imagen asignada')
+    await expect(ui(c, 'bound-image')).toHaveText('OCI · ' + service.manifest.slice(7, 17))
+    await expect(ui(c, 'service-evidence')).toContainText('Identidad y salud del servicio')
+    await expect(ui(c, 'service-digest')).toHaveText(service.manifest)
+    await expect(ui(c, 'service-no-match')).toBeVisible()
     await observe(c, 'local-plan-mobile-es')
     await ui(c, 'rollback').click()
     await stage(d, 'rolled_back')
@@ -453,6 +494,7 @@ export async function localJourney(bin, out) {
     assert.equal(final.ticket.launch.closed, true)
     assert.equal(final.ticket.package, log.package)
     assert.equal(final.ticket.validation_image.manifest, log.validation.manifest)
+    assert.deepEqual(final.ticket.service_image, service)
     assert.equal(final.delivery.cloud_authorized, false)
     assert.equal(final.ticket.launch.checks.length, 3)
     assert.equal(final.events.filter((e) => e.action === 'spec_approved').length, 1)

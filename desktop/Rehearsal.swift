@@ -61,7 +61,7 @@ final class Rehearsal {
         tap(1,"plan-check")
         wait(1,"reviewed-templates","!!document.querySelector('[data-ui=plan-match]') && /^sha256:[a-f0-9]{64}$/.test(document.querySelector('[data-ui=plan-digest]')?.textContent || '')")
         tap(1,"target-service")
-        wait(1,"service-image-missing","!!document.querySelector('[data-ui=no-service-price]') && document.querySelector('[data-ui=bound-image]')?.textContent==='No image assigned' && !!document.querySelector('[data-ui=aws-blocked]')")
+        wait(1,"service-digest","!!document.querySelector('[data-ui=no-service-price]') && /^sha256:[a-f0-9]{64}$/.test(document.querySelector('[data-ui=service-digest]')?.textContent || '') && document.querySelector('[data-ui=bound-image]')?.textContent.includes(document.querySelector('[data-ui=service-digest]').textContent.slice(7,17)) && !!document.querySelector('[data-ui=aws-blocked]') && !!document.querySelector('[data-artifact=\"service.oci.tar\"]') && document.querySelectorAll('.lr-hold li').length===11")
         tap(1,"delivery-local")
         tap(1,"release")
         wait(1,"package-pin","[...document.querySelectorAll('.lr-decision-data code')].filter(e=>/^sha256:[a-f0-9]{64}$/.test(e.textContent)).length>=3")

@@ -1,5 +1,5 @@
 import type { Entry } from './local'
-import { evidenceFor, hashBytes, readPinnedJSON } from './localReceipt'
+import { evidenceFor, hashBytes, readPinnedJSON, serviceBound } from './localReceipt'
 
 export type TargetReview = {
   template_sha256: string
@@ -26,6 +26,7 @@ type Review = {
   package: string
   tests: string
   validation_image: unknown
+  service_image: unknown
   delivery: unknown
   check: TargetReview
   service: TargetReview
@@ -44,9 +45,9 @@ const gates = [
   'release_decision',
 ]
 
-export function releaseGates(service: boolean) {
+export function releaseGates(service: boolean, hasService: boolean) {
   const extra = service
-    ? ['service_image', 'previous_healthy_digest', 'independent_health']
+    ? [...(hasService ? [] : ['service_image']), 'previous_healthy_digest', 'independent_health']
     : ['bounded_runner']
   return [...gates, ...extra]
 }
@@ -67,7 +68,7 @@ async function checkTarget(entry: Entry, target: TargetReview, service: boolean)
   const inputs = {
     Candidate: t.candidate?.Head,
     Design: t.design.manifest,
-    ...(!service ? { ManifestDigest: t.validation_image?.manifest } : {}),
+    ManifestDigest: service ? t.service_image?.manifest : t.validation_image?.manifest,
     Ticket: t.id,
   }
   const unresolved = Object.keys(target.template.Parameters)
@@ -81,12 +82,12 @@ async function checkTarget(entry: Entry, target: TargetReview, service: boolean)
     (await hashBytes(bytes.buffer)) !== pin ||
     !same(inputs, target.bound) ||
     !same(target.unresolved, unresolved) ||
-    !same(target.blocked_by, releaseGates(service)) ||
+    !same(target.blocked_by, releaseGates(service, !!t.service_image)) ||
     !same(rule[0]?.Assert['Fn::Equals'], ['preview', 'authorized']) ||
     resources.Task?.Type !== 'AWS::ECS::TaskDefinition' ||
     resources.ExecutionRole?.Type !== 'AWS::IAM::Role' ||
     (resources.Service?.Type === 'AWS::ECS::Service') !== service ||
-    unresolved.includes('ManifestDigest') !== service ||
+    unresolved.includes('ManifestDigest') ||
     unresolved.includes('TargetGroup') !== service
   )
     throw Error('wrong_target')
@@ -108,6 +109,7 @@ export async function verifyCloudReview(
     !entry.current ||
     !d ||
     !image ||
+    !serviceBound(entry) ||
     !sha ||
     !t.package ||
     !decision ||
@@ -153,6 +155,7 @@ export async function verifyCloudReview(
     x.package !== t.package ||
     x.tests !== t.design.test_hash ||
     !same(x.validation_image, image) ||
+    !same(x.service_image, t.service_image) ||
     !same(x.delivery, d)
   )
     throw Error('wrong_revision')

@@ -91,6 +91,58 @@ type Receipt = {
   Passed: number
   DurationMS: number
 }
+type ImageState = 'pending' | 'unscanned' | 'archived_match' | 'different_artifact'
+type Material = {
+  candidate_source: string
+  handler: string
+  service_source: string
+  health_path: string
+}
+type ImageBase = {
+  compile: Receipt
+  archive: string
+  tests: string
+  manifest: string
+  layer: string
+  config: string
+  executable: string
+  platform: 'linux/arm64'
+  bytes: number
+}
+type ArchivedCheck = {
+  checks: number
+  rebuilds: number
+  sbom_sha256: string
+  scan: {
+    trivy: string
+    db_updated: string
+    packages: number
+    high_or_critical: number
+    other_findings: number
+    secrets: number
+  }
+}
+type ArchivedService = ArchivedCheck & {
+  executable: string
+  material: Material
+  candidate: string
+  controller: string
+  tests: string
+  manifest: string
+  archive: string
+  config: string
+  run: number
+  attempt: number
+  http: number[]
+  self_check: boolean
+  network: string
+  stopped: boolean
+  exit: number
+  synthetic: boolean
+  release_authorized: boolean
+  results_sha256: string
+  probe_sha256: string
+}
 type Decision = { actor: string; subject: string; version: number; at: number; expires: number }
 type Row = {
   id: string
@@ -126,17 +178,8 @@ export type Ticket = Omit<Row, 'title' | 'path'> & {
   build?: Receipt
   qa?: Receipt
   package?: string
-  validation_image?: {
-    purpose: 'acceptance-only'
-    compile: Receipt
-    archive: string
-    tests: string
-    manifest: string
-    config: string
-    executable: string
-    platform: 'linux/arm64'
-    bytes: number
-  }
+  validation_image?: ImageBase & { purpose: 'acceptance-only' }
+  service_image?: ImageBase & { purpose: 'http-service'; material: Material }
   launch: {
     address?: string
     deadline?: number
@@ -181,20 +224,10 @@ export type DeliveryPlan = {
   ci_source?: string
   template_job?: number
   image_job?: number
-  matched_check?: {
-    checks: number
-    rebuilds: number
-    sbom_sha256: string
-    scan: {
-      trivy: string
-      db_updated: string
-      packages: number
-      high_or_critical: number
-      other_findings: number
-      secrets: number
-    }
-  }
-  image_state: 'pending' | 'unscanned' | 'archived_match' | 'different_artifact'
+  matched_check?: ArchivedCheck
+  matched_service?: ArchivedService
+  image_state: ImageState
+  service_image_state: ImageState
   cloud_budget_usd: number
   cloud_authorized: false
   blocks: string[]
