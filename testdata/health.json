@@ -1,0 +1,14 @@
+{
+  "binding_id": "local:sample",
+  "native_id": "17",
+  "project_id": "sample",
+  "external_key": "SAMPLE-17",
+  "revision": "v1",
+  "updated_at": "2026-01-01T00:00:00Z",
+  "title": "Add a readiness endpoint",
+  "description": "GET /healthz returns 200 with a JSON status of ok",
+  "priority": 2,
+  "dependencies_known": true,
+  "state": "ready",
+  "dispatchable": true
+}

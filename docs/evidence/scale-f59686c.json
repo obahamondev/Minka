@@ -1,0 +1,115 @@
+{
+  "commit": "f59686c5768466ca84e83d5b1dbc4f8dcd15ae97",
+  "job": "https://github.com/obahamondev/Minka/actions/runs/52571264659/job/162663690470",
+  "scale_acceptance": {
+    "profile": "synthetic-local-intake",
+    "tickets": 1000,
+    "events": 20000,
+    "added": 20,
+    "pagination": {
+      "page_size": 32,
+      "last_page": 32,
+      "last_count": 8,
+      "keyboard": true,
+      "filter_reset": true
+    },
+    "model_turns": 0,
+    "external": 0,
+    "errors": 0,
+    "browser": "158.0.8127.88",
+    "viewport": "1440x950",
+    "display": "2d-reduced-motion",
+    "cpu": "Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz",
+    "cores": 4,
+    "host": "linux-x64",
+    "limit_ms": {
+      "overview": 2000,
+      "inspector": 1500,
+      "event": 2000
+    },
+    "metrics": {
+      "overview": {
+        "p50_ms": 678.2,
+        "p95_ms": 697.2,
+        "max_ms": 718.6,
+        "samples_ms": [
+          678.2,
+          680.4,
+          684.3,
+          664,
+          663.6,
+          696.7,
+          718.6,
+          680.4,
+          668.8,
+          666.8,
+          683.1,
+          684.7,
+          666.4,
+          664.5,
+          670.2,
+          697.2,
+          648.1,
+          680.7,
+          663.8,
+          680.5
+        ]
+      },
+      "inspector": {
+        "p50_ms": 98.3,
+        "p95_ms": 98.7,
+        "max_ms": 98.7,
+        "samples_ms": [
+          97.8,
+          98.1,
+          98.6,
+          98.5,
+          98.3,
+          98.4,
+          98.3,
+          95.3,
+          98.7,
+          98.2,
+          98,
+          98.4,
+          98.3,
+          98.2,
+          98.5,
+          98.7,
+          98.2,
+          97.9,
+          98.6,
+          98.3
+        ]
+      },
+      "event": {
+        "p50_ms": 779.5,
+        "p95_ms": 783.3,
+        "max_ms": 847.6,
+        "samples_ms": [
+          782.2,
+          781.6,
+          766.1,
+          764.4,
+          760.5,
+          847.6,
+          766.9,
+          765.1,
+          766.4,
+          782.1,
+          779.5,
+          763.5,
+          783.3,
+          783.3,
+          782.6,
+          781.4,
+          783.1,
+          778.5,
+          780,
+          766.2
+        ]
+      }
+    },
+    "pass": true
+  }
+}

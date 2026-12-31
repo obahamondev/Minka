@@ -1,0 +1,13 @@
+{
+  "binding_id": "catalog-demo",
+  "native_id": "CAT-17",
+  "project_id": "catalog",
+  "external_key": "CAT-17",
+  "revision": "r1",
+  "updated_at": "2026-12-29T00:00:00Z",
+  "title": "Look up a catalog item",
+  "description": "Look up a catalog item by its stable identifier.",
+  "dependencies_known": true,
+  "state": "ready",
+  "dispatchable": true
+}

@@ -1,0 +1,11 @@
+/.minka/
+/minka
+/bin/
+*.sqlite*
+*.test
+*.prof
+.env
+.env.*
+coverage.out
+/demo-output/
+/catalog-plan/

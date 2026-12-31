@@ -1,0 +1,36 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/aws/aws-cdk-go/awscdk/v2"
+	"github.com/aws/jsii-runtime-go"
+)
+
+// The identical harness runs against two Git trees with their own locks.
+// Hash canonical JSON, preserving the order of every array and every field.
+func TestOfflineTemplate(t *testing.T) {
+	defer jsii.Close()
+	dir := t.TempDir()
+	app := awscdk.NewApp(&awscdk.AppProps{Outdir: jsii.String(dir), AutoSynth: jsii.Bool(false), AnalyticsReporting: jsii.Bool(false)})
+	define(app)
+	app.Synth(nil)
+	raw, err := os.ReadFile(filepath.Join(dir, "MinkaEvidence.template.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tpl map[string]any
+	if err = json.Unmarshal(raw, &tpl); err != nil || tpl["Resources"] == nil {
+		t.Fatal("invalid stack")
+	}
+	stable, err := json.Marshal(tpl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fmt.Printf("MINKA_TEMPLATE_SHA256=%x\n", sha256.Sum256(stable))
+}

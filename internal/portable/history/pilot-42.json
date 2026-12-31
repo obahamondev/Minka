@@ -1,0 +1,131 @@
+{
+  "Schema": "minka.history.v1",
+  "Basis": "minka.macos-structured-actions.v1",
+  "Ticket": "PILOT-42",
+  "Revision": "v1",
+  "Title": "Expose a local availability signal",
+  "Requirement": "GET /ready returns 200 with a JSON status of ready",
+  "ReceiptSHA256": "sha256:6ccddef381b35663251ee78b807b91a28c47173f5930b63738c148a00cf771ad",
+  "Proof": "sha256:6ff20b50387f22471efb8181c5962c39dd7f475842873c0ac2ea209bb557f068",
+  "Manifest": "sha256:41c3364fabc1043586419a2e9d9394fb950698fcf6f8e95fa576179030c2a101",
+  "SpecDigest": "sha256:51c1e9aee395a2972f1658fb51139ef574696ebffffdc7da056ff8cd06b76671",
+  "SpecOutput": "sha256:bb09c1c9b190b5e33bf74851e9458a1727a721b55ffbeea089573bf88f141a82",
+  "ArchiveSHA256": "sha256:4ceee2bf61a09f46c8b533a4b0e2588a4d243afd97c34e0771fbdc0f6aa87298",
+  "Files": {
+    "acceptance.json": {
+      "media_type": "application/json",
+      "sha256": "sha256:1df2ae6ad78801a6197935c6c870600d1786a0ce4c22a434b97425789770999b",
+      "bytes": 338
+    },
+    "architecture.json": {
+      "media_type": "application/json",
+      "sha256": "sha256:51c1e9aee395a2972f1658fb51139ef574696ebffffdc7da056ff8cd06b76671",
+      "bytes": 2565
+    },
+    "architecture.svg": {
+      "media_type": "image/svg+xml",
+      "sha256": "sha256:7dfc211ac18270464054e48bcf7d168b820758c14ca7d32494b7450c241aaf44",
+      "bytes": 2011
+    },
+    "data-model.md": {
+      "media_type": "text/markdown",
+      "sha256": "sha256:21e4fd36dbb438d43279fc765386ea9125d74096e248aa3824204da0341bee49",
+      "bytes": 225
+    },
+    "data-model.svg": {
+      "media_type": "image/svg+xml",
+      "sha256": "sha256:b72ef14fc5f6b8e9bd27ab4c361a3f0dfb0a61f0d31f3e3d8ce5f122700e8179",
+      "bytes": 1470
+    },
+    "delivery-plan.json": {
+      "media_type": "application/json",
+      "sha256": "sha256:a0c3469622015d9ead35aca447398de571b34e0f8a8948b01a15064bde351965",
+      "bytes": 521
+    },
+    "functional.md": {
+      "media_type": "text/markdown",
+      "sha256": "sha256:4814dee5250deb8df77072e8aac586e404806327472a092b53edaa87bab019e4",
+      "bytes": 591
+    },
+    "review.es.html": {
+      "media_type": "text/html",
+      "sha256": "sha256:b2a9f779b8c5ee82c0bbcb00b75c41846afbde55ffb890f6b997021a285c3005",
+      "bytes": 11191
+    },
+    "review.html": {
+      "media_type": "text/html",
+      "sha256": "sha256:de9e23a734ac00fd77205e159af7f516d875b51355266148861e40a25c0c1f99",
+      "bytes": 11043
+    },
+    "spec.md": {
+      "media_type": "text/markdown",
+      "sha256": "sha256:78f7151c08e6149ef9a2c5e11048361fc129bbb2ceda0d31f348dc92143c6fd4",
+      "bytes": 1687
+    }
+  },
+  "Design": {
+    "Summary": "PILOT-42 adds a stateless Go readiness endpoint on loopback port 8080.",
+    "Actor": "Readiness probe",
+    "Input": "The probe sends GET /ready.",
+    "Output": "The service returns HTTP 200 with application/json and a status field set to ready.",
+    "Capability": "The service reports readiness without storing state.",
+    "Purpose": "Let a local probe determine service readiness.",
+    "Decision": "Use the Go standard HTTP library with exact path and method checks.",
+    "Alternative": "Use a third-party HTTP router instead of the Go standard library.",
+    "Security": "Bind only to loopback. Return HTTP 405 for POST /ready and HTTP 404 for GET /ready/missing.",
+    "Availability": "The service listens on 127.0.0.1:8080 only.",
+    "Exclusion": "No database, external access, deployment or shell is required.",
+    "Rollout": "Run the hosted Go build and CI tests independently. Include TestReadiness, TestMethod and TestUnknown.",
+    "Rollback": "Revert the readiness handler change and rerun the independent hosted build and tests."
+  },
+  "Criteria": [
+    {
+      "ID": "AC-01",
+      "Input": "GET /ready",
+      "Expected": "HTTP 200 application/json status=ready",
+      "Environment": "ci",
+      "Check": "TestReadiness"
+    },
+    {
+      "ID": "AC-02",
+      "Input": "POST /ready",
+      "Expected": "HTTP 405",
+      "Environment": "ci",
+      "Check": "TestMethod"
+    },
+    {
+      "ID": "AC-03",
+      "Input": "GET /ready/missing",
+      "Expected": "HTTP 404",
+      "Environment": "ci",
+      "Check": "TestUnknown"
+    }
+  ],
+  "DecisionRecorded": true,
+  "JournalVerified": false,
+  "ExecutionAuthorized": false,
+  "Spec": {
+    "Started": "2026-12-29T13:22:26.384949Z",
+    "Completed": "2026-12-29T13:22:36.250576Z",
+    "Tokens": 612
+  },
+  "Development": {
+    "Started": "2026-12-29T13:23:25.768955Z",
+    "Completed": "2026-12-29T13:23:34.976779Z",
+    "Tokens": 761
+  },
+  "Tokens": 1373,
+  "CostUSD": null,
+  "Base": "c4dd92c7bfdd31abec0a7471870e3b9051c2dd8a",
+  "SHA": "719783c0b4fab3e9a6ee652e5aeddeba8118e1f4",
+  "Candidate": "sha256:fe41934b0b5308551f710315425d85846e68017958b4cbb95849191f2975a7e1",
+  "Workflow": ".github/workflows/pilot-portable.yml",
+  "URL": "https://github.com/obahamondev/Minka/actions/runs/52530045557/attempts/1",
+  "Status": "portable_checks_passed",
+  "Run": 52530045557,
+  "BuildJob": 162520854107,
+  "QAJob": 162520854673,
+  "Attempt": 1,
+  "Passed": 3,
+  "Completed": "2026-12-29T13:25:01Z"
+}

@@ -1,0 +1,109 @@
+name: Minka reusable Go checks
+on:
+  workflow_call:
+    inputs:
+      project_checks:
+        description: Run the repository's database and offline infrastructure checks
+        type: boolean
+        required: false
+        default: false
+      sha:
+        description: Exact candidate or release SHA
+        required: true
+        type: string
+    outputs:
+      verified_sha:
+        value: ${{ jobs.checks.outputs.verified_sha }}
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      verified_sha: ${{ steps.verify.outputs.sha }}
+    env:
+      REQUESTED_SHA: ${{ inputs.sha }}
+      GOTOOLCHAIN: local
+    steps:
+      - name: Bind to the invoking workflow commit
+        run: test "$REQUESTED_SHA" = "$GITHUB_SHA"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - id: verify
+        name: Verify locked sources, compile and run the required suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REQUESTED_SHA"
+          go mod download
+          go mod verify
+          go vet -mod=readonly ./...
+          go test -mod=readonly -count=1 ./...
+          go build -mod=readonly -trimpath ./...
+          git diff --exit-code -- go.mod go.sum
+          echo "sha=$REQUESTED_SHA" >> "$GITHUB_OUTPUT"
+      - name: Observe Linux host capabilities without worker authority
+        if: github.repository == 'obahamondev/Minka' && github.ref == 'refs/heads/codex/readiness-review'
+        run: |
+          set -euo pipefail
+          GOPROXY=off go build -mod=readonly -trimpath -buildvcs=true -o "$RUNNER_TEMP/inspect-host" ./cmd/minka-supervisor
+          rc=0
+          "$RUNNER_TEMP/inspect-host" -inspect > "$RUNNER_TEMP/host.json" || rc=$?
+          test "$rc" = 1
+          jq -e --arg sha "$GITHUB_SHA" '
+            select(.controller_sha == $sha and .modified == false and
+              .ready_for_admission == false and .active_probe_performed == false and
+              (.blockers | index("operator_not_configured") != null))
+          ' "$RUNNER_TEMP/host.json"
+      - name: Check SQLite and PostgreSQL contracts over verified TLS
+        if: inputs.project_checks
+        run: bash ci/check-postgres.sh
+      - name: Verify AWS adapter contracts and synthesize CDK offline
+        if: inputs.project_checks
+        shell: bash
+        env:
+          AWS_EC2_METADATA_DISABLED: 'true'
+          CDK_DISABLE_VERSION_CHECK: 'true'
+        run: |
+          set -euo pipefail
+          for dir in integrations/aws infra/cdk; do
+            (
+              cd "$dir"
+              go mod download
+              go mod verify
+              go vet -mod=readonly ./...
+              go test -count=1 -mod=readonly -v ./...
+              git diff --exit-code -- go.mod go.sum
+            )
+          done
+      - name: Check the offline operator image without a registry
+        if: inputs.project_checks
+        run: bash ci/check-operator.sh
+      - name: Compile and test the isolated Go sandbox without credentials
+        if: inputs.project_checks
+        timeout-minutes: 4
+        run: bash ci/check-sandbox.sh
+      - name: Check the official offline Codex App Server without a turn
+        if: inputs.project_checks
+        timeout-minutes: 4
+        run: bash ci/check-appserver.sh
+      - name: Report worker readiness without granting a session
+        if: always() && inputs.project_checks && steps.verify.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          go build -mod=readonly -trimpath -o "$RUNNER_TEMP/minka" ./cmd/minka
+          report="$RUNNER_TEMP/readiness.json"
+          if "$RUNNER_TEMP/minka" doctor -json > "$report"; then
+            echo "::error::Worker authorization must be absent from the CI runner"
+            exit 1
+          fi
+          jq -e '.ready_for_admission == false and .supervisor == "not_configured" and .model_authorization == "unverified"' "$report"
+          cat "$report"

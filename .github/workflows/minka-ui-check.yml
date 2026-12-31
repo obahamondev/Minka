@@ -1,0 +1,92 @@
+name: Minka console browser checks
+on:
+  push:
+    branches: [codex/product-integration, codex/readiness-review]
+    paths:
+      - 'frontend/**'
+      - 'internal/portable/history*'
+      - 'internal/portable/history/**'
+      - 'internal/console/**'
+      - 'internal/guidance/**'
+      - 'internal/loginprovider/**'
+      - 'ui_assets.go'
+      - 'cmd/minka/**'
+      - 'ci/check-console.go'
+      - 'ci/check-reader.py'
+      - 'desktop/reader.py'
+      - '.github/workflows/minka-ui-check.yml'
+permissions:
+  contents: read
+concurrency:
+  group: minka-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  console:
+    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Verify locked frontend and typecheck
+        working-directory: frontend
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix quality ci --ignore-scripts --no-audit --no-fund
+          node --experimental-transform-types --test scripts/trust.test.mjs
+          npm run typecheck
+          npm run build
+      - name: Verify reviewed bundled Go control plane
+        run: |
+          test -s frontend/bundle/index.html
+          test -s frontend/bundle/csp.json
+          go mod download
+          go mod verify
+          go test ./internal/console
+          mkdir -p bin
+          go build -mod=readonly -trimpath -o bin/minka ./cmd/minka
+          go run ci/check-console.go -operator bin/minka -require-ui
+          python3 -I -B ci/check-reader.py --operator bin/minka
+      - name: Verify the hosted browser and revision
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          google-chrome --version
+      - name: Verify tracker admission and revocation with in-process GitHub data
+        env:
+          MINKA_TRACKER_BROWSER: '1'
+        run: CHROMIUM_BIN="$(command -v google-chrome)" go test -mod=readonly -count=1 -timeout=2m -v -run '^TestTrackerBrowserImport$' ./internal/console
+      - name: Verify actual browser-to-Go journey and offline evidence
+        id: journey
+        working-directory: frontend
+        env:
+          MINKA_VERIFY_TOUR: '1'
+        run: CHROMIUM_BIN="$(command -v google-chrome)" MINKA_BINARY=../bin/minka node scripts/smoke.mjs
+      - name: Measure the bundled console at 1000 tickets and 20000 events
+        if: ${{ !cancelled() && (steps.journey.outcome == 'success' || steps.journey.outcome == 'failure') }}
+        run: go test -mod=readonly -count=1 -timeout=4m -run '^TestConsoleScale$' -v ./internal/console -args -minka-scale=browser
+      - name: Lint the console, offline reader and browser scripts
+        if: ${{ !cancelled() && (steps.journey.outcome == 'success' || steps.journey.outcome == 'failure') }}
+        working-directory: frontend
+        run: npm run lint
+      - name: Preserve verified synthetic screenshots and self-contained tour
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: minka-ui-smoke
+          path: |
+            frontend/test-results/*.png
+            frontend/test-results/Minka.html
+            frontend/test-results/PILOT-42.html
+            frontend/test-results/pilot-browser.json
+            frontend/test-results/evidence.json
+            frontend/test-results/local-receipt.json
+            frontend/test-results/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7

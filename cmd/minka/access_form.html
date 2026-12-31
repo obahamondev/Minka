@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'HASH_SCRIPT'; style-src 'HASH_STYLE'; form-action 'none'; base-uri 'none'; connect-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minka · TEST registration</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px 16px 48px;max-width:1030px;font:1rem/1.45 system-ui,sans-serif;color:#192943;background:#f3f6fa}
+html[lang=en] [lang=es],html[lang=es] [lang=en],[hidden]{display:none!important}
+header,article{display:flex;gap:16px}header{align-items:center;justify-content:space-between;flex-wrap:wrap}
+strong{letter-spacing:.12em;font-size:.93rem;color:#284786}article{align-items:stretch}section{flex:1;min-width:0;background:white;border:1px solid #d2deeb;border-radius:16px;padding:20px}
+h1,h2{line-height:1.15;text-wrap:balance}h1{margin:24px 0 12px;font-size:clamp(1.6rem,4.4vw,2.4rem)}h2{font-size:1.18rem;margin:0 0 1rem}
+p{margin:.8rem 0}code,pre{white-space:pre-wrap;overflow-wrap:anywhere;font: .89rem/1.5 ui-monospace,monospace}
+label{font-weight:600;font-size:.9rem;display:block;margin-top:12px}
+input,select,button{border:1px solid #93a6be;border-radius:8px;background:white;color:inherit;font:inherit;min-height:42px;padding:8px 10px}
+input,select{display:block;width:100%;margin-top:4px;font-weight:400;font-size:1rem}
+button{cursor:pointer;font-weight:600}button:hover{background:#e5f2ff}button:focus-visible,input:focus-visible,select:focus-visible,pre:focus-visible{outline:3px solid #3355c2;outline-offset:2px}
+p[data-hint]{color:#365370;font-size:.9rem}pre,code{display:block;color:#0b4451;background:#e8f6f5;padding:10px 12px;border-radius:8px;user-select:all}
+aside{padding:12px 14px;border-left:4px solid #5c45b8;background:#ece8fc;margin:16px 0 20px}
+fieldset{padding:0;border:0;margin:0;min-width:0}legend{font-weight:700;font-size:.97rem;padding:0;margin-top:8px}
+footer{font-size:.95rem;margin-top:18px}#draftLogin,#draftTracker{min-height:54px}body>p{max-width:74ch}
+@media(max-width:750px){article{display:block}section{margin-bottom:14px}}
+</style>
+</head>
+<body>
+<header><strong>MINKA &nbsp; / &nbsp; TEST</strong><div><button id="reset" type="button"><span lang="en">Clear all</span><span lang="es">Borrar todo</span></button> <button type="button" id="lang">Español</button></div></header>
+<h1><span lang="en">Prepare a test connection</span><span lang="es">Preparar una conexión de prueba</span></h1>
+<p><span lang="en">Use public identifiers only. This offline page makes no requests and saves nothing. The two drafts are independent. Neither grants access.</span><span lang="es">Usa solo identificadores públicos. La página funciona sin red y no guarda datos. Los borradores son independientes y no conceden acceso.</span></p>
+<aside><span lang="en">Keep passwords, client secrets, API keys and tokens out of this page. Share completed drafts only with the authorized operator.</span><span lang="es">No escribas contraseñas, secretos de cliente, claves API ni tokens. Comparte los borradores solo con el operador autorizado.</span></aside>
+<noscript>This file needs local JavaScript. No network access is required. / Este archivo requiere JavaScript local y funciona sin red.</noscript>
+<main>
+<article aria-label="TEST">
+<section>
+<h2><span lang="en">01 &nbsp; Sign in to Minka</span><span lang="es">01 &nbsp; Acceder a Minka</span></h2>
+<label><span lang="en">Login provider</span><span lang="es">Proveedor de identidad</span>
+<select autocomplete="off" id="login">{{range .}}<option value="{{.Provider}}" data-callback="{{.Callback}}">{{.Provider}}</option>{{end}}</select></label>
+<p id="method" data-hint></p>
+<label for="callback"><span lang="en">Exact redirect URI</span><span lang="es">URI de retorno exacta</span></label>
+<code id="callback" tabindex="0"></code>
+<p data-hint><span lang="en">If the HTTPS origin differs, regenerate with <b>-origin</b> before registering the app.</span><span lang="es">Si cambia el origen HTTPS, vuelve a generar con <b>-origin</b> antes de registrar la aplicación.</span></p>
+<label><span lang="en">Public client ID</span><span lang="es">ID público del cliente</span><input id="client" autocomplete="off" spellcheck="false" maxlength="256"></label>
+<label id="tenantField" hidden><span lang="en">Single tenant ID</span><span lang="es">ID del directorio único</span><input id="tenant" maxlength="36" autocomplete="off" spellcheck="false" placeholder="UUID"></label>
+<label for="draftLogin"><span lang="en">Draft · login.json</span><span lang="es">Borrador · login.json</span></label>
+<pre tabindex="0" id="draftLogin" aria-live="polite"></pre>
+<p data-hint><span lang="en">The operator must replace PRIVATE_PATH with a private absolute file path and keep each credential separate. After registration, link the account in Settings, confirm it, then sign out and test a fresh login.</span><span lang="es">El operador debe sustituir PRIVATE_PATH por una ruta absoluta privada y mantener las credenciales separadas. Después, vincula la cuenta en Ajustes, confirma, cierra la sesión y prueba un nuevo acceso.</span></p>
+</section>
+<section>
+<h2><span lang="en">02 &nbsp; Read test issues</span><span lang="es">02 &nbsp; Leer tickets de prueba</span></h2>
+<label><span lang="en">Tracker</span><span lang="es">Gestor de tickets</span>
+<select id="tracker" autocomplete="off"><option value="github">GitHub Issues</option><option value="jira">Jira Cloud</option><option value="linear">Linear</option></select></label>
+<p id="permission" data-hint></p>
+<fieldset><legend><span lang="en">Minka → Settings → Registration details</span><span lang="es">Minka → Ajustes → Datos de registro</span></legend>
+<label><span lang="en">Workspace ID</span><span lang="es">ID del espacio</span><input id="workspace" maxlength="26" autocomplete="off" spellcheck="false"></label>
+<label><span lang="en">Project ID</span><span lang="es">ID del proyecto</span><input id="project" maxlength="26" autocomplete="off" spellcheck="false"></label>
+<label><span lang="en">Actor ID</span><span lang="es">ID del actor</span><input id="actor" maxlength="26" autocomplete="off" spellcheck="false"></label>
+<label>Alias<input id="alias" autocomplete="off" maxlength="60" spellcheck="false" placeholder="issues-test"></label>
+</fieldset>
+<label id="siteField" hidden><span lang="en">Jira site label</span><span lang="es">Nombre del sitio de Jira</span><input id="site" maxlength="63" autocomplete="off" spellcheck="false" placeholder="example"></label>
+<label><span id="scopeText"></span><input id="scope" maxlength="200" autocomplete="off" spellcheck="false"></label>
+<label id="numberField"><span id="resourceText"></span><input id="resource" maxlength="19" inputmode="numeric" autocomplete="off"></label>
+<label id="extraField" hidden><span id="extraText"></span><input id="extra" autocomplete="off" spellcheck="false" maxlength="100"></label>
+<label id="repoField" hidden><span lang="en">Code repository</span><span lang="es">Repositorio de código</span><input id="repo" autocomplete="off" spellcheck="false" maxlength="200" placeholder="owner/repo"></label>
+<label><span lang="en">Branch</span><span lang="es">Rama</span><input id="branch" autocomplete="off" spellcheck="false" maxlength="200"></label>
+<label><span lang="en">Full commit SHA</span><span lang="es">SHA completo del commit</span><input id="base" maxlength="40" autocomplete="off" spellcheck="false"></label>
+<label for="draftTracker"><span lang="en">Draft · bindings.json</span><span lang="es">Borrador · bindings.json</span></label>
+<pre tabindex="0" id="draftTracker" aria-live="polite"></pre>
+<p data-hint><span lang="en">For a new test binding only. Review every ID independently. Use a unique private read reference for each actor. Confirm the selected connection in Minka before importing an issue.</span><span lang="es">Solo para un nuevo registro de prueba. Comprueba cada ID por separado. Usa una referencia privada de lectura por actor. Confirma la conexión en Minka antes de importar un ticket.</span></p>
+</section>
+</article>
+</main>
+<footer><span lang="en">The operator must run <b>minka access-check</b> on the private files. Passing the metadata check does not establish provider access or consent to write.</span><span lang="es">El operador debe ejecutar <b>minka access-check</b> con los archivos privados. Verificar los metadatos no demuestra acceso ni consentimiento de escritura.</span></footer>
+<script>
+'use strict'
+const get = id => document.getElementById(id)
+const val = id => get(id).value.trim()
+const set = (id, text) => { get(id).textContent = text }
+const tr = (en,es) => document.documentElement.lang === 'es' ? es : en
+const uuid = s => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s) && /[1-9a-f]/.test(s)
+const atom = s => /^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(s) && !s.includes('..')
+const number = s => /^[1-9][0-9]{0,18}$/.test(s)
+const repo = s => s.length<=200 && s.split('/').length===2 && s.split('/').every(atom)
+const branch = s => s!=='HEAD' && s.split('/').every(p=>atom(p) && !p.endsWith('.') && !p.endsWith('.lock'))
+const empty = () => tr('Complete the fields with valid public IDs.', 'Completa los campos con identificadores públicos válidos.')
+const writeDraft = (id, value) => set(id, value ? JSON.stringify(value,null,2) : empty())
+function login() {
+  const key=val('login'), ms=key==='microsoft', gh=key==='github'
+  const client=val('client'), tenant=val('tenant')
+  set('method',gh ? tr('Dedicated OAuth App. PKCE and state. No user scopes.','OAuth App exclusiva. PKCE y state. Sin permisos de usuario adicionales.') :
+    (ms ? tr('Single-tenant web app','Aplicación web de un directorio') : tr('Web application','Aplicación web'))+' · OIDC · PKCE · state · nonce · openid')
+  set('callback',get('login').selectedOptions[0].dataset.callback)
+  get('tenantField').hidden=!ms
+  get('client').placeholder=ms?'UUID':gh?'OAuth App client ID':'….apps.googleusercontent.com'
+  const ok = gh ? /^[A-Za-z0-9]{20}$/.test(client) :
+    ms ? uuid(client) && uuid(tenant) && client!==tenant : /^[0-9]+(?:-[A-Za-z0-9_-]+)?\.apps\.googleusercontent\.com$/.test(client)
+  const reg={client_id:client,client_secret_file:'PRIVATE_PATH/'+key+'.secret'}
+  if(ms)reg.tenant_id=tenant
+  writeDraft('draftLogin',ok && {[key]:reg})
+}
+function tracker() {
+  const provider=val('tracker'), gh=provider==='github', jira=provider==='jira', linear=provider==='linear'
+  const scope=val('scope'), site=val('site'), extra=val('extra'), alias=val('alias')
+  const resource=linear?scope:val('resource'), repository=gh?scope:val('repo')
+  get('siteField').hidden=!jira
+  get('numberField').hidden=linear
+  get('extraField').hidden=gh
+  get('repoField').hidden=gh
+  set('permission',gh ? tr('One test repository. Read Metadata, Issues and Contents.','Un repositorio de prueba. Lectura de metadatos, tickets y contenido.') :
+    jira ? tr('Browse only the designated test project and board.','Solo consultar el proyecto y tablero de prueba.') :
+    tr('Read only the selected test team and project.','Lectura del equipo y proyecto de prueba.'))
+  set('scopeText',gh ? tr('Repository (owner/repo)','Repositorio (owner/repo)') : jira ? tr('Project key','Clave del proyecto') : tr('Team ID','ID del equipo'))
+  set('resourceText',gh ? tr('Numeric repository ID','ID numérico del repositorio') : tr('Numeric project ID','ID numérico del proyecto'))
+  set('extraText',jira ? tr('Board ID (optional)','ID del tablero (opcional)') : tr('Project ID (optional)','ID del proyecto (opcional)'))
+  const ids=['workspace','project','actor'].map(val)
+  const ok=ids.every(id=>id.length===26 && atom(id)) && atom(alias) && repo(repository) && branch(val('branch')) &&
+    /^[0-9a-f]{40}$/.test(val('base')) && !/^0+$/.test(val('base')) &&
+    (linear ? atom(scope) && (!extra || atom(extra)) : number(resource)) &&
+    (!jira || (/^[A-Z][A-Z0-9_]{0,99}$/.test(scope) && /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(site) && (!extra || number(extra))))
+  const entry={workspace:ids[0],project:ids[1],actor:ids[2],alias,provider,scope,resource_id:resource,
+    revision:1,read_ref:alias+'-'+ids[2]+'.ref',repository,branch:val('branch'),base_sha:val('base')}
+  if(jira)entry.tenant=site
+  if(!gh && extra)entry[jira?'board_id':'project_id']=extra
+  writeDraft('draftTracker',ok && [entry])
+}
+function clear(ids) { for (const id of ids) get(id).value='' }
+function refresh() { login(); tracker() }
+function reset() { for(const el of document.querySelectorAll('input'))el.value=''; refresh() }
+get('lang').addEventListener('click',()=>{
+  document.documentElement.lang=tr('es','en')
+  set('lang',tr('Español','English'))
+  refresh()
+})
+get('login').addEventListener('change',()=>{clear(['client','tenant']);login()})
+get('tracker').addEventListener('change',()=>{clear(['site','scope','extra','resource','alias','repo','base','branch']);tracker()})
+get('reset').addEventListener('click',reset)
+document.addEventListener('input',refresh)
+window.addEventListener('pagehide',reset)
+window.addEventListener('pageshow',reset)
+refresh()
+</script>
+</body>
+</html>

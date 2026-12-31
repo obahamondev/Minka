@@ -1,0 +1,63 @@
+name: Minka product integration
+on:
+  push:
+    branches: [codex/product-integration, codex/readiness-review]
+permissions:
+  contents: read
+concurrency:
+  group: product-integration-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  checks:
+    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
+    permissions:
+      contents: read
+    uses: ./.github/workflows/minka-ci.yml
+    with:
+      project_checks: false
+      sha: ${{ github.sha }}
+  catalog-policies:
+    name: Verify private catalog policies on disposable PostgreSQL
+    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Exercise owner and cross-user database and file policy boundaries
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash ci/check-catalog-policies.sh
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Verify controller storage parity and round trip over local TLS
+        env:
+          GOTOOLCHAIN: local
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go mod download
+          go mod verify
+          GOPROXY=off bash ci/check-postgres.sh
+      - name: Verify AWS delivery contracts without credentials
+        working-directory: integrations/aws
+        env:
+          GOTOOLCHAIN: local
+          AWS_EC2_METADATA_DISABLED: 'true'
+          AWS_CONFIG_FILE: /dev/null
+          AWS_SHARED_CREDENTIALS_FILE: /dev/null
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go mod download
+          go mod verify
+          GOPROXY=off go vet -mod=readonly ./...
+          GOPROXY=off go test -mod=readonly -count=1 -v ./...
+          git diff --exit-code -- go.mod go.sum

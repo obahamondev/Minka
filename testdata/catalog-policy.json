@@ -1,0 +1,24 @@
+{
+  "Project": "catalog",
+  "Base": "65b16810844994ac499b45bf4f184fec023bd74d",
+  "Target": "ecs-fargate",
+  "Budget": {
+    "Turns": 6,
+    "Attempts": 1,
+    "Rework": 1,
+    "Seconds": 1200,
+    "Spend": 0,
+    "Tokens": 18000
+  },
+  "AllowedChecks": [
+    "lookup-existing",
+    "lookup-missing",
+    "read-compatibility"
+  ],
+  "AllowedFiles": [
+    "catalog.go",
+    "catalog_test.go",
+    "migrations/expand.sql"
+  ],
+  "LowRiskAuto": false
+}

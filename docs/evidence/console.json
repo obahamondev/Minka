@@ -1,0 +1,116 @@
+{
+  "sha": "35fc14012611b3e70b21f7111eadf1333cc8cf8c",
+  "source": "https://github.com/obahamondev/Minka/commit/35fc14012611b3e70b21f7111eadf1333cc8cf8c",
+  "browser_run": "https://github.com/obahamondev/Minka/actions/runs/52489732543",
+  "browser_job": "https://github.com/obahamondev/Minka/actions/runs/52489732543/job/162384571982",
+  "go_run": "https://github.com/obahamondev/Minka/actions/runs/52489732609",
+  "archive_digest": "sha256:bdebf95ea7a6fd1067243f9a22f3b892eec2d8bc1d55ea2e124a640252cd2405",
+  "browser": {
+    "browser": "Chromium",
+    "provider_turns": 0,
+    "deployments": 0,
+    "checks": [
+      "TLS verified with exact loopback leaf",
+      "Packaged SPA login against Go session API",
+      "Injected response loss after Go commit, explicit same-tab retry after reload, one workspace",
+      "Actor-specific registration guidance for GitHub, Jira and Linear remains separate from sign-in",
+      "Unregistered tracker blocked before policy save without external calls",
+      "Workspace/project created, local policy pinned via UI",
+      "Session reload restores the exact saved preview before confirmation",
+      "Explicit ticket preview/confirmation returns persisted inspector",
+      "Seven board columns support keyboard panning and a full-width stage list without changing the ticket",
+      "Missing dependencies block advancement, explicit revision request cannot self-approve",
+      "Authorized project meters distinguish unknown usage, queue, stage and delivery window",
+      "Scoped timeline export, cited status and empty run history without invented usage",
+      "Revision-pinned public messages and inline clarification without a new request or turn",
+      "Seven stage keyboard map, actual ticket inspector, zoom and SVG fallback",
+      "Reload reconciles actual snapshot and live SSE connection without duplicate tickets",
+      "Spanish, light mode and mobile ticket navigation",
+      "Keyboard focus stays inside mobile inspector, Escape restores the trigger and all eight navigation controls have names",
+      "Second authenticated actor denied project read, metrics and SSE",
+      "Versioned workspace grant and independent decision preserve both revisions without dispatching",
+      "Pinned r1 reload survives r2 and an out-of-scope link performs no project request",
+      "Revocation closes SSE, clears scoped UI and blocks subsequent API calls",
+      "Manual JSON review across a second local project, exact manifest and four protected views",
+      "Independent reviewer checks both SHA-256 hashes and confirms the exact package before approval",
+      "Material change compares five semantic groups, approves r2 independently and preserves the original r1 reader",
+      "No CSP or uncaught runtime errors"
+    ],
+    "renderer": "webgl",
+    "independentReview": {
+      "head": 2,
+      "history": [
+        2,
+        1
+      ],
+      "authorized": false,
+      "distinct": true
+    },
+    "revoked": 404,
+    "manual": {
+      "projectCount": 2,
+      "manifest": "sha256:09d68eb5c7f1fc7369555bce0cf4b3a6b9a34c432bd99be419bdd604748fa77b",
+      "verifiedReader": true,
+      "executionAuthorized": false,
+      "reviewedBySecondActor": true,
+      "replacement": "sha256:3c3eb55431d3a83f71f4cdc06017ce875fbe3ed8996a800365c9ff0c49ff5dfd"
+    },
+    "actual": {
+      "count": 1,
+      "worker": false,
+      "phase": "intake",
+      "admission": "queued"
+    },
+    "denied": {
+      "snapshot": 404,
+      "metrics": 404,
+      "events": 404
+    }
+  },
+  "native_run": "https://github.com/obahamondev/Minka/actions/runs/52488453304/job/162380276853",
+  "macos": {
+    "attempts": 0,
+    "design": "manual",
+    "engine": "queued",
+    "go": "go1.26.12",
+    "ledger_events": 1,
+    "logged_out_export": 401,
+    "manifest": "sha256:9154c8e286e886ecf87df04f140e17913f96ad4a9d2e4504561a4f8e3085d7b3",
+    "operator_commit": "6f82c93cef5e77740898b5dc45c7dc63fa3bd796",
+    "phases": 7,
+    "provider_turns": 0,
+    "sse": "resumed",
+    "tickets": 1,
+    "tls": "verified loopback",
+    "tracker": "local",
+    "ui_verified": true,
+    "verified_files": 10,
+    "worker_authorized": false
+  },
+  "screens": [
+    {
+      "file": "minka-overview.png",
+      "sha256": "4aad15a935af9d3be06f7a6e70178c2f89d9a254cafdd39296321a2e172f7580",
+      "width": 1440,
+      "height": 1269
+    },
+    {
+      "file": "minka-board.png",
+      "sha256": "f59a0a1c70931d7f9da20f7294b472fb2886c7914c2d3baa83284c723cbc0e73",
+      "width": 1440,
+      "height": 950
+    },
+    {
+      "file": "minka-diff.png",
+      "sha256": "d8f980a58546cb5a0836c9833ee6ec33504b3b740fb071b6e03c2fc50d70d817",
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "file": "minka-mobile-es.png",
+      "sha256": "5db5426d9b5cf1cb6ac70a2b1317681fd8608eba101e63180a7681cde8fee8d3",
+      "width": 390,
+      "height": 844
+    }
+  ]
+}

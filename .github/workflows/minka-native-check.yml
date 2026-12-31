@@ -1,0 +1,88 @@
+name: Minka native macOS console
+on:
+  push:
+    branches: [codex/product-integration, codex/readiness-review]
+    paths:
+      - 'cmd/minka/**'
+      - 'desktop/**'
+      - 'internal/localrun/**'
+      - 'frontend/app/**'
+      - 'frontend/nuxt.config.ts'
+      - 'frontend/package*.json'
+      - 'frontend/scripts/bundle.mjs'
+      - 'frontend/pilot/**'
+      - 'ci_assets.go'
+      - 'frontend/scripts/pilot.mjs'
+      - 'internal/portable/history*'
+      - 'internal/portable/history/**'
+      - 'cmd/minka-portable/**'
+      - 'cmd/minka-catalog/**'
+      - 'internal/portable/native_darwin.go'
+      - 'internal/portable/revision.go'
+      - 'internal/portable/catalog_archive.go'
+      - 'internal/console/tls.go'
+      - 'internal/store/**'
+      - 'internal/console/transitions.go'
+      - 'ci/check-console.go'
+      - 'ci/package-operator.sh'
+      - 'cmd/minka-import-pilot/**'
+      - '.github/workflows/minka-native-check.yml'
+      - 'go.mod'
+      - 'go.sum'
+permissions:
+  contents: read
+concurrency:
+  group: minka-native-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  mac-control:
+    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 12
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Install locked local UI packages without lifecycle scripts
+        working-directory: frontend
+        env:
+          NUXT_TELEMETRY_DISABLED: '1'
+          NITRO_TELEMETRY_DISABLED: '1'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check the local launcher and typecheck its native review windows
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          bash -n desktop/Start.command
+          bash -n desktop/GitHub.command
+          /usr/bin/python3 -I -B -c 'import ast, pathlib; ast.parse(pathlib.Path("desktop/reader.py").read_text())'
+          bash -n desktop/build.sh
+          xcrun swiftc -typecheck -parse-as-library -swift-version 5 -target arm64-apple-macos14.0 \
+            -module-cache-path "$RUNNER_TEMP/desktop-swift" desktop/MinkaDesk.swift desktop/Rehearsal.swift
+      - name: Verify native SQLite, HTTPS control plane and strict worker boundary
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go mod download
+          go mod verify
+          go test -mod=readonly ./cmd/minka -run '^TestNativeConsoleDoesNotEnterWorker$'
+          bash ci/package-operator.sh
+          go build -mod=readonly -trimpath -o bin/minka-portable ./cmd/minka-portable
+          go build -mod=readonly -buildvcs=true -trimpath -o bin/minka-catalog ./cmd/minka-catalog
+          go build -mod=readonly -buildvcs=true -trimpath -o bin/minka-import-pilot ./cmd/minka-import-pilot
+          bin/minka-catalog contract | jq -e --arg sha "$GITHUB_SHA" '
+            .controller_sha == $sha and .deploy == false and .turn_limit == 2
+            and (.paths | length) == 11 and (.trusted | length) == 7'
+          bin/minka-import-pilot -h | grep -F -- '-catalog-state'
+          test -z "$(git status --porcelain --untracked-files=normal)"

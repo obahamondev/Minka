@@ -1,0 +1,155 @@
+name: Minka candidate qualification
+on:
+  push:
+    branches: [codex/readiness-review]
+    paths:
+      - 'cmd/**'
+      - 'internal/**'
+      - 'supervisor/**'
+      - 'frontend/**'
+      - 'infra/cdk/**'
+      - 'ci/qualify-*'
+      - 'ci/check-console.go'
+      - 'ci/prepare-operator.sh'
+      - 'go.mod'
+      - 'go.sum'
+      - '*.go'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - '.github/workflows/minka-qualification.yml'
+permissions:
+  contents: read
+concurrency:
+  group: qualification-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  GOTOOLCHAIN: local
+  GOWORK: 'off'
+jobs:
+  race:
+    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Pin the revision and verify locked Go modules
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          go mod download
+          go mod verify
+      - name: Verify the controller under the Go race detector
+        run: |
+          set -euo pipefail
+          GOPROXY=off go test -race -mod=readonly -count=1 -timeout=12m ./...
+          git diff --exit-code -- go.mod go.sum
+  template:
+    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Synthesize and compare CDK templates without network or account
+        run: bash ci/qualify-cdk.sh
+      - name: Preserve the two execution-blocked, account-neutral review plans
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: review-plans-${{ github.sha }}
+          path: ${{ runner.temp }}/plans/
+          if-no-files-found: error
+          retention-days: 7
+  arm-validation:
+    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - name: Rebuild, scan and run the isolated ARM64 acceptance image
+        run: bash ci/qualify-arm.sh
+      - name: Preserve ARM64 aggregate checks without executable content
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: validation-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/arm-validation/proof.json
+            ${{ runner.temp }}/arm-validation/manifest.json
+            ${{ runner.temp }}/arm-validation/validation.json
+            ${{ runner.temp }}/arm-validation/scan.json
+            ${{ runner.temp }}/arm-validation/checks.log
+            ${{ runner.temp }}/arm-validation/validation.cdx.json
+            ${{ runner.temp }}/arm-validation/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - name: Inspect and probe the isolated ARM64 service by digest
+        run: bash ci/qualify-service.sh
+      - name: Preserve service health, inventory and scan without executable content
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: service-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/arm-service/manifest.json
+            ${{ runner.temp }}/arm-service/config.json
+            ${{ runner.temp }}/arm-service/service.json
+            ${{ runner.temp }}/arm-service/scan.json
+            ${{ runner.temp }}/arm-service/checks.log
+            ${{ runner.temp }}/arm-service/service.cdx.json
+            ${{ runner.temp }}/arm-service/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+  image:
+    if: github.repository == 'obahamondev/Minka' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.12'
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Rebuild console, static executable and offline image twice
+        run: bash ci/qualify-image.sh
+      - name: Scan only the local archive and produce the software inventory
+        run: bash ci/qualify-scan.sh
+      - name: Preserve the inventory and aggregate results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: qualification-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/qualification/rebuild.json
+            ${{ runner.temp }}/qualification/scan.json
+            ${{ runner.temp }}/qualification/operator.cdx.json
+            ${{ runner.temp }}/qualification/npm.json
+            ${{ runner.temp }}/qualification/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7

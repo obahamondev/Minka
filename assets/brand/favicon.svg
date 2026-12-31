@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Minka">
+  <title>Minka</title>
+  <g transform="translate(0 -7) scale(1 1.109375)">
+  <defs>
+  <linearGradient id="minka-icon-a" gradientUnits="userSpaceOnUse" x1="60" y1="103" x2="35" y2="16">
+  <stop offset="0" stop-color="#008797"/>
+  <stop offset="0.34" stop-color="#00BBA5"/>
+  <stop offset="0.67" stop-color="#04B6AE"/>
+  <stop offset="1" stop-color="#009799"/>
+  </linearGradient>
+  <linearGradient id="minka-icon-b" gradientUnits="userSpaceOnUse" x1="60" y1="103" x2="35" y2="16">
+  <stop offset="0" stop-color="#5443DF"/>
+  <stop offset="0.34" stop-color="#9257F8"/>
+  <stop offset="0.67" stop-color="#7456FF"/>
+  <stop offset="1" stop-color="#4B4ADB"/>
+  </linearGradient>
+  </defs>
+  <path fill="url(#minka-icon-a)" d="M59 102 Q45 116 31 102L8 79Q-7 64 8 49L31 26Q45 12 59 26L82 49Q97 64 82 79L81 80L69 68L73 64L45 36L25 56H17V72H25L45 92L47 90Z"/>
+  <path fill="url(#minka-icon-b)" transform="rotate(180 64 64)" d="M59 102 Q45 116 31 102L8 79Q-7 64 8 49L31 26Q45 12 59 26L82 49Q97 64 82 79L81 80L69 68L73 64L45 36L25 56H17V72H25L45 92L47 90Z"/>
+  </g>
+</svg>
