@@ -1,65 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
-<title id="title">Minka — AI-native software factory</title>
-<desc id="desc">Minka's teal and violet chain-link mark and a stylized continuous delivery loop. Ticket, design, development and independent checks form an evidence-driven delivery pipeline.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1600" height="800" viewBox="0 0 1600 800" role="img" aria-labelledby="title desc">
+<title id="title">Minka — From intent to evidence</title><desc id="desc">A teal and violet interlocking emblem with an evidence-driven delivery lifecycle. Minka is an AI-native software factory.</desc>
 <defs>
-  <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#070E23"/><stop offset=".58" stop-color="#0C142C"/><stop offset="1" stop-color="#181030"/></linearGradient>
-  <radialGradient id="halo"><stop stop-color="#1BCECF" stop-opacity=".22"/><stop offset="1" stop-color="#1BCECF" stop-opacity="0"/></radialGradient>
-  <radialGradient id="purple"><stop stop-color="#9867FF" stop-opacity=".25"/><stop offset="1" stop-color="#9867FF" stop-opacity="0"/></radialGradient>
-  <linearGradient id="teal" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#058DB7"/><stop offset=".34" stop-color="#32E8C4"/><stop offset=".67" stop-color="#0DCDBE"/><stop offset="1" stop-color="#00A3D2"/></linearGradient>
-  <linearGradient id="violet" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#635BF8"/><stop offset=".34" stop-color="#B489FF"/><stop offset=".67" stop-color="#866CFF"/><stop offset="1" stop-color="#6758F7"/></linearGradient>
-  <linearGradient id="loop" x1="0" y1="0" x2="1" y2=".9"><stop stop-color="#38E9C5"/><stop offset=".38" stop-color="#10ACCD"/><stop offset=".7" stop-color="#7771F8"/><stop offset="1" stop-color="#C99BFF"/></linearGradient>
-  <linearGradient id="line"><stop stop-color="#32E8C4"/><stop offset="1" stop-color="#9974FF"/></linearGradient>
-  <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="#8999D2" stroke-opacity=".08" stroke-width="1"/></pattern>
-  <pattern id="dots" width="28" height="28" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#B7C3EF" opacity=".12"/></pattern>
+<linearGradient id="bg" x2="1" y2="1"><stop stop-color="#0A1225"/><stop offset=".65" stop-color="#11152D"/><stop offset="1" stop-color="#1A1232"/></linearGradient>
+<radialGradient id="aura"><stop stop-color="#14D5BF" stop-opacity=".23"/><stop offset="1" stop-color="#14D5BF" stop-opacity="0"/></radialGradient>
+<radialGradient id="aura2"><stop stop-color="#9F70FF" stop-opacity=".24"/><stop offset="1" stop-color="#9F70FF" stop-opacity="0"/></radialGradient>
+<linearGradient id="teal" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#048CB8"/><stop offset=".36" stop-color="#36E5C6"/><stop offset=".69" stop-color="#0BCDBB"/><stop offset="1" stop-color="#00A5D5"/></linearGradient>
+<linearGradient id="violet" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#655CF4"/><stop offset=".38" stop-color="#BD94FF"/><stop offset=".7" stop-color="#8668FF"/><stop offset="1" stop-color="#604EF2"/></linearGradient>
+<linearGradient id="line"><stop stop-color="#36E5C6"/><stop offset="1" stop-color="#A77AFF"/></linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#273B60" stop-opacity=".72"/><stop offset="1" stop-color="#17203A" stop-opacity=".19"/></linearGradient>
+<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M0 40V0H40" fill="none" stroke="#9CAFE2" stroke-opacity=".075"/></pattern>
+<path id="link" d="M60.5 99.5L59 101 Q45 115 31 101L8 78 Q-6 64 8 50L31 27 Q45 13 59 27L82 50 Q96 64 82 78L78.5 81.5L67.5 70.5L72 66 Q74 64 72 62L47 37 Q45 35 43 37L32 48H27V53H22V58H17V70H22V75H27V80H32L43 91 Q45 93 47 91L49.5 88.5Z"/>
+<g id="mark"><use xlink:href="#link" fill="url(#teal)"/><use xlink:href="#link" fill="url(#violet)" transform="rotate(180 64 64)"/></g>
 </defs>
-<rect width="1600" height="900" fill="url(#bg)"/>
-<ellipse cx="1190" cy="380" rx="590" ry="450" fill="url(#halo)"/>
-<ellipse cx="1410" cy="590" rx="530" ry="460" fill="url(#purple)"/>
-<rect x="670" y="0" width="930" height="900" fill="url(#grid)"/>
-<rect x="0" y="0" width="1600" height="900" fill="url(#dots)" opacity=".3"/>
-<path d="M70 70H1530V830H70Z" fill="none" stroke="#ADB7DF" stroke-opacity=".19"/>
-<path d="M70 130V70H130M1470 70H1530V130M70 770V830H130M1470 830H1530V770" fill="none" stroke="#4CE7CF" stroke-opacity=".55" stroke-width="2.5"/>
-<g transform="translate(120 126) scale(.73)">
-  <path fill="url(#teal)" d="M60.5 99.5L59 101 Q45 115 31 101L8 78 Q-6 64 8 50L31 27 Q45 13 59 27L82 50 Q96 64 82 78L78.5 81.5L67.5 70.5L72 66 Q74 64 72 62L47 37 Q45 35 43 37L32 48H27V53H22V58H17V70H22V75H27V80H32L43 91 Q45 93 47 91L49.5 88.5Z"/>
-  <path fill="url(#violet)" transform="rotate(180 64 64)" d="M60.5 99.5L59 101 Q45 115 31 101L8 78 Q-6 64 8 50L31 27 Q45 13 59 27L82 50 Q96 64 82 78L78.5 81.5L67.5 70.5L72 66 Q74 64 72 62L47 37 Q45 35 43 37L32 48H27V53H22V58H17V70H22V75H27V80H32L43 91 Q45 93 47 91L49.5 88.5Z"/>
-  <path fill-rule="evenodd" fill="#F3F7FF" transform="translate(156 32)" d="M0 64V0H13L35 31L57 0H70V64H56V24L36.5 51H33.5L14 24V64ZM89 0H103V64H89ZM122 64V0H135L168 41V0H182V64H169L136 23V64ZM199 0H213V28L241 0H259L230 29L260 64H242L220 38L213 45V64H199ZM268 64L295 0H310L337 64H322L317 51H288L283 64ZM293 39H312L302.5 15Z"/>
-</g>
+<rect width="1600" height="800" fill="url(#bg)"/>
+<ellipse cx="1075" cy="305" rx="505" ry="390" fill="url(#aura)"/><ellipse cx="1465" cy="495" rx="570" ry="420" fill="url(#aura2)"/>
+<rect x="820" width="780" height="800" fill="url(#grid)"/>
+<path d="M56 88V56H88M1512 56H1544V88M56 712V744H88M1512 744H1544V712" fill="none" stroke="#56DCCB" stroke-opacity=".57" stroke-width="2"/>
+<g transform="translate(91 94) scale(.57)"><use xlink:href="#mark"/></g>
 <g font-family="Inter,system-ui,-apple-system,'Segoe UI',sans-serif">
-  <rect x="120" y="252" width="291" height="43" rx="21.5" fill="#102735" stroke="#32E8C4" stroke-opacity=".52"/>
-  <circle cx="145" cy="273" r="5.5" fill="#32E8C4"/>
-  <text x="164" y="280" fill="#A8F3E6" font-size="18" font-weight="600" letter-spacing="2">CODEX-FIRST  /  GO</text>
-  <text x="120" y="391" fill="#F3F7FF" font-size="80" font-weight="760" letter-spacing="-4">AI-native</text>
-  <text x="120" y="482" fill="#F3F7FF" font-size="80" font-weight="760" letter-spacing="-4">software factory.</text>
-  <rect x="123" y="517" width="160" height="4" rx="2" fill="url(#line)"/>
-  <text x="120" y="580" fill="#B7C2DA" font-size="30" font-weight="450">From ticket to verified evidence.</text>
-  <text x="120" y="620" fill="#B7C2DA" font-size="30" font-weight="450">Every revision. Every decision.</text>
-  <text x="120" y="770" fill="#8293B4" font-size="20" font-weight="650" letter-spacing="2">AGENTIC DELIVERY  ·  HUMAN GOVERNANCE</text>
+<text x="183" y="147" font-size="61" font-weight="750" fill="#F0F5FF" letter-spacing="-3">Minka</text>
+<text x="93" y="230" font-size="17" font-weight="650" fill="#85DCD3" letter-spacing="3.3">AI-NATIVE SOFTWARE FACTORY</text>
+<text x="89" y="345" font-size="99" font-weight="760" fill="#F2F6FF" letter-spacing="-5">From intent</text>
+<text x="89" y="449" font-size="99" font-weight="760" fill="#F2F6FF" letter-spacing="-5">to evidence.</text>
+<rect x="95" y="478" width="192" height="5" rx="2.5" fill="url(#line)"/>
+<text x="94" y="534" font-size="30" font-weight="450" fill="#B9C5E2">Agentic delivery. Human accountability.</text>
+<text x="94" y="576" font-size="25" fill="#8B9ABB">Every revision, decision and artifact traceable.</text>
 </g>
-<!-- Stylized continuous delivery loop: two interwoven half-loops, not a product screenshot. -->
-<g transform="translate(850 170)">
-  <path d="M310 24V530M20 278H640" stroke="#90A8D4" stroke-width="1" stroke-dasharray="4 9" opacity=".25"/>
-  <circle cx="310" cy="278" r="262" fill="none" stroke="#9AA9D4" stroke-dasharray="3 9" stroke-opacity=".24"/>
-  <circle cx="310" cy="278" r="201" fill="none" stroke="#9AA9D4" stroke-opacity=".09"/>
-  <path d="M313 278C238 146 162 110 91 170C16 235 23 337 105 391C186 443 253 363 313 278C377 190 445 111 526 166C610 221 616 327 541 390C469 450 388 410 313 278" fill="none" stroke="#050A17" stroke-width="69" stroke-linecap="round" opacity=".9"/>
-  <path d="M313 278C238 146 162 110 91 170C16 235 23 337 105 391C186 443 253 363 313 278C377 190 445 111 526 166C610 221 616 327 541 390C469 450 388 410 313 278" fill="none" stroke="url(#loop)" stroke-width="57" stroke-linecap="round" opacity=".13"/>
-  <path d="M313 278C238 146 162 110 91 170C16 235 23 337 105 391C186 443 253 363 313 278C377 190 445 111 526 166C610 221 616 327 541 390C469 450 388 410 313 278" fill="none" stroke="url(#loop)" stroke-width="38" stroke-linecap="round"/>
-  <path d="M313 278C238 146 162 110 91 170C16 235 23 337 105 391C186 443 253 363 313 278C377 190 445 111 526 166C610 221 616 327 541 390C469 450 388 410 313 278" fill="none" stroke="#F3F7FF" stroke-opacity=".25" stroke-width="2"/>
-  <path d="M270 333C284 314 299 297 313 278C326 261 339 244 353 226" stroke="#0A1026" stroke-width="51" stroke-linecap="round" fill="none"/>
-  <path d="M270 333C284 314 299 297 313 278C326 261 339 244 353 226" stroke="url(#loop)" stroke-width="38" stroke-linecap="round" fill="none"/>
-  <g fill="#0A142B" stroke="#54E8D0" stroke-width="3"><circle cx="94" cy="170" r="11"/><circle cx="43" cy="278" r="11"/><circle cx="115" cy="396" r="11"/><circle cx="238" cy="371" r="11"/></g>
-  <g fill="#0A142B" stroke="#B99BFF" stroke-width="3"><circle cx="451" cy="150" r="11"/><circle cx="587" cy="278" r="11"/><circle cx="512" cy="409" r="11"/></g>
-  <g font-family="Inter,system-ui,-apple-system,'Segoe UI',sans-serif" font-weight="650" font-size="15" letter-spacing="1.7" fill="#B7C7E5">
-    <text x="119" y="92" text-anchor="middle">INTAKE</text><path d="M120 103V132" stroke="#42DCC6" stroke-opacity=".65"/>
-    <text x="314" y="41" text-anchor="middle">DESIGN</text><path d="M314 54V107" stroke="#97A6DA" stroke-opacity=".45"/>
-    <text x="478" y="92" text-anchor="middle">DEVELOP</text><path d="M478 103V127" stroke="#B99BFF" stroke-opacity=".65"/>
-    <text x="314" y="496" text-anchor="middle">VERIFY</text><path d="M314 470V450" stroke="#97A6DA" stroke-opacity=".45"/>
-    <text x="66" y="484" fill="#71E4CB">REVIEW</text><text x="544" y="484" fill="#C1A8FF" text-anchor="end">RELEASE</text>
-  </g>
+<!-- Conceptual architecture illustration, not a simulated product screenshot. -->
+<g transform="translate(1128 333)">
+<circle r="259" fill="none" stroke="#AAB8E6" stroke-opacity=".18" stroke-dasharray="3 10"/><circle r="218" fill="none" stroke="#AAB8E6" stroke-opacity=".09"/><circle r="175" fill="none" stroke="#AAB8E6" stroke-opacity=".13"/>
+<path d="M-271 0H271M0 -271V271" fill="none" stroke="#B4C6EE" stroke-opacity=".15" stroke-dasharray="4 10"/>
+<rect x="-171" y="-171" width="342" height="342" rx="61" transform="rotate(45)" fill="none" stroke="#0B1227" stroke-width="18" stroke-opacity=".32"/>
+<rect x="-171" y="-171" width="342" height="342" rx="61" transform="rotate(45)" fill="url(#glass)" stroke="url(#line)" stroke-opacity=".69" stroke-width="1.6"/>
+<rect x="-153" y="-153" width="306" height="306" rx="48" transform="rotate(45)" fill="none" stroke="#B5C5EC" stroke-opacity=".10"/>
+<g transform="translate(-173 -175) scale(2.7)"><use xlink:href="#mark"/></g>
+<g fill="#0C1729" stroke-width="2.3"><circle cx="-259" cy="0" r="8" stroke="#42E4CD"/><circle cx="0" cy="-259" r="8" stroke="#6EE6D6"/><circle cx="259" cy="0" r="8" stroke="#B18BFF"/><circle cx="0" cy="259" r="8" stroke="#AB8BFF"/></g>
+<path d="M-237 -104L-274 -148H-314M237 104L274 148H314" fill="none" stroke="url(#line)" stroke-opacity=".55" stroke-width="1.7"/>
+<circle cx="-314" cy="-148" r="3.4" fill="#41E2CF"/><circle cx="314" cy="148" r="3.4" fill="#B48AFF"/>
 </g>
-<g font-family="Inter,system-ui,-apple-system,'Segoe UI',sans-serif">
-  <rect x="946" y="727" width="484" height="56" rx="14" fill="#111D37" stroke="#A29BE8" stroke-opacity=".22"/>
-  <rect x="972" y="744" width="24" height="24" rx="6" fill="#16413E" stroke="#4FE5CA" stroke-width="1.5"/>
-  <path d="M978 756L983 761L991 751" fill="none" stroke="#62E7D0" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="1010" y="761" font-size="18" font-weight="650" letter-spacing=".6" fill="#C7D4EC">REVIEWABLE · TRACEABLE · VERIFIABLE</text>
+<g font-family="Inter,system-ui,-apple-system,'Segoe UI',sans-serif" font-size="17" font-weight="650" letter-spacing="1.3">
+<rect x="92" y="656" width="1416" height="68" rx="12" fill="#0B1527" fill-opacity=".92" stroke="#91A5D7" stroke-opacity=".22"/>
+<g fill="#AFBDD8"><text x="146" y="698">INTAKE</text><text x="397" y="698">SPEC</text><text x="571" y="698">REVIEW</text><text x="783" y="698">CODE + BUILD</text><text x="1111" y="698">QA</text><text x="1299" y="698">RELEASE</text></g>
+<g fill="none" stroke="#516484" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6"><path d="M280 690H345M336 682L345 690L336 698"/><path d="M483 690H531M522 682L531 690L522 698"/><path d="M682 690H737M728 682L737 690L728 698"/><path d="M984 690H1061M1052 682L1061 690L1052 698"/><path d="M1173 690H1250M1241 682L1250 690L1241 698"/></g>
+<circle cx="121" cy="690" r="6" fill="#37E3CC"/><circle cx="374" cy="690" r="6" fill="#3DDBC8"/><circle cx="548" cy="690" r="6" fill="#64C9D7"/><circle cx="758" cy="690" r="6" fill="#809CFF"/><circle cx="1087" cy="690" r="6" fill="#9979FF"/><circle cx="1275" cy="690" r="6" fill="#BB91FF"/>
 </g>
 </svg>
