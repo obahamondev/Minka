@@ -179,7 +179,6 @@ func Serve(ctx context.Context, root, file string, smoke bool, w io.Writer) erro
 	srv := &http.Server{Handler: api, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 45 * time.Second, MaxHeaderBytes: 16 << 10,
 		TLSConfig: &tls.Config{Certificates: []tls.Certificate{pair}, MinVersion: tls.VersionTLS13}, ErrorLog: log.New(io.Discard, "", 0), BaseContext: func(net.Listener) context.Context { return run }}
 	done := make(chan error, 1)
-	go func() { done <- srv.ServeTLS(listener, "", "") }()
 	defer func() {
 		stop()
 		timeout, cancel := context.WithTimeout(context.Background(), 4*time.Second)
@@ -209,6 +208,14 @@ func Serve(ctx context.Context, root, file string, smoke bool, w io.Writer) erro
 		}
 		go func() { exited <- child.Wait() }()
 	}
+	// Recovery marks prior attempts interrupted. Only never-started,
+	// explicitly queued approvals are eligible for a first start.
+	e.mu.Lock()
+	if ctx.Err() == nil {
+		e.dispatchLocked()
+	}
+	e.mu.Unlock()
+	go func() { done <- srv.ServeTLS(listener, "", "") }()
 	fmt.Fprintf(w, "Minka %s · %s · %s · 127.0.0.1 · Ctrl+C to stop\n", Profile, sha, runtime.Version())
 	select {
 	case <-ctx.Done():

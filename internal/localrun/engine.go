@@ -15,14 +15,16 @@ import (
 // A single bounded lane belongs to this installation. It does not implement
 // the provider worker interface and has no access to the handoff outbox.
 type engine struct {
-	j        *journal
-	work     string
-	mu       sync.Mutex
-	busy     string
-	cancel   context.CancelFunc
-	wait     sync.WaitGroup
-	closing  bool
-	notified chan struct{}
+	j            *journal
+	work         string
+	mu           sync.Mutex
+	busy         string
+	cancel       context.CancelFunc
+	wait         sync.WaitGroup
+	closing      bool
+	lifetime     context.Context
+	queueBlocked bool
+	notified     chan struct{}
 }
 
 func openEngine(ctx context.Context, root, operator string) (*engine, error) {
@@ -57,7 +59,7 @@ func openEngine(ctx context.Context, root, operator string) (*engine, error) {
 			return nil, domain.ErrDenied
 		}
 	}
-	e := &engine{j: j, work: work, notified: make(chan struct{})}
+	e := &engine{j: j, work: work, lifetime: ctx, notified: make(chan struct{})}
 	if err = e.recover(); err != nil {
 		return nil, err
 	}
@@ -86,6 +88,9 @@ func (e *engine) submit(ctx context.Context, actor string, a Command) (Result, e
 	if e.closing {
 		return Result{}, domain.ErrBusy
 	}
+	if e.queueBlocked && (a.Action == "enqueue" || a.Action == "approve" || a.Action == "retry" || a.Action == "release") {
+		return Result{}, domain.ErrCorrupt
+	}
 	result, t, err := e.j.execute(ctx, actor, a, time.Now().UnixMilli(), e.busy != "")
 	if err != nil || result.Replay {
 		return result, err
@@ -94,18 +99,7 @@ func (e *engine) submit(ctx context.Context, actor string, a Command) (Result, e
 		e.cancel()
 	}
 	if working(t.Stage) || t.Stage == starting {
-		run, cancel := context.WithCancel(context.Background())
-		e.busy = t.ID
-		e.cancel = cancel
-		e.wait.Go(func() {
-			defer cancel()
-			e.run(run, t)
-			e.mu.Lock()
-			defer e.mu.Unlock()
-			e.busy = ""
-			e.cancel = nil
-			e.signal()
-		})
+		e.startLocked(t)
 	} else if t.Stage == stopping && e.busy != t.ID {
 		if err = e.confirmClosed(t, "closure_rechecked", ""); err != nil {
 			return result, domain.ErrUnknown
@@ -113,6 +107,25 @@ func (e *engine) submit(ctx context.Context, actor string, a Command) (Result, e
 	}
 	e.signal()
 	return result, nil
+}
+
+// The only entry to the lane. Keep the mutex until the next FIFO
+// claim commits, so a newly arrived command cannot jump the queue.
+func (e *engine) startLocked(t Ticket) {
+	run, cancel := context.WithCancel(e.controlContext())
+	e.busy, e.cancel = t.ID, cancel
+	e.wait.Go(func() {
+		defer cancel()
+		e.run(run, t)
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		e.busy, e.cancel = "", nil
+		if e.closing || e.queueBlocked {
+			e.signal()
+		} else {
+			e.dispatchLocked()
+		}
+	})
 }
 
 func (j *journal) heads(q query) ([]Ticket, error) {

@@ -161,6 +161,9 @@ export type Snapshot = {
   tickets: Row[]
   sources: Source[]
   active?: string
+  queue: string[]
+  queue_limit: number
+  queue_blocked: boolean
   at: number
 }
 export type Ticket = Omit<Row, 'title' | 'path'> & {
@@ -236,6 +239,8 @@ export type Action =
   | 'create'
   | 'revise'
   | 'approve'
+  | 'enqueue'
+  | 'withdraw'
   | 'reject'
   | 'release'
   | 'rollback'
@@ -251,6 +256,7 @@ type Command = {
   manifest?: string
   revision?: number
   version?: number
+  expires?: number
   reason?: string
   draft?: Draft
   origin?: Origin
@@ -298,6 +304,19 @@ export const labels: Record<string, [string, string]> = {
   intake: ['Ticket created', 'Ticket creado'],
   triage: ['Triage complete', 'Clasificación lista'],
   awaiting_review: ['Design review', 'Revisión de diseño'],
+  queued: ['Queued', 'En cola'],
+  queue_admitted: ['Approved and queued', 'Aprobó y puso en cola'],
+  queue_started: ['Rechecked the approval and started work', 'Revalidó la aprobación e inició el trabajo'],
+  queue_expired: ['Approval expired before work started.', 'La aprobación venció antes de iniciar.'],
+  queue_changed: ['Controller changed. Review a new revision.', 'Cambió el controlador. Revisa una nueva versión.'],
+  queue_source: ['Removed from queue. Check the source and review again.', 'Fuera de la cola. Verifica el origen y revisa de nuevo.'],
+  queue_withdrawn: ['Approval withdrawn. The original deadline still applies.', 'Aprobación retirada. Se mantiene el plazo original.'],
+  queue_full: ['Queue full. Review again when a slot opens.', 'Cola llena. Revisa de nuevo cuando haya espacio.'],
+  queue_blocked: [
+    'Starts paused. Minka could not verify the pending work. Check the history before reopening.',
+    'Inicios en pausa. Minka no pudo verificar el trabajo pendiente. Comprueba el historial antes de volver a abrir.',
+  ],
+  queue_short: ['This review outlasts your session. Wait for a direct start.', 'La revisión dura más que tu sesión. Espera para iniciar directamente.'],
   developing: ['Developing', 'Desarrollo'],
   building: ['Building', 'Compilación'],
   testing: ['Testing', 'Pruebas'],
@@ -366,7 +385,7 @@ export const labels: Record<string, [string, string]> = {
     'The ticket changed. Review the refreshed version.',
     'El ticket cambió. Revisa la versión actualizada.',
   ],
-  busy: ['A job is running. Wait until the lane is free.', 'Hay una ejecución en curso. Espera a que termine.'],
+  busy: ['A job is running. No automatic retry.', 'Hay un trabajo en curso. No habrá reintento automático.'],
   limit: ['The local limit has been reached.', 'Se alcanzó el límite local.'],
   network: [
     'Connection lost. Check that Minka is still running.',
@@ -543,6 +562,7 @@ export function useLocal() {
       a.origin = preview.value!.origin
       a.preview = preview.value!.pin
     }
+    if (action === 'enqueue') a.expires = ticket.value!.expires
     if (action === 'reject') a.reason = reason
     return a
   }

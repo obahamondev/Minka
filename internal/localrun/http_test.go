@@ -151,6 +151,23 @@ func TestLocalBrowserBoundary(t *testing.T) {
 		t.Fatal("download")
 	}
 	do(a, scope+"commands", cmd(entry.Ticket, "approve"), 403, nil)
+	queuedOp := waitCommand(entry.Ticket)
+	do(a, scope+"commands", queuedOp, 403, nil)
+	do(b, scope+"commands", queuedOp, 409, nil)
+	do(b, scope+"commands", queuedOp, 403, func(req *http.Request) { req.Header.Del("X-Minka-CSRF") })
+	do(b, scope+"commands", queuedOp, 403, func(req *http.Request) { req.Header.Set("Origin", "https://other.invalid") })
+	// A pending start may not outlive the session that approved it.
+	key := domain.Hash([]byte(b.cookie.Value))
+	wb.mu.Lock()
+	saved := wb.sessions[key]
+	short := saved
+	short.Expires = queuedOp.Expires - 1
+	wb.sessions[key] = short
+	wb.mu.Unlock()
+	do(b, scope+"commands", queuedOp, 403, nil)
+	wb.mu.Lock()
+	wb.sessions[key] = saved
+	wb.mu.Unlock()
 	do(a, scope+"events/999", nil, 409, nil)
 	req, _ := http.NewRequest("GET", server.URL+scope+"events/0", nil)
 	req.AddCookie(b.cookie)
@@ -171,6 +188,7 @@ func TestLocalBrowserBoundary(t *testing.T) {
 		t.Fatal("stream not revoked", scanner.Err())
 	}
 	do(b, scope+"commands", cmd(entry.Ticket, "approve"), 401, nil)
+	do(b, scope+"commands", queuedOp, 401, nil)
 	do(b, plan, nil, 401, nil)
 	do(b, scope+"snapshot", nil, 401, nil)
 	do(a, scope+"snapshot", nil, 200, nil)

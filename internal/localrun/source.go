@@ -348,6 +348,10 @@ func (c *change) fenceSource(s Source) (string, error) {
 	if s.Access == "reading" && s.Origin != nil && *t.Doc.Origin == *s.Origin {
 		return "", nil
 	}
+	if t.Stage == queued {
+		c.current, c.last = t, ev
+		return "", c.returnToReview(t, controller, "queue_source")
+	}
 	switch t.Stage {
 	case awaiting, developing, building, verifying, packing, staged, interrupted, starting, probing, live:
 	default:

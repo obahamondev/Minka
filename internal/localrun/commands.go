@@ -25,6 +25,7 @@ type Command struct {
 	Origin    *Origin `json:"origin,omitempty"`
 	Preview   string  `json:"preview,omitempty"`
 	Reason    string  `json:"reason,omitempty"`
+	Expires   int64   `json:"expires,omitempty"`
 }
 
 type Result struct {
@@ -146,6 +147,12 @@ func (j *journal) decision(q query, t Ticket, d *Decision, stage string) error {
 		return domain.ErrCorrupt
 	}
 	saved, action, target := after.Approval, "spec_approved", developing
+	if stage == awaiting && after.Stage == queued {
+		if err = j.queueProof(q, before, after, t, ev, d); err != nil {
+			return err
+		}
+		target = queued
+	}
 	if stage == staged {
 		saved, action, target = after.Release, "local_release_approved", starting
 	}
@@ -163,7 +170,10 @@ func (c *change) apply(actor string, a Command) error {
 	if actor != creator && actor != reviewer || a.Workspace != c.j.profile.Workspace {
 		return domain.ErrDenied
 	}
-	if (a.Action == "approve" || a.Action == "reject" || a.Action == "release") && (actor != reviewer || actor == t.Creator) {
+	if a.Action != "enqueue" && a.Expires != 0 {
+		return domain.ErrInvalid
+	}
+	if (a.Action == "approve" || a.Action == "enqueue" || a.Action == "withdraw" || a.Action == "reject" || a.Action == "release") && (actor != reviewer || actor == t.Creator) {
 		return domain.ErrDenied
 	}
 	if (a.Action == "create" || a.Action == "revise" || a.Action == "retry" || a.Action == "renew_release") && actor != creator {
@@ -187,7 +197,7 @@ func (c *change) apply(actor string, a Command) error {
 	if a.Draft != nil || a.Preview != "" || a.Origin != nil {
 		return domain.ErrInvalid
 	}
-	if a.Action == "approve" || a.Action == "release" || a.Action == "renew_release" || a.Action == "retry" {
+	if a.Action == "enqueue" || a.Action == "approve" || a.Action == "release" || a.Action == "renew_release" || a.Action == "retry" {
 		if err := c.j.checkSource(c.tx, t.Doc.Origin, t.Doc.Draft, t.ID, c.now); err != nil {
 			return err
 		}
@@ -196,7 +206,12 @@ func (c *change) apply(actor string, a Command) error {
 		return domain.ErrStale
 	}
 	switch a.Action {
-	case "approve", "reject", "release":
+	case "withdraw":
+		if t.Stage != queued {
+			return domain.ErrConflict
+		}
+		return c.returnToReview(t, actor, "queue_withdrawn")
+	case "approve", "enqueue", "reject", "release":
 		if c.now >= t.Expires {
 			return domain.ErrStale
 		}
@@ -206,18 +221,27 @@ func (c *change) apply(actor string, a Command) error {
 		d := &Decision{Actor: actor, Subject: a.Subject, Version: t.Version, Expires: t.Expires, At: c.now}
 		switch a.Action {
 		case "reject":
-			if t.Stage != awaiting && t.Stage != staged {
+			if t.Stage != queued && t.Stage != awaiting && t.Stage != staged {
 				return domain.ErrConflict
 			}
 			if !slices.Contains([]string{"scope", "tests", "risk"}, a.Reason) {
 				return domain.ErrInvalid
 			}
+			if t.Stage == queued {
+				t.Approval = nil
+			}
 			t.Problem = a.Reason
 			return c.record(&t, actor, "changes_requested", rejected)
+		case "enqueue":
+			if a.Expires != t.Expires {
+				return domain.ErrStale
+			}
+			return c.enqueue(t, d)
 		case "approve":
 			if t.Stage != awaiting {
 				return domain.ErrConflict
 			}
+			t.Problem = ""
 			t.Approval = d
 			t.Attempt = 1
 			return c.record(&t, actor, "spec_approved", developing)
@@ -264,8 +288,11 @@ func (c *change) apply(actor string, a Command) error {
 		t.Problem = ""
 		return c.record(&t, actor, "resume_checkpoint", stage)
 	case "cancel":
-		if !working(t.Stage) && t.Stage != awaiting && t.Stage != staged {
+		if !working(t.Stage) && t.Stage != queued && t.Stage != awaiting && t.Stage != staged {
 			return domain.ErrConflict
+		}
+		if t.Stage == queued {
+			t.Approval = nil
 		}
 		return c.record(&t, actor, "authority_withdrawn", canceled)
 	case "rollback":
@@ -289,7 +316,7 @@ func (j *journal) delivery(q query, actor, key string) (id, fp string, err error
 // an accepted key returns the ticket ID only and never schedules more work.
 func (j *journal) execute(ctx context.Context, actor string, a Command, at int64, busy bool) (Result, Ticket, error) {
 	var none Result
-	if !keyPattern.MatchString(a.Key) || a.Workspace != j.profile.Workspace {
+	if !keyPattern.MatchString(a.Key) || a.Workspace != j.profile.Workspace || (a.Action == "enqueue" && actor != reviewer) {
 		return none, Ticket{}, domain.ErrDenied
 	}
 	c, err := j.begin(ctx, a.Ticket, at)
@@ -307,6 +334,11 @@ func (j *journal) execute(ctx context.Context, actor string, a Command, at int64
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return none, Ticket{}, err
+	}
+	// Queueing is an explicit reviewer decision. Never transform a 409,
+	// retry or release request into a deferred start.
+	if !busy && a.Action == "enqueue" {
+		return none, Ticket{}, domain.ErrStale
 	}
 	if busy && (a.Action == "approve" || a.Action == "release" || a.Action == "retry") {
 		return none, Ticket{}, domain.ErrBusy

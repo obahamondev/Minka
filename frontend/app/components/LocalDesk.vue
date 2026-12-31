@@ -105,7 +105,14 @@ const state = computed(() => ticket.value?.stage || '')
 const deadline = computed(() => (state.value === 'live' ? ticket.value?.launch.deadline : ticket.value?.expires))
 const seconds = computed(() => Math.max(0, Math.ceil(((deadline.value || 0) - now.value) / 1000)))
 const countdown = computed(() => Math.floor(seconds.value / 60) + ':' + String(seconds.value % 60).padStart(2, '0'))
-const expired = computed(() => seconds.value === 0 && ['awaiting_review', 'awaiting_release'].includes(state.value))
+const expired = computed(() => seconds.value === 0 && ['queued', 'awaiting_review', 'awaiting_release'].includes(state.value))
+const position = computed(() => (snap.value?.queue.indexOf(selected.value) ?? -1) + 1)
+const queueWarning = computed(() => {
+  if (snap.value?.queue_blocked) return 'queue_blocked'
+  if (snap.value && snap.value.queue.length >= snap.value.queue_limit) return 'queue_full'
+  if ((ticket.value?.expires ?? 0) > (auth.value?.session.expires ?? 0)) return 'queue_short'
+  return ''
+})
 const reviewable = computed(
   () => !author.value && !expired.value && ['awaiting_review', 'awaiting_release'].includes(state.value),
 )
@@ -117,19 +124,21 @@ const alertState = (stage: string) =>
 const disabled = computed(() => pending.value || !!unsure.value || !!unresolved.value)
 const navigation = computed(() => !!snap.value?.tickets.length)
 // Never switch a reviewer away from an open ticket or select a decision from SSE.
-const queued = computed(() => {
+const inbox = computed(() => {
   if (role.value !== 'reviewer' || !snap.value) return
-  return snap.value.tickets.find((row) =>
+  const eligible = snap.value.tickets.filter((row) =>
     (row.stage === 'awaiting_review' || row.stage === 'awaiting_release') &&
     (row.expires || 0) > now.value && !staleOrigin(row.origin) &&
     (panel.value !== 'ticket' || row.id !== selected.value || !entry.value?.current),
   )
+  return snap.value.active ? eligible.find((row) => row.stage === 'awaiting_review') ?? eligible[0] : eligible[0]
 })
 const canRevise = computed(
   () =>
     author.value &&
     [
       'awaiting_review',
+      'queued',
       'rejected',
       'interrupted',
       'failed',
@@ -142,7 +151,7 @@ const stages = computed(() => [
   { name: tr('Triage', 'Clasificación'), view: 'requirements', icon: ListChecks, done: 'routed', active: ['intake', 'triage'] },
   { name: 'SPEC', view: 'technical', icon: FileText, done: 'manifest_sealed', active: [] },
   { name: tr('Review', 'Revisión'), view: 'review', icon: FileCheck2, done: 'spec_approved', active: ['awaiting_review'] },
-  { name: tr('Develop', 'Desarrollo'), view: 'code', icon: Braces, done: 'candidate_recorded', active: ['developing'] },
+  { name: tr('Develop', 'Desarrollo'), view: 'code', icon: Braces, done: 'candidate_recorded', active: ['queued', 'developing'] },
   { name: tr('Build', 'Compilar'), view: 'build', icon: Box, done: 'build_passed', active: ['building'] },
   { name: 'QA', view: 'qa', icon: TestTubeDiagonal, done: 'acceptance_passed', active: ['testing'] },
   {
@@ -158,6 +167,7 @@ const progress = computed(
     new Set(
       entry.value?.events
         .filter((i) => i.revision === ticket.value?.revision && i.version <= (ticket.value?.version || 0))
+        .filter((i) => i.action !== 'spec_approved' || !!ticket.value?.approval)
         .map((i) => i.action),
     ),
 )
@@ -179,8 +189,11 @@ const pendingDecision = ref<{ item: Entry; action: Action }>()
 const decisionBlocked = computed(() => {
   const decision = pendingDecision.value
   if (!decision || !current.value || disabled.value || decision.item.subject !== entry.value?.subject) return true
-  if (decision.action === 'cancel') return false
-  return expired.value || (decision.action !== 'reject' && (blockedSource.value || !!snap.value?.active))
+  if (decision.action === 'cancel' || decision.action === 'withdraw') return false
+  if (decision.action === 'reject') return expired.value
+  if (expired.value || blockedSource.value || snap.value?.queue_blocked) return true
+  if (decision.action === 'enqueue') return !snap.value?.active || !!queueWarning.value
+  return !!snap.value?.active
 })
 const reason = ref('scope')
 const inspector = ref<InstanceType<typeof LocalEvidence>>()
@@ -191,6 +204,8 @@ const revisionChanged = computed(
 )
 const actionText = computed(() => ({
   approve: tr('Approve design', 'Aprobar diseño'),
+  enqueue: tr('Approve and queue', 'Aprobar y encolar'),
+  withdraw: tr('Withdraw approval', 'Retirar aprobación'),
   release: tr('Launch locally', 'Iniciar en local'),
   reject: tr('Request changes', 'Solicitar cambios'),
   cancel: tr('Cancel run', 'Cancelar ejecución'),
@@ -202,6 +217,13 @@ const actionText = computed(() => ({
 }))
 const nextStep = computed(() => {
   switch (state.value) {
+    case 'queued':
+      if (expired.value) return tr('Expired. It cannot start. Request a new revision.', 'Venció. No podrá empezar. Solicita otra revisión.')
+      if (blockedSource.value) return label('source_blocked')
+      return tr(
+        'Minka will recheck this approval before generating code. You can cancel while it waits.',
+        'Minka revalidará la aprobación antes de generar código. Puedes cancelar durante la espera.',
+      )
     case 'awaiting_review':
       return expired.value
         ? tr(
@@ -378,7 +400,7 @@ async function view(id: string, version = 0) {
   focusTarget('#local-ticket')
 }
 async function openQueued(id: string) {
-  if (disabled.value || queued.value?.id !== id) return
+  if (disabled.value || inbox.value?.id !== id) return
   await view(id)
   // Read the server's current version again before navigating to its evidence.
   if (current.value && ticket.value?.id === id && !expired.value && !blockedSource.value) {
@@ -552,13 +574,14 @@ function leave() {
         </div>
       </aside>
       <main class="lr-content">
-        <div v-if="queued" class="lr-next" data-ui="queued">
+        <p v-if="snap.queue_blocked" role="alert" class="lr-warning" data-ui="queue-blocked">{{ label('queue_blocked') }}</p>
+        <div v-if="inbox" class="lr-next" data-ui="queued">
           <span class="lr-group" role="status">
-            <Inbox :size="17" />{{ label(queued.stage) }} · {{ queued.id }} · r{{ queued.revision }}
-            <b class="mono">{{ queued.path }}</b>
+            <Inbox :size="17" />{{ label(inbox.stage) }} · {{ inbox.id }} · r{{ inbox.revision }}
+            <b class="mono">{{ inbox.path }}</b>
           </span>
-          <Button size="sm" :disabled="disabled" data-ui="queued-open" @click="openQueued(queued.id)">
-            {{ tr('Open', 'Abrir') }} {{ queued.id }} <ArrowRight :size="15" />
+          <Button size="sm" :disabled="disabled" data-ui="queued-open" @click="openQueued(inbox.id)">
+            {{ tr('Open', 'Abrir') }} {{ inbox.id }} <ArrowRight :size="15" />
           </Button>
         </div>
         <div v-if="replayed && panel === 'ticket'" class="lr-group lr-good" role="status" data-ui="reconciled">
@@ -842,7 +865,7 @@ Cache-Control: no-store
                     <span class="sr-only">{{ tr('Decision for', 'Decisión de') }}</span>
                     {{ ticket.id }} · r{{ ticket.revision }} · v{{ ticket.version }}
                   </span>
-                  <time v-if="deadline && (state === 'live' || state.startsWith('awaiting'))" class="lr-group mono"
+                  <time v-if="deadline && (state === 'live' || state === 'queued' || state.startsWith('awaiting'))" class="lr-group mono"
                     ><Clock3 :size="14" />{{ countdown }}</time
                   >
                 </div>
@@ -855,6 +878,10 @@ Cache-Control: no-store
                     :size="19"
                   />{{ label(state) }}
                 </h2>
+                <p v-if="state === 'queued' && position" data-ui="position" role="status" class="lr-group">
+                  <span class="lr-chip">{{ tr('Position', 'Posición') }} {{ position }} / {{ snap.queue.length }}</span>
+                  <span v-if="snap.active">{{ tr('Running', 'En curso') }} · {{ snap.active }}</span>
+                </p>
                 <p>{{ blockedSource && state.startsWith('awaiting') ? label('source_blocked') : nextStep }}</p>
                 <div v-if="author && !expired && !blockedSource && state.startsWith('awaiting')" class="lr-handoff" data-ui="handoff">
                   <kbd v-if="desktop" aria-label="Command 2">⌘2</kbd>
@@ -886,11 +913,14 @@ Cache-Control: no-store
                 </details>
                 <div class="lr-actions">
                   <template v-if="reviewable">
+                    <Button v-if="state === 'awaiting_review' && snap.active"
+                      variant="primary" data-ui="enqueue" :disabled="disabled || blockedSource || !!queueWarning"
+                      @click="ask('enqueue')"><Inbox :size="17" />{{ actionText.enqueue }}</Button>
                     <Button
-                      v-if="state === 'awaiting_review'"
+                      v-else-if="state === 'awaiting_review'"
                       variant="primary"
                       data-ui="approve"
-                      :disabled="disabled || !!snap.active || blockedSource"
+                      :disabled="disabled || !!snap.active || blockedSource || snap.queue_blocked"
                       @click="ask('approve')"
                       ><BadgeCheck :size="17" />{{ actionText.approve }}</Button
                     >
@@ -898,14 +928,26 @@ Cache-Control: no-store
                       v-else
                       variant="primary"
                       data-ui="release"
-                      :disabled="disabled || !!snap.active || blockedSource"
+                      :disabled="disabled || !!snap.active || blockedSource || snap.queue_blocked"
                       @click="ask('release')"
                       ><Laptop :size="17" />{{ actionText.release }}</Button
                     >
                     <Button data-ui="reject" :disabled="disabled" @click="ask('reject')">{{
                       actionText.reject
                     }}</Button>
-                    <small v-if="snap.active">{{ label('busy') }}</small>
+                    <small v-if="snap.active && state === 'awaiting_review' && !snap.queue_blocked" data-ui="queue-offer">
+                      {{ snap.active }} · {{ queueWarning ? label(queueWarning) : tr('Running now', 'En curso') }}
+                      · {{ label('queued') }} {{ snap.queue.length }} / {{ snap.queue_limit }}
+                    </small>
+                    <small v-else-if="snap.active && !snap.queue_blocked">{{ label('busy') }}</small>
+                  </template>
+                  <template v-if="state === 'queued' && !author">
+                    <Button data-ui="withdraw" :disabled="disabled" @click="ask('withdraw')">
+                      <Undo2 :size="15" />{{ actionText.withdraw }}
+                    </Button>
+                    <Button v-if="!expired" data-ui="reject" :disabled="disabled" @click="ask('reject')">
+                      {{ actionText.reject }}
+                    </Button>
                   </template>
                   <Button
                     v-if="
@@ -915,13 +957,13 @@ Cache-Control: no-store
                       ticket.attempt < 3
                     "
                     variant="primary"
-                    :disabled="disabled || !!snap.active || blockedSource"
+                    :disabled="disabled || !!snap.active || blockedSource || snap.queue_blocked"
                     data-ui="retry"
                     @click="submit(prepare('retry'))"
                     ><RefreshCw :size="15" />{{ actionText.retry }}</Button
                   >
                   <Button
-                    v-if="expired && author"
+                    v-if="expired && author && state.startsWith('awaiting')"
                     variant="primary"
                     :disabled="disabled || (state === 'awaiting_release' && blockedSource)"
                     data-ui="renew"
@@ -940,7 +982,7 @@ Cache-Control: no-store
                   >
                   <Button
                     v-else-if="
-                      ['developing', 'building', 'testing', 'packaging'].includes(state) ||
+                      ['queued', 'developing', 'building', 'testing', 'packaging'].includes(state) ||
                       (author && state.startsWith('awaiting'))
                     "
                     size="sm"
@@ -1024,6 +1066,20 @@ Cache-Control: no-store
             )
           }}
         </p>
+        <template v-else-if="pendingDecision.action === 'enqueue'">
+          <p>{{ tr(
+            'Approve this version for one local template build, independent QA and packaging. Jobs start in approval order, including after restart. Launch requires separate review.',
+            'Autoriza esta versión para generar la plantilla local, compilar, verificar y empaquetar. Se respeta el orden de aprobación incluso al reiniciar. El inicio del servicio requiere otra decisión.',
+          ) }}</p>
+          <p data-ui="queue-deadline">{{ tr('Valid until', 'Válida hasta') }}
+            <b class="mono">{{ stamp(pendingDecision.item.ticket.expires!) }}</b> ·
+            {{ tr('Signing out as reviewer withdraws pending approvals.', 'Cerrar la sesión de revisor retira las aprobaciones en espera.') }}
+          </p>
+        </template>
+        <p v-else-if="pendingDecision.action === 'withdraw'">{{ tr(
+          'Return to review without extending the deadline. The ticket and its history stay available.',
+          'Volver a revisión sin ampliar el plazo. Se conservan el ticket y su historial.',
+        ) }}</p>
         <p v-else-if="pendingDecision.action === 'release'">
           {{
             tr(
@@ -1064,8 +1120,12 @@ Cache-Control: no-store
           <small>{{ tr('Decision digest', 'Hash de la decisión') }}</small
           ><code>{{ pendingDecision.item.subject }}</code>
         </div>
-        <p v-if="pendingDecision.item.subject !== entry?.subject || expired" role="alert">{{ label('stale') }}</p>
+        <p v-if="pendingDecision.item.subject !== entry?.subject || (decisionBlocked && expired)" role="alert">{{ label('stale') }}</p>
         <p v-else-if="decisionBlocked && blockedSource" role="alert">{{ label('source_blocked') }}</p>
+        <p v-else-if="decisionBlocked && snap?.queue_blocked" role="alert">{{ label('queue_blocked') }}</p>
+        <p v-else-if="decisionBlocked && pendingDecision.action === 'enqueue'" role="alert">
+          {{ queueWarning ? label(queueWarning) : tr('Slot available. Close and review an immediate start.', 'Hay sitio. Cierra y revisa el inicio inmediato.') }}
+        </p>
         <p v-else-if="decisionBlocked && snap?.active" role="alert">{{ label('busy') }}</p>
         <div class="lr-group">
           <Button
@@ -1124,6 +1184,9 @@ Cache-Control: no-store
             <dd>{{ tr('Blocked', 'Bloqueado') }}</dd>
           </div>
         </dl>
+        <p v-if="role === 'reviewer' && snap?.queue.length" class="lr-warning">
+          {{ tr('Signing out withdraws all approvals still in the queue.', 'Al salir se retiran todas las aprobaciones en cola.') }}
+        </p>
         <small>{{ tr('Controller revision', 'Revisión del controlador') }}</small
         ><code>{{ auth.profile.operator }}</code>
         <div class="lr-group">

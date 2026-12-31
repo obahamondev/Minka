@@ -23,12 +23,15 @@ type TicketSummary struct {
 	Expires  int64   `json:"expires,omitempty"`
 }
 type Snapshot struct {
-	Profile  ProfileInfo     `json:"profile"`
-	Sequence int64           `json:"sequence"`
-	Tickets  []TicketSummary `json:"tickets"`
-	Sources  []Source        `json:"sources"`
-	Active   string          `json:"active,omitempty"`
-	At       int64           `json:"at"`
+	Queue        []string        `json:"queue"`
+	QueueLimit   int             `json:"queue_limit"`
+	QueueBlocked bool            `json:"queue_blocked"`
+	Profile      ProfileInfo     `json:"profile"`
+	Sequence     int64           `json:"sequence"`
+	Tickets      []TicketSummary `json:"tickets"`
+	Sources      []Source        `json:"sources"`
+	Active       string          `json:"active,omitempty"`
+	At           int64           `json:"at"`
 }
 type Entry struct {
 	Ticket     Ticket    `json:"ticket"`
@@ -60,7 +63,7 @@ func (e *engine) snapshot(ctx context.Context) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	snap := Snapshot{Profile: e.j.profile, Sequence: seq, At: time.Now().UnixMilli(), Tickets: []TicketSummary{}}
+	snap := Snapshot{Queue: waitingIDs(all), QueueLimit: queueLimit, QueueBlocked: e.queueBlocked, Profile: e.j.profile, Sequence: seq, At: time.Now().UnixMilli(), Tickets: []TicketSummary{}}
 	for _, p := range catalogs {
 		state, err := e.j.source(tx, p.Provider, snap.At)
 		if err != nil {

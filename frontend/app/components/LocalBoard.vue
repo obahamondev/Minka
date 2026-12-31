@@ -16,6 +16,7 @@ const tickets = computed(() =>
       .includes(search.value.trim().toLowerCase()),
   ),
 )
+const position = (id: string) => props.snapshot.queue.indexOf(id) + 1
 const lanes = computed(() =>
   [
     {
@@ -26,7 +27,7 @@ const lanes = computed(() =>
     {
       name: tr('Develop & test', 'Desarrollo y QA'),
       icon: SquareTerminal,
-      states: ['developing', 'building', 'testing', 'packaging'],
+      states: ['queued', 'developing', 'building', 'testing', 'packaging'],
     },
     {
       name: tr('Local release', 'Entrega local'),
@@ -38,7 +39,8 @@ const lanes = computed(() =>
       icon: Inbox,
       states: ['interrupted', 'rolled_back', 'failed', 'canceled', 'closure_unconfirmed'],
     },
-  ].map((lane) => ({ ...lane, rows: tickets.value.filter((row) => lane.states.includes(row.stage)) })),
+  ].map((lane) => ({ ...lane, rows: tickets.value.filter((row) => lane.states.includes(row.stage))
+    .sort((a, b) => position(a.id) - position(b.id)) })),
 )
 </script>
 <template>
@@ -64,6 +66,10 @@ const lanes = computed(() =>
           'Abre un ticket para ver sus siete pasos. Cada tarjeta avanza según transiciones verificadas.',
         )
       }}
+    </p>
+    <p v-if="snapshot.active || snapshot.queue.length" class="lr-group" role="status" data-ui="lane">
+      <span v-if="snapshot.active">{{ tr('Running', 'En curso') }} · <b>{{ snapshot.active }}</b></span>
+      <span class="lr-chip">{{ label('queued') }} · {{ snapshot.queue.length }} / {{ snapshot.queue_limit }}</span>
     </p>
     <div v-if="!snapshot.tickets.length" class="lr-card lr-inset lr-empty-board">
       <Inbox :size="30" />
@@ -116,7 +122,7 @@ const lanes = computed(() =>
                 ),
                 'lr-good': row.stage === 'live',
               }"
-              >{{ label(row.stage) }}</b
+              >{{ label(row.stage) }}<template v-if="position(row.id)"> · #{{ position(row.id) }}</template></b
             ><small>{{ stamp(row.updated) }}</small></span
           >
         </button>

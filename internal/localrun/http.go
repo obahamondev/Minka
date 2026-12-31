@@ -111,11 +111,19 @@ func (wb *web) verify(r *http.Request) (session, string, bool) {
 func (wb *web) logout(w http.ResponseWriter, k string) {
 	wb.mu.Lock()
 	defer wb.mu.Unlock()
+	var err error
 	if s, ok := wb.sessions[k]; ok {
+		if s.Role == reviewer {
+			err = wb.e.withdrawWaiting()
+		}
 		delete(wb.sessions, k)
 		close(s.done)
 	}
 	http.SetCookie(w, &http.Cookie{Name: cookie, Value: "", Path: "/", MaxAge: -1, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	if err != nil {
+		reject(w, err)
+		return
+	}
 	send(w, 200, map[string]bool{"revoked": true})
 }
 
@@ -277,7 +285,7 @@ func (wb *web) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// journal cannot use a grant removed while it was in flight.
 		wb.mu.Lock()
 		current, present := wb.sessions[k]
-		if !present || current.done != s.done || time.Now().UnixMilli() >= current.Expires {
+		if !present || current.done != s.done || time.Now().UnixMilli() >= current.Expires || (a.Action == "enqueue" && a.Expires > current.Expires) {
 			wb.mu.Unlock()
 			reject(w, domain.ErrDenied)
 			return
@@ -388,11 +396,12 @@ func (wb *web) stream(w http.ResponseWriter, r *http.Request, s session, from st
 	defer pulse.Stop()
 	expiry := time.NewTimer(time.Until(time.UnixMilli(s.Expires)))
 	defer expiry.Stop()
-	started := false
+	started, paused := false, false
 	for {
 		wb.e.mu.Lock()
 		next := wb.e.notified
 		closing := wb.e.closing
+		blocked := wb.e.queueBlocked
 		n, err := cursorOf(wb.e.j.db)
 		wb.e.mu.Unlock()
 		if closing || err != nil || cursor > n {
@@ -412,7 +421,10 @@ func (wb *web) stream(w http.ResponseWriter, r *http.Request, s session, from st
 			started = true
 		}
 		rc.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if n > cursor {
+		// An integrity stop may persist no new journal event. Refresh once
+		// without inventing a sequence number or advancing the cursor.
+		if n > cursor || blocked && !paused {
+			paused = blocked
 			_, err = fmt.Fprintf(w, "id: %d\nevent: checkpoint\ndata: %d\n\n", n, n)
 			cursor = n
 		} else {

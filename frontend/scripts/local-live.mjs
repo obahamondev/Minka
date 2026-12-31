@@ -146,6 +146,15 @@ export async function localJourney(bin, out) {
   }
   try {
     const [a, b] = await start()
+    if (process.argv[2] === 'queue') {
+      const { verifyQueue } = await import('./local-queue.mjs')
+      await verifyQueue({ a, b, stop, start, ui, observe, stage, log })
+      assert.deepEqual(issues, [])
+      log.checks.push('no page errors, CSP failures or non-loopback application requests')
+      await writeFile(join(out, 'queue.json'), JSON.stringify(log, null, 2) + '\n', { mode: 0o600 })
+      console.log('Queue journey', log.operator, log.checks)
+      return log
+    }
     await observe(a, 'local-create')
     await expect(ui(b, 'new')).toHaveCount(0)
     await ui(a, 'path').fill('/pulse')

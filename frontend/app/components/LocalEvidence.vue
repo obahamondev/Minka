@@ -401,7 +401,7 @@ function showTests() {
             >
               <time class="mono">{{ stamp(ev.at) }}</time>
               <span
-                ><b>{{ label(ev.action) }}</b
+                ><b>{{ label(ev.stage === 'queued' && ev.action === 'spec_approved' ? 'queue_admitted' : ev.action) }}</b
                 ><small>{{ label(ev.actor) }} · r{{ ev.revision }} · v{{ ev.version }}</small></span
               >
               <small class="mono">{{ short(ev.hash) }}</small>
