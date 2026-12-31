@@ -2465,7 +2465,7 @@ onBeforeUnmount(() => {
           <ul class="bullets">
             <li v-for="(req, i) in currentTicket.draft.requirements" :key="i">{{ req }}</li>
           </ul>
-          <h3>{{ tr('Acceptance criteria', 'Criterios de aceptación') }}</h3>
+          <h3>{{ currentTicket.import ? tr('Local acceptance criteria', 'Criterios de aceptación locales') : tr('Acceptance criteria', 'Criterios de aceptación') }}</h3>
           <ul class="bullets">
             <li v-for="(req, i) in currentTicket.draft.criteria" :key="i">{{ req }}</li>
           </ul>
@@ -2537,6 +2537,7 @@ onBeforeUnmount(() => {
             :lang="lang"
             :fresh="snapshotFresh"
             :writable="canEdit"
+            :private-reader="privateReader"
             :connection="onboarding.connection"
             :current-version="snapshot?.version || 0"
             @refresh="refreshSnapshot()"

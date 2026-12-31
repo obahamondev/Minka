@@ -215,6 +215,12 @@ func TestReadOnlyTrackerImport(t *testing.T) {
 			if currentView["tracker_change"] != nil || !hasRefreshBarrier(currentView) || hasRefreshBarrier(after) || hasRefreshBarrier(outsider.call(200, route, nil)) {
 				t.Fatal("stale or cross-actor source review")
 			}
+			firstBinding := ticket["import_reference"]
+			nextBinding := head["ticket"].(object)["import_reference"]
+			if firstBinding == nil || nextBinding == nil || firstBinding == nextBinding ||
+				firstBinding != after["ticket"].(object)["import_reference"] || nextBinding != currentView["ticket"].(object)["import_reference"] {
+				t.Fatal("lost or reused issue binding across revisions")
+			}
 			if after["ticket"].(object)["revision_digest"] != ticket["revision_digest"] || f.writes != 0 {
 				t.Fatal("source silently rewrote the ticket")
 			}

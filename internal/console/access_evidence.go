@@ -32,6 +32,7 @@ type LoginObservation struct {
 	Revocations int    `json:"operator_revocations"`
 }
 type IssueObservation struct {
+	ImportReference  string        `json:"import_reference,omitempty"`
 	PriorUncertainty bool          `json:"prior_lost_acknowledgement"`
 	Provider         string        `json:"provider"`
 	Action           string        `json:"action"`
@@ -214,9 +215,10 @@ func (q *request) issueObservation(since int64, scope string, window *telemetry.
 	event, subject := "tracker_issue_imported", marker
 	switch v.Action {
 	case "read_import":
-		if t.Import == nil {
+		if t.Import == nil || t.ImportReference != domain.Key("console.import.reference.v1", marker) {
 			return nil, errAccessScope
 		}
+		v.ImportReference = t.ImportReference
 	case "verified":
 		if t.Import != nil || marker != q.issueDraft(g, t.Draft).Marker {
 			return nil, errAccessScope

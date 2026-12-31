@@ -168,6 +168,16 @@ try {
   await expect(page.locator('.kanban-ticket')).toHaveCount(1)
   await expect(page.locator('.kanban-col')).toHaveCount(7)
   await expect(inspector.locator('[data-blocker="worker_not_authorized"]')).toBeVisible()
+  trace.step = 'immutable-reference'
+  const source = inspector.getByTestId('import-proof')
+  await expect(source).toContainText('Issue metadata at import')
+  await expect(source).toContainText('Local criteria · 2')
+  if (input.single) await expect(inspector.locator('.delivery a')).toHaveCount(0)
+  const reference = source.getByTestId('import-reference')
+  await source.locator('summary').press('Enter')
+  await expect(reference).toHaveText(/^sha256:[0-9a-f]{64}$/)
+  const original = await reference.textContent()
+  await expect(inspector).toContainText('Local acceptance criteria')
   if (input.single) {
     trace.step = 'check-read-receipt'
     const receipt = inspector.getByTestId('reader-result')
@@ -200,6 +210,7 @@ try {
   trace.step = 'revoke-reader'
   await sync()
   await expect(link).toContainText('Access is unavailable')
+  if (input.single) await expect(link).toContainText('Metadata, Issues and Contents')
   await expect(button('Import issue', link)).toHaveCount(0)
   await expect(button(syncName, link)).toHaveCount(0)
   trace.step = 'preserved-review'
@@ -209,6 +220,13 @@ try {
   await expect(inspector.locator('[data-blocker="tracker_refresh_required"]')).toBeVisible()
   await expect(inspector).toContainText('A recorded change still needs review')
   await expect(inspector).not.toContainText('Revised acceptance in source')
+  await expect(reference).toHaveText(original)
+  if (input.single) {
+    await page.setViewportSize({width: 390, height: 844})
+    await source.locator('summary').click()
+    await expect(reference).toBeVisible()
+    assert.ok(await source.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  }
   assert.equal(violations, 0)
   trace.step = 'complete'
 } catch {

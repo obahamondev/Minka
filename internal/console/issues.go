@@ -313,7 +313,11 @@ func (q *request) issue(t *Ticket, p Plan) (*tracker.IssueReceipt, error) {
 		if domain.Strict(raw, &record) != nil || !record.valid(*t, p, grant, marker) || record.Issue.StorageID() != id.String || record.Issue.URL != url.String {
 			return nil, domain.ErrCorrupt
 		}
+		// Read-only correlation across the inspector and the private access report.
+		// The validated marker covers both the source snapshot and the complete
+		// local revision. Its correlation key cannot authorize a tracker request.
 		t.Import = &record.Source
+		t.ImportReference = domain.Key("console.import.reference.v1", marker)
 		return &record.Issue, nil
 	}
 	if state != "verified" {

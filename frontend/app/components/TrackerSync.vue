@@ -57,11 +57,12 @@ onBeforeUnmount(() => {
   clearInterval(timer)
 })
 const valid = computed(
-  () => !!props.link.verified && props.link.status === 'verified' && props.link.expires * 1000 > now.value,
+  () => !!props.link.verified && props.link.status === 'verified' && props.link.expires * 1000 > now.value &&
+    (!exact.value || props.link.read_until * 1000 > now.value),
 )
 const state = computed(() => {
   const s = props.link.status
-  if (exact.value && props.link.read_until * 1000 <= now.value) return 'reader_expired'
+  if (exact.value && !(props.link.read_until * 1000 > now.value)) return 'reader_expired'
   if (s === 'verified' && !valid.value) return 'expired'
   if (['checking', 'rate_limited'].includes(s) && props.link.expires > 0 && props.link.expires * 1000 <= now.value)
     return 'expired'
@@ -113,8 +114,8 @@ const block = computed(
           'Solicita al operador que vincule el usuario y el proyecto.',
         ),
         reader_expired: tr(
-          'This reader is outside its time window. Ask for a new grant. Signing in again cannot renew it.',
-          'El lector está fuera de vigencia. Solicita un nuevo permiso. Volver a iniciar sesión no lo renueva.',
+          'The local reader expired. Check the board for a saved ticket, close the reader and revoke its token in GitHub. A new session requires a new grant.',
+          'El lector local venció. Revisa en el tablero si el ticket se guardó, cierra el lector y revoca el token en GitHub. Otra sesión requiere un permiso nuevo.',
         ),
         connection_required: tr(
           'Verify read access to this resource.',
@@ -129,8 +130,8 @@ const block = computed(
           'Verificación en curso. Actualiza el recibo.',
         ),
         check_access: props.privateReader ? tr(
-          'Access is unavailable. Further imports are blocked. A failed read alone cannot confirm revocation. Close this window when done.',
-          'No hay acceso. Se bloquean nuevas importaciones. Una lectura fallida por sí sola no acredita revocación. Al terminar, cierra la ventana.',
+          'Access is unavailable. Imports are blocked. Check the selected repository, expiry and read access to Metadata, Issues and Contents in GitHub. If you revoked the token, close this window and confirm revocation in GitHub.',
+          'No hay acceso. Se bloquean las importaciones. Comprueba en GitHub el repositorio elegido, la vigencia y la lectura de Metadata, Issues y Contents. Si revocaste el token, cierra la ventana y confirma la revocación en GitHub.',
         ) : tr(
           'Access is unavailable. Ask the operator to renew the grant.',
           'No hay acceso. Solicita al operador la renovación del permiso.',
@@ -212,6 +213,10 @@ watch(
     <template v-else>
       <h3 class="break">{{ link.scope }}{{ exact ? ' ' + number : '' }}</h3>
       <template v-if="exact">
+        <p v-if="privateReader">{{ tr(
+          'Read-only issue metadata. Write the criteria locally. This flow does not link an OAuth identity or sync issue text.',
+          'Solo lectura de metadatos. Escribe los criterios locales. Este flujo no vincula una identidad OAuth ni sincroniza el texto de la incidencia.',
+        ) }}</p>
         <ol class="read-steps" :aria-label="tr('Import progress', 'Progreso de importación')">
           <li v-for="(step, i) in steps" :key="i" :aria-current="i === currentStep ? 'step' : undefined" :class="{ done: i < currentStep }">
             <span aria-hidden="true">{{ i < currentStep ? '✓' : i + 1 }}</span>{{ step }}

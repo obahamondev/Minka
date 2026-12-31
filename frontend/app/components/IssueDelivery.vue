@@ -13,6 +13,7 @@ const props = defineProps<{
   fresh: boolean
   writable: boolean
   actor: string
+  privateReader?: boolean
   connection?: Obj
   currentVersion: number
 }>()
@@ -76,7 +77,8 @@ async function submit() {
       <Badge>{{ wording(detail.tracker_sync) }}</Badge>
     </div>
     <template v-if="link">
-      <a :href="link" target="_blank" rel="noopener noreferrer"
+      <strong v-if="privateReader">GitHub · #{{ ticket.issue.number }}</strong>
+      <a v-else :href="link" target="_blank" rel="noopener noreferrer"
         >{{ tr('View verified issue', 'Ver incidencia verificada') }} · {{ ticket.issue.number }}</a
       >
       <p class="muted">
@@ -113,10 +115,39 @@ async function submit() {
           )
         }}
       </p>
-      <template v-if="ticket.import">
-        <small>{{ tr('Imported revision', 'Revisión importada') }} · {{ wording(ticket.import.state) }}</small>
-        <small class="mono break">{{ ticket.import.observed_revision }}</small>
-      </template>
+      <section v-if="ticket.import" class="stack provenance" data-testid="import-proof">
+        <div class="property-grid">
+          <div>
+            <small>{{ tr('Issue metadata at import', 'Metadatos de la incidencia al importar') }}</small>
+            <strong>{{ wording(ticket.import.state) }} · ID {{ ticket.issue.id }}</strong>
+            <span v-if="ticket.import.updated">{{ new Date(ticket.import.updated * 1000).toLocaleString(lang === 'en' ? 'en-US' : 'es-PE') }}</span>
+          </div>
+          <div>
+            <small>{{ tr('Local ticket', 'Ticket local') }} · v{{ ticket.scope.revision }}</small>
+            <strong class="mono break">{{ ticket.scope.ticket }}</strong>
+            <span>{{ tr('Local criteria', 'Criterios locales') }} · {{ ticket.draft.criteria.length }}</span>
+          </div>
+        </div>
+        <p>{{ tr(
+          'The title, context, requirements and criteria belong to this local revision. The issue description stays out of Minka.',
+          'El título, contexto, requisitos y criterios pertenecen a esta revisión local. La descripción de la incidencia queda fuera de Minka.',
+        ) }}</p>
+        <details>
+          <summary>{{ tr('Compare import receipt', 'Cotejar comprobante de importación') }}</summary>
+          <dl>
+            <dt>{{ tr('Import reference', 'Referencia de importación') }}</dt>
+            <dd class="mono" data-testid="import-reference">{{ ticket.import_reference }}</dd>
+            <dt>{{ tr('Issue snapshot', 'Observación de la incidencia') }}</dt>
+            <dd class="mono">{{ ticket.import.observed_revision }}</dd>
+            <dt>{{ tr('Local revision', 'Revisión local') }}</dt>
+            <dd class="mono">{{ ticket.revision_digest }}</dd>
+          </dl>
+          <small v-if="privateReader">{{ tr(
+            'Match the first reference to Import in Terminal after closing the reader. It links this snapshot to your local revision.',
+            'Al cerrar el lector, coteja la primera referencia con Importación en Terminal. Vincula esta observación a tu revisión local.',
+          ) }}</small>
+        </details>
+      </section>
     </template>
     <template v-else-if="uncertain || requested">
       <p>
@@ -167,5 +198,20 @@ async function submit() {
 }
 .delivery p {
   margin: 0;
+}
+.provenance {
+  border-top: 1px solid var(--border);
+  padding-top: 0.85rem;
+  min-width: 0;
+}
+.provenance summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.provenance dd {
+  margin: 0.2rem 0 0.8rem;
+  font-size: 0.8rem;
+  user-select: all;
+  overflow-wrap: anywhere;
 }
 </style>

@@ -225,8 +225,11 @@ def launch(request, folder, until, key, check=False):
     require(proof["window_digest"] == digest and proof["tracker"]["action"] == "read_import")
     require(re.fullmatch("sha256:[a-f0-9]{64}", proof["proof"]))
     checks = proof["tracker"]["single_issue"]
+    reference = proof["tracker"]["import_reference"]
+    require(re.fullmatch("sha256:[a-f0-9]{64}", reference))
     with (folder / "access.json").open("xb") as f:
         f.write(access.stdout)
+    print("Importación / Import ·", reference)
     print("Local ·", proof["proof"])
     for field, label in (
         ("pinned_probe_before_import", "Verificación / Probe"),

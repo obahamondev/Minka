@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/telemetry"
 )
 
@@ -64,6 +65,10 @@ func TestReadChecksAndEvidenceAfterDenial(t *testing.T) {
 	key := "confirm-or-recover"
 	verify(g.Actor, key, 403, "") // no prior admission, never a way to create one
 	ticket := u.call(200, post, in, key)["ticket"].(string)
+	inspected := func() string {
+		return u.call(200, path+"/tickets/"+ticket, nil)["ticket"].(object)["import_reference"].(string)
+	}
+	binding := inspected()
 	verify(g.Project, key, 403, "")
 	in["accepted"] = false
 	verify(ticket, key, 403, "") // same key, tampered body
@@ -79,6 +84,9 @@ func TestReadChecksAndEvidenceAfterDenial(t *testing.T) {
 		t.Fatal("revocation missing")
 	}
 	u.call(422, path+"/tracker/sync", object{"expected_version": 1, "probe_id": probe, "confirm_read": true})
+	if !domain.Digest(binding) || inspected() != binding {
+		t.Fatal("access loss changed the original import")
+	}
 	u.call(200, api+"/auth/logout", object{})
 	u.call(401, api+"/session", nil)
 	if e := window.Close(); e != nil {
@@ -101,6 +109,9 @@ func TestReadChecksAndEvidenceAfterDenial(t *testing.T) {
 	want := ReaderChecks{Probe: true, Replay: true, Conflict: true, LaterRead: true, LostAccess: true}
 	if v.Tracker == nil {
 		t.Fatal("no tracker receipt")
+	}
+	if v.Tracker.ImportReference != binding || v.Tracker.Receipt == binding {
+		t.Fatal("sealed observation must reference the inspected import and have its own window proof")
 	}
 	if v.LiveVerified || v.Tracker.Probe || v.Tracker.ReadBack || v.Tracker.SingleReader == nil || *v.Tracker.SingleReader != want {
 		t.Fatal("missing historical observation or restored current access", v.Tracker.SingleReader)

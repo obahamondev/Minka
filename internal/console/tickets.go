@@ -35,17 +35,18 @@ func (d Draft) content() string {
 }
 
 type Ticket struct {
-	Import        *sourceObservation    `json:"import,omitempty"`
-	Issue         *tracker.IssueReceipt `json:"issue,omitempty"`
-	Scope         guidance.Scope        `json:"scope"`
-	Creator       string                `json:"creator"`
-	PolicyVersion int64                 `json:"policy_version"`
-	Created       int64                 `json:"created"`
-	Digest        string                `json:"revision_digest"`
-	Draft         Draft                 `json:"draft"`
-	State         string                `json:"admission"`
-	Run           string                `json:"run_id,omitempty"`
-	Updated       int64                 `json:"updated"`
+	ImportReference string                `json:"import_reference,omitempty"`
+	Import          *sourceObservation    `json:"import,omitempty"`
+	Issue           *tracker.IssueReceipt `json:"issue,omitempty"`
+	Scope           guidance.Scope        `json:"scope"`
+	Creator         string                `json:"creator"`
+	PolicyVersion   int64                 `json:"policy_version"`
+	Created         int64                 `json:"created"`
+	Digest          string                `json:"revision_digest"`
+	Draft           Draft                 `json:"draft"`
+	State           string                `json:"admission"`
+	Run             string                `json:"run_id,omitempty"`
+	Updated         int64                 `json:"updated"`
 }
 
 func (q *request) previewID(p Plan, d Draft) string {
