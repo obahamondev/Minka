@@ -153,6 +153,23 @@ func (a *installation) person(name string, first bool) client {
 	}
 	return u
 }
+func TestRootReferrerCannotReplaceExactPostOrigin(t *testing.T) {
+	a := setup(t)
+	for _, origins := range [][]string{nil, {"null"}, {"https://other.invalid"}, {testOrigin, testOrigin}} {
+		r := httptest.NewRequest("POST", testOrigin+api+"/auth/login", strings.NewReader("{}"))
+		r.Header.Set("Referer", testOrigin+"/")
+		r.Header.Set("Content-Type", "application/json")
+		for _, origin := range origins {
+			r.Header.Add("Origin", origin)
+		}
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, r)
+		if w.Code != 403 || w.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Fatalf("weak origin or referrer policy for %q", origins)
+		}
+	}
+}
+
 func TestCredentialsAndCallback(t *testing.T) {
 	a := setup(t)
 	anon := client{installation: a}

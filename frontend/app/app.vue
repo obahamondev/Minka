@@ -86,8 +86,9 @@ const lang = ref<'en' | 'es'>('en'),
   theme = ref<'light' | 'dark'>('dark')
 const wording = (value: unknown) => labelFor(value, lang.value)
 const tr = (en: string, es: string) => (lang.value === 'en' ? en : es)
-const client = new Client(),
-  caps = ref<Obj>({}),
+const caps = ref<Obj>({}),
+  privateReader = computed(() => caps.value.private_reader === true),
+  client = new Client(() => privateReader.value),
   session = ref<Session | null>(null),
   initialized = ref(false)
 const entryIssue = ref<'credentials' | 'limit' | 'connection' | ''>('')
@@ -184,7 +185,6 @@ const nav = computed(() => [
   { id: 'approvals', label: tr('Approvals', 'Aprobaciones'), icon: InboxIcon },
 ])
 const importCheck = ref<ImportCheck | null>(null)
-const privateReader = computed(() => caps.value.private_reader === true)
 const canSync = computed(() =>
   ['owner', 'admin', 'editor'].includes(snapshot.value?.role || onboarding.value.role || ''),
 )

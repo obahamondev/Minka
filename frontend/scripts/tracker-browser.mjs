@@ -44,12 +44,37 @@ try {
   await expect(page.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   const setup = page.getByTestId('setup-journey')
   await expect(setup).toHaveAttribute('data-step', 'configure_project')
+  function alterDeadline(mode) {
+    // Stay inside the browser's pinned loopback TLS transport. Change one
+    // field from one test response without changing the grant on the server.
+    return page.evaluate((change) => {
+      const send = window.fetch.bind(window)
+      window.fetch = async (url, init) => {
+        const response = await send(url, init)
+        if (!response.ok || !String(url).endsWith('/tracker/bindings')) return response
+        window.fetch = send
+        const record = await response.json()
+        const registration = record.bindings[0].setup
+        if (change === 'missing') delete registration.read_until
+        if (change === 'milliseconds') registration.read_until *= 1000
+        if (change === 'over-limit') registration.read_until = Math.floor(Date.now() / 1000) + 1900
+        if (change === 'expired') registration.read_until = Math.floor(Date.now() / 1000) - 1
+        return Response.json(record)
+      }
+    }, mode)
+  }
+  if (input.single) await alterDeadline('missing')
   await button('Review setup', setup).click()
   trace.step = 'select-reader'
   const binding = page.locator('.binding')
   if (!input.single) await binding.locator('select').first().selectOption('github')
   trace.step = 'select-grant'
   if (input.single) {
+    trace.step = 'registration-initial-hold'
+    await expect(binding.getByTestId('reader-scope-error')).toBeVisible()
+    await expect(button('Pin policy')).toBeDisabled()
+    await expect(binding.getByLabel('Approved connection')).toHaveValue('')
+    await button('Refresh registration status', binding).click()
     await expect(binding.getByLabel('Approved connection')).toHaveValue('test-reader')
     await expect(binding.getByLabel('Approved connection')).toBeDisabled()
     await expect(page.getByTestId('reader-bounds')).toContainText('One issue')
@@ -60,6 +85,32 @@ try {
   await expect(page.getByLabel('Repository owner/name')).toHaveValue('example/catalog')
   if (input.single) {
     await expect(binding.getByTestId('issue-cap')).toContainText('GitHub #9')
+    await expect(binding.getByTestId('reader-permissions')).toContainText('Metadata, Issues and Contents')
+    await expect(binding.getByTestId('reader-permissions')).toContainText('Only GitHub can confirm')
+    const refresh = button('Refresh registration status', binding)
+    await expect(button('Pin policy')).toBeEnabled()
+    trace.step = 'registration-over-limit'
+    await alterDeadline('over-limit')
+    await refresh.click()
+    await expect(binding.getByTestId('reader-scope-error')).toBeVisible()
+    await expect(button('Pin policy')).toBeDisabled()
+    await refresh.click()
+    await expect(button('Pin policy')).toBeEnabled()
+    trace.step = 'registration-wrong-units'
+    await alterDeadline('milliseconds')
+    await refresh.press('Enter')
+    await expect(binding.getByTestId('reader-scope-error')).toContainText('Refresh registration')
+    await expect(binding).not.toContainText('Invalid Date')
+    await expect(button('Pin policy')).toBeDisabled()
+    trace.step = 'registration-expired'
+    await alterDeadline('expired')
+    await refresh.click()
+    await expect(binding.getByRole('alert')).toContainText('Refreshing cannot extend the session')
+    await expect(button('Pin policy')).toBeDisabled()
+    await refresh.click()
+    await expect(binding.getByTestId('reader-scope-error')).toHaveCount(0)
+    await expect(button('Pin policy')).toBeEnabled()
+    trace.step = 'registration-restored'
     const base = page.getByLabel('Exact base SHA')
     const pinned = await base.inputValue()
     await base.fill('d'.repeat(40) === pinned ? 'e'.repeat(40) : 'd'.repeat(40))
@@ -79,6 +130,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 })
     await button('ES').click()
     await expect(link).toContainText('Sin escrituras en GitHub')
+    await expect(link.getByTestId('reader-clock')).toContainText('Revócalo en GitHub')
     await expect(button('Verificar incidencia #9', link)).toBeEnabled()
     assert.ok(await link.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
     await button('EN').click()
@@ -107,6 +159,9 @@ try {
   await button('Import issue', link).click()
   const editor = link.locator('.intake')
   if (input.single) {
+    await expect(editor.getByTestId('reader-draft')).toContainText('example/catalog #9')
+    await expect(editor.getByTestId('reader-draft')).toContainText('Local ticket')
+    await expect(editor.getByLabel('Local title')).toHaveValue('')
     await button('Use editable TEST criteria', editor).click()
     await expect(editor.getByLabel('Local title')).toHaveValue('Verify GitHub intake #9')
     await expect(editor.getByLabel('Local context')).toHaveValue('Local read-only integration test.')

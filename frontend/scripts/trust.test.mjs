@@ -18,6 +18,45 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Client, safeReview, authorizationTarget, issueURL, receiptLinks } from '../app/api.ts'
 import { checkBundle } from '../pilot/integrity.ts'
+import { privateRegistration, privateLink, privatePage } from '../app/readerScope.ts'
+
+test('Private reader registration requires one pinned issue, read-only rights and a valid local deadline', () => {
+  const setup = { provider: 'github', repository_pinned: true, issue_number: 9, read_until: 2000, create: 'not_configured' }
+  const binding = { provider: 'github', scope: 'demo/test', repository: 'demo/test', branch: 'main',
+    base_sha: 'a'.repeat(40), setup, create_configured: false, show_titles: false }
+  assert.ok(privateRegistration([binding]))
+  const inWindow = until => privateRegistration([{ ...binding, setup: { ...setup, read_until: until } }], 1800000000000)
+  assert.equal(inWindow(1800001800), true)
+  assert.equal(inWindow(1800001801), false)
+  assert.equal(inWindow(1800003600), false)
+  assert.equal(inWindow(1800003600000), false)
+  for (const patch of [{ create_configured: true }, { show_titles: true }, { repository: 'demo/other' }, { base_sha: '' }])
+    assert.equal(privateRegistration([{ ...binding, ...patch }]), false)
+  for (const patch of [{ read_until: undefined }, { read_until: '2000' }, { read_until: 9e14 }, { issue_number: 0 },
+    { issue_number: 1.5 }, { repository_pinned: false }, { create: 'metadata_checked' }])
+    assert.equal(privateRegistration([{ ...binding, setup: { ...setup, ...patch } }]), false)
+  for (const options of [[], [binding, binding], [null], null]) assert.equal(privateRegistration(options), false)
+})
+
+test('Private reader rejects inconsistent receipts and wider or unredacted issue pages', () => {
+  const verified = { scope: 'demo/test', provider: 'github', verified_reads: ['issues', 'metadata', 'contents'] }
+  const proof = { verified, scope: 'demo/test', provider: 'github', issue_number: 9, probe_id: 'a',
+    read_until: 2000, expires: 1700, status: 'verified', create_configured: false }
+  assert.equal(privateLink(proof), true)
+  assert.equal(privateLink({ ...proof, read_until: 1800001800 }, 1800000000999), true)
+  assert.equal(privateLink({ ...proof, read_until: 1800001801 }, 1800000000999), false)
+  assert.equal(privateLink(proof, Infinity), false)
+  assert.equal(privateLink({ ...proof, read_until: 1800000000000 }, 1800000000000), false)
+  for (const patch of [{ issue_number: undefined }, { create_configured: true }, { read_until: 0 },
+    { expires: 2001 }, { scope: 'demo/other' }, { provider: 'local' }, { verified: { ...verified, verified_reads: ['issues'] } }])
+    assert.equal(privateLink({ ...proof, ...patch }), false)
+  const page = { items: [{ number: '9' }], more: false }
+  assert.equal(privatePage(page, 9), true)
+  assert.equal(privatePage(page, 1), false)
+  for (const patch of [{ more: true }, { next_offset: 10 }, { items: [{ number: '9', title: 'withheld' }] },
+    { items: [page.items[0], page.items[0]] }, { items: [{ number: ['9'] }] }])
+    assert.equal(privatePage({ ...page, ...patch }, 9), false)
+})
 
 test('The offline review rejects any substituted report, implementation or QA input', async () => {
   const read = path => readFile(new URL(path, import.meta.url), 'utf8')
@@ -31,6 +70,116 @@ test('The offline review rejects any substituted report, implementation or QA in
     const changed = files.with(i, body.slice(0, -1) + ' ')
     assert.equal(await checkBundle(...changed), null)
   }
+})
+
+function installReaderOrigin(t) {
+  for (const prop of ['location', 'origin']) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, prop)
+    t.after(() => {
+      if (descriptor) Object.defineProperty(globalThis, prop, descriptor)
+      else delete globalThis[prop]
+    })
+  }
+  return (url, origin = new URL(url).origin) => {
+    globalThis.location = new URL(url)
+    globalThis.origin = origin
+  }
+}
+
+test('WebKit keeps the document policy outside the local private reader and its authenticated routes', async (t) => {
+  const setOrigin = installReaderOrigin(t)
+  const local = 'https://127.0.0.1:18222'
+  const login = '/api/v1/auth/login'
+  const base = '/api/v1/workspaces/' + 'B'.repeat(26) + '/projects/' + 'C'.repeat(26)
+  const client = new Client(() => true)
+  let last
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    last = options
+    return Response.json({})
+  })
+  async function check(c, url, root, headers) {
+    last = null
+    await c.request(url, { method: 'POST', headers, referrerPolicy: 'unsafe-url',
+      referrer: '/never-share?test=1', mode: 'cors', credentials: 'include', redirect: 'follow' })
+    assert.equal(last.mode, 'same-origin')
+    assert.equal(last.credentials, 'same-origin')
+    assert.equal(last.redirect, 'error')
+    assert.equal(last.referrer, root ? '/' : undefined)
+    assert.equal(last.referrerPolicy, root ? 'same-origin' : undefined)
+  }
+  for (const invalid of [
+    'https://hosted.invalid', 'http://127.0.0.1:18222', 'https://127.0.0.1',
+    'https://127.0.0.1:1023', 'https://localhost:18222', 'https://127.0.0.1.invalid:18222',
+  ]) {
+    setOrigin(invalid)
+    await check(client, login, false)
+  }
+  for (const origin of ['null', 'https://127.0.0.1:18223']) {
+    setOrigin(local, origin)
+    await check(client, login, false)
+  }
+  setOrigin(local)
+  await check(new Client(), login, false)
+  await check(client, login, true)
+  const csrf = { 'X-CSRF-Token': 'fixture' }
+  const sync = base + '/tracker/sync'
+  await check(client, sync, false, csrf)
+  client.session = { user: { id: 'reader' }, csrf: 'fixture' }
+  await check(client, sync, false)
+  await check(client, sync, false, { 'X-CSRF-Token': 'stale' })
+  await check(client, sync, false, [['X-CSRF-Token', 'fixture'], ['X-CSRF-Token', 'fixture']])
+  for (const path of [sync, base + '/configure', base + '/select', base + '/connection',
+    base + '/tracker/imports/preview', '/api/v1/auth/renew', '/api/v1/auth/logout'])
+    await check(client, path, true, csrf)
+  for (const path of ['/api/v1/auth/github/start', base + '/inbox/x/decision', sync + '?test=1',
+    base + '/tracker/../tracker/sync', base + '/tickets/confirm'])
+    await check(client, path, false, csrf)
+  client.clear()
+  await check(client, sync, false, csrf)
+})
+
+test('WebKit gets only the origin root on login, import, replay and duplicate checks', async (t) => {
+  installReaderOrigin(t)('https://127.0.0.1:18222/private?sample=1')
+  const client = new Client(() => true)
+  const ticket = 'A'.repeat(26)
+  const path = '/api/v1/workspaces/' + 'B'.repeat(26) + '/projects/' + 'C'.repeat(26) + '/tracker/imports'
+  const input = { observed_revision: 'sample' }
+  const imported = { ...input, ticket, revision: 1, tracker_write: false, execution_authorized: false }
+  const keys = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.mode, 'same-origin')
+    assert.equal(options.credentials, 'same-origin')
+    assert.equal(options.redirect, 'error')
+    assert.equal(options.cache, 'no-store')
+    if (url === '/api/v1/session') {
+      assert.equal(options.referrer, undefined)
+      assert.equal(options.referrerPolicy, undefined)
+      return Response.json({})
+    }
+    assert.equal(options.method, 'POST')
+    assert.equal(options.referrerPolicy, 'same-origin')
+    assert.equal(options.referrer, '/')
+    if (url === '/api/v1/auth/login') return Response.json({})
+    assert.equal(url, path)
+    assert.equal(options.headers['X-CSRF-Token'], 'fixture')
+    keys.push(options.headers['Idempotency-Key'])
+    if (keys.length === 1) return Response.json(imported)
+    assert.equal(options.headers['X-Minka-Import-Check'], ticket)
+    return keys.length === 2
+      ? Response.json(imported, { headers: { 'X-Minka-Import-Check': 'replay' } })
+      : Response.json({ code: 'review_current_version' }, { status: 409, headers: { 'X-Minka-Import-Check': 'duplicate' } })
+  })
+  await client.request('/api/v1/session')
+  await client.request('/api/v1/auth/login', {
+    method: 'POST', referrerPolicy: 'unsafe-url', referrer: '/private?code=example', redirect: 'follow',
+  })
+  await assert.rejects(client.request('https://external.invalid/api/v1/session'), /Invalid API path/)
+  client.session = { user: { id: 'reader' }, csrf: 'fixture', expires: Math.floor(Date.now() / 1000) + 60 }
+  const result = await client.checkReadImport(path, input)
+  assert.deepEqual(result.check, { ticket, replay: true, conflict: true })
+  assert.equal(keys.length, 3)
+  assert.equal(keys[0], keys[1])
+  assert.notEqual(keys[0], keys[2])
 })
 
 test('A link refusal rechecks only the current session, never the password or the provider', async (t) => {

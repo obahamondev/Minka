@@ -134,7 +134,14 @@ func trackerBrowser(t *testing.T, single bool) {
 	if srv.ui == nil {
 		t.Fatal("build the console first")
 	}
-	server.Config.Handler = srv
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			if ref := r.Header.Get("Referer"); r.Header.Get("Origin") != origin || (ref != "" && (!single || ref != origin+"/")) {
+				t.Error("POST must send exact Origin and never a page URL")
+			}
+		}
+		srv.ServeHTTP(w, r)
+	})
 	server.TLS = &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS13}
 	server.StartTLS()
 	ctl, err := json.Marshal(object{"origin": origin, "pin": base64.StdEncoding.EncodeToString(key[:]), "name": u.name, "credential": string(pw), "single": single})

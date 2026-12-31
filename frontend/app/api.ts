@@ -107,7 +107,24 @@ class CommandJournal {
   }
 }
 
+// WKWebView can send Origin: null under the document's no-referrer policy.
+// Only a private reader on the exact loopback origin needs a root referrer.
+// The server still checks the actual Origin, grant, session and CSRF token.
+function readerPost(path: string, init: RequestInit, session: Session | null) {
+  const origin = globalThis.origin
+  if (!origin || origin !== globalThis.location?.origin || !/^https:\/\/127\.0\.0\.1:[1-9]\d{3,4}$/.test(origin))
+    return false
+  const port = Number(globalThis.location.port)
+  if (port < 1024 || port > 65535) return false
+  if (path === '/api/v1/auth/login') return true
+  if (!session?.csrf || new Headers(init.headers).get('X-CSRF-Token') !== session.csrf) return false
+  if (path === '/api/v1/auth/renew' || path === '/api/v1/auth/logout') return true
+  if (/^\/api\/v1\/workspaces\/[A-Z2-7]{26}\/select$/.test(path)) return true
+  return /^\/api\/v1\/workspaces\/[A-Z2-7]{26}\/projects\/[A-Z2-7]{26}\/(select|configure|connection|tracker\/(sync|imports(\/preview)?))$/.test(path)
+}
+
 export class Client {
+  constructor(private readonly isPrivateReader: () => boolean = () => false) {}
   session: Session | null = null
   private journal = new CommandJournal()
   private unresolved = new WeakMap<ApiError, PendingCommand>()
@@ -118,17 +135,27 @@ export class Client {
     this.journal.acknowledge(pending)
     this.unresolved.delete(error)
   }
-  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
-    // APIs and exported review documents always stay on the same origin.
-    if (!path.startsWith('/api/v1/') || path.startsWith('//')) throw new Error('Invalid API path')
-    const sent = this.session
-    const res = await fetch(path, {
-      ...init,
+  private send(path: string, init: RequestInit) {
+    if (!path.startsWith('/api/v1/')) throw new Error('Invalid API path')
+    const options = { ...init }
+    // A caller cannot supply a page URL, weaken policy or opt into redirects.
+    delete options.referrer
+    delete options.referrerPolicy
+    if (options.method?.toUpperCase() === 'POST' && this.isPrivateReader() && readerPost(path, options, this.session)) {
+      options.referrer = '/'
+      options.referrerPolicy = 'same-origin'
+    }
+    return fetch(path, {
+      ...options,
       mode: 'same-origin',
       credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
     })
+  }
+  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const sent = this.session
+    const res = await this.send(path, init)
     if (sent !== this.session && workspaceCommand(path)) throw new ApiError(409, 'session_changed')
     if (!res.ok) {
       let error: Record<string, string> = {}
@@ -223,9 +250,8 @@ export class Client {
     const check: ImportCheck = { ticket, replay: false, conflict: false }
     const compare = async (id: string, status: number, result: string) => {
       if (actor !== this.session) return false
-      const response = await fetch(path, {
-        method: 'POST', body, mode: 'same-origin', credentials: 'same-origin',
-        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(5000),
+      const response = await this.send(path, {
+        method: 'POST', body, signal: AbortSignal.timeout(5000),
         headers: {
           'Content-Type': 'application/json', 'Idempotency-Key': id,
           'X-Minka-Import-Check': ticket, 'X-CSRF-Token': actor.csrf,

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { labelFor } from '../labels'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { issueURL, type Client, type ImportCheck } from '../api'
+import { ApiError, issueURL, type Client, type ImportCheck } from '../api'
+import { privateLink, privatePage } from '../readerScope'
 import type { Obj } from '../types'
 import Button from './ui/button/Button.vue'
 import Badge from './ui/badge/Badge.vue'
@@ -48,7 +49,8 @@ function canImport(i: Obj) {
 const exact = computed(() => props.link.provider === 'github' && !!props.link.issue_number)
 const number = computed(() => '#' + props.link.issue_number)
 const local = computed(() => props.link.provider === 'local')
-const readable = computed(() => props.fresh && props.writable && !props.busy && !reading.value)
+const incomplete = computed(() => !!props.privateReader && !privateLink(props.link))
+const readable = computed(() => !incomplete.value && props.fresh && props.writable && !props.busy && !reading.value)
 const now = ref(Date.now())
 let request = 0
 const timer = setInterval(() => (now.value = Date.now()), 1000)
@@ -57,10 +59,11 @@ onBeforeUnmount(() => {
   clearInterval(timer)
 })
 const valid = computed(
-  () => !!props.link.verified && props.link.status === 'verified' && props.link.expires * 1000 > now.value &&
+  () => !incomplete.value && !!props.link.verified && props.link.status === 'verified' && props.link.expires * 1000 > now.value &&
     (!exact.value || props.link.read_until * 1000 > now.value),
 )
 const state = computed(() => {
+  if (incomplete.value) return 'binding_required'
   const s = props.link.status
   if (exact.value && !(props.link.read_until * 1000 > now.value)) return 'reader_expired'
   if (s === 'verified' && !valid.value) return 'expired'
@@ -136,6 +139,18 @@ const block = computed(
           'Access is unavailable. Ask the operator to renew the grant.',
           'No hay acceso. Solicita al operador la renovación del permiso.',
         ),
+        unavailable: tr(
+          'The provider could not be reached. Refresh the receipt before checking again.',
+          'No se pudo contactar al proveedor. Actualiza el recibo antes de volver a verificar.',
+        ),
+        invalid_response: tr(
+          'This response could not be verified. Import remains blocked. Check the source before retrying.',
+          'No se pudo verificar la respuesta. La importación sigue bloqueada. Comprueba el origen antes de reintentar.',
+        ),
+        revision_conflict: tr(
+          'Conflicting issue revisions. Review the source before reading again.',
+          'Hay versiones incompatibles de la incidencia. Revisa el origen antes de volver a leer.',
+        ),
         rate_limited: tr(
           'The provider limited requests. Wait for the retry time.',
           'El proveedor limitó las solicitudes. Espera al siguiente intento.',
@@ -148,7 +163,7 @@ const block = computed(
     )[state.value],
 )
 async function command(action: 'check' | 'sync' | 'list', offset = 0) {
-  if (reading.value || !props.writable || local.value || (action !== 'list' && !readable.value)) return
+  if (incomplete.value || reading.value || !props.writable || local.value || (action !== 'list' && !readable.value)) return
   if (action === 'sync' && (!accepted.value || !valid.value || !props.link.probe_id)) return
   if (action === 'check' && ['binding_required', 'reader_expired', 'checking', 'rate_limited'].includes(state.value)) return
   selected.value = ''
@@ -171,7 +186,9 @@ async function command(action: 'check' | 'sync' | 'list', offset = 0) {
       emit('refresh')
     }
     const data = await props.client.get<Obj>(props.base + '/tracker/sync' + (offset ? '?offset=' + offset : ''))
-    if (token === request) page.value = data
+    if (token !== request) return
+    if (props.privateReader && !privatePage(data, props.link.issue_number)) throw new ApiError(409, 'review_scope')
+    page.value = data
   } catch (e) {
     if (token === request) {
       page.value = null
@@ -182,7 +199,8 @@ async function command(action: 'check' | 'sync' | 'list', offset = 0) {
   }
 }
 watch(
-  () => [props.base, props.version, props.link.probe_id, state.value, props.writable].join('/'),
+  () => JSON.stringify([props.base, props.version, props.link.probe_id, state.value, props.writable,
+    props.privateReader, props.link.scope, props.link.issue_number, props.link.read_until]),
   () => {
     request++
     selected.value = ''
@@ -202,7 +220,14 @@ watch(
         >{{ link.provider }} · {{ wording(state) }}</Badge
       >
     </div>
-    <p v-if="local" class="muted">
+    <div v-if="incomplete" class="alert warning" role="alert" data-testid="reader-receipt-error">
+      <p>{{ tr(
+        'The reader scope or receipt is incomplete. No import is available. Refresh the receipt or close the reader.',
+        'Falta el alcance del lector o un recibo válido. No se puede importar. Actualiza el recibo o cierra el lector.',
+      ) }}</p>
+      <Button v-if="writable" :disabled="busy || reading" @click="emit('refresh')">{{ tr('Refresh receipt', 'Actualizar recibo') }}</Button>
+    </div>
+    <p v-else-if="local" class="muted">
       {{
         tr(
           'Local tickets stay in the control plane. There is no external sync.',
@@ -222,10 +247,14 @@ watch(
             <span aria-hidden="true">{{ i < currentStep ? '✓' : i + 1 }}</span>{{ step }}
           </li>
         </ol>
+        <p v-if="privateReader" class="muted" data-testid="reader-clock">{{ tr(
+          'Local session only. Your GitHub grant may expire sooner or stay active after you quit. Revoke it in GitHub when done.',
+          'El plazo es local. El permiso de GitHub puede vencer antes o seguir activo al cerrar. Revócalo en GitHub al terminar.',
+        ) }}</p>
         <p class="muted">{{ tr(
           'Each check reads the private repository identity, the pinned commit and only issue ',
           'Cada verificación consulta la identidad del repositorio privado, el commit fijado y solo la incidencia ',
-        ) }}{{ number }}. {{ tr('No GitHub writes. Reader ends', 'Sin escrituras en GitHub. Fin del permiso') }} · {{ stamp(link.read_until) }}</p>
+        ) }}{{ number }}. {{ tr('No GitHub writes. Local reader ends', 'Sin escrituras en GitHub. Fin del lector local') }} · {{ stamp(link.read_until) }}</p>
       </template>
       <p v-if="block" role="status">{{ block }}</p>
       <div class="property-grid">
@@ -235,7 +264,8 @@ watch(
         </div>
         <div v-if="link.expires">
           <small>{{
-            link.status === 'rate_limited' ? tr('Retry after', 'Reintentar desde') : tr('Expires', 'Caduca')
+            link.status === 'rate_limited' ? tr('Retry after', 'Reintentar desde') :
+              exact ? tr('Receipt expires', 'Vence el recibo') : tr('Expires', 'Caduca')
           }}</small
           ><strong>{{ stamp(link.expires) }}</strong>
         </div>
@@ -249,7 +279,7 @@ watch(
             }}</strong>
           </div>
           <div>
-            <small>{{ tr('Verified reads', 'Lecturas verificadas') }}</small
+            <small>{{ exact ? tr('Reads observed', 'Lecturas observadas') : tr('Verified reads', 'Lecturas verificadas') }}</small
             ><strong>{{ link.verified.verified_reads.join(' · ') }}</strong>
           </div>
           <div v-if="link.verified.head">

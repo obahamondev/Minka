@@ -2,6 +2,7 @@
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import Button from './ui/button/Button.vue'
 import type { Client } from '../api'
+import { privateRegistration } from '../readerScope'
 import type { Obj, Config } from '../types'
 const props = defineProps<{
   client: Client
@@ -28,6 +29,7 @@ const selected = computed(() =>
 const ready = ref(false)
 const now = ref(Date.now())
 const clock = setInterval(() => (now.value = Date.now()), 1000)
+const invalidReader = computed(() => !!props.privateReader && !privateRegistration(choices.value))
 const inactive = computed(() => {
   const setup = selected.value?.setup
   return setup?.read === 'reader_expired' || (setup?.read_until && setup.read_until * 1000 <= now.value)
@@ -44,11 +46,13 @@ let live = true
 const loading = ref(false),
   failed = ref(false)
 watch(
-  [ready, selected, provider, inactive, matches],
+  [ready, selected, provider, inactive, matches, invalidReader],
   () => {
     emit(
       'availability',
-      provider.value === 'local' || (ready.value && !inactive.value && matches.value && selected.value?.setup?.read === 'metadata_checked'),
+      (!props.privateReader && provider.value === 'local') ||
+        (ready.value && !invalidReader.value && !inactive.value && matches.value &&
+          selected.value?.setup?.read === 'metadata_checked'),
     )
   },
   { immediate: true },
@@ -63,11 +67,11 @@ async function read() {
   try {
     const result = await props.client.get<{ bindings: Obj[] }>(props.base + '/tracker/bindings')
     if (live) {
-      choices.value = result.bindings
-      if (props.privateReader && !props.current.binding && result.bindings.length === 1) {
-        const only = result.bindings[0]
-        if (only?.provider === 'github' && only.setup?.issue_number) emit('select', only)
-      }
+      const validList = Array.isArray(result.bindings) &&
+        result.bindings.every(item => item && typeof item === 'object' && !Array.isArray(item))
+      choices.value = validList ? result.bindings : []
+      if (props.privateReader && !props.current.binding && !invalidReader.value)
+        emit('select', choices.value[0]!)
       ready.value = true
     }
   } catch (e) {
@@ -144,13 +148,23 @@ function pick(event: Event) {
         }}
       </p>
 
-      <div v-if="selected?.setup?.issue_number" class="limit" data-testid="issue-cap">
+      <p v-if="ready && invalidReader && available.length" role="alert" class="alert warning" data-testid="reader-scope-error">
+        {{ tr(
+          'Cannot confirm one read-only issue, its pinned repository and the local deadline. Refresh registration. If this persists, close the reader without importing.',
+          'No se puede confirmar una única incidencia de lectura, el repositorio fijado y el plazo local. Actualiza el registro. Si sigue igual, cierra el lector sin importar.',
+        ) }}
+      </p>
+      <div v-if="!invalidReader && selected?.setup?.issue_number" class="limit" data-testid="issue-cap">
         <strong>{{ tr('Read only', 'Solo lectura') }} · GitHub #{{ selected.setup.issue_number }}</strong>
         <p>{{ tr(
           'Only this issue, repository metadata and the pinned branch will be read. No other issues or source files.',
           'Solo se consultarán esta incidencia, los metadatos del repositorio y la rama fijada. Se excluyen otras incidencias y archivos de código.',
         ) }}</p>
-        <small>{{ tr('Reader ends', 'Fin del permiso') }} · {{ new Date(selected.setup.read_until * 1000).toLocaleString(lang === 'en' ? 'en-US' : 'es-PE') }}</small>
+        <p v-if="privateReader" data-testid="reader-permissions">{{ tr(
+          'In GitHub, select this repository only. Set Metadata, Issues and Contents to Read-only. Minka limits reads to one issue. Only GitHub can confirm the full grant.',
+          'En GitHub, elige solo este repositorio. Usa Metadata, Issues y Contents en Read-only. Minka limita la lectura a una incidencia. Comprueba el permiso completo en GitHub.',
+        ) }}</p>
+        <small>{{ tr('Local reader ends', 'Fin del lector local') }} · {{ new Date(selected.setup.read_until * 1000).toLocaleString(lang === 'en' ? 'en-US' : 'es-PE') }}</small>
       </div>
       <details v-if="!privateReader" class="operator-details">
         <summary>{{ tr('Registration details', 'Datos para el registro') }}</summary>
@@ -210,16 +224,21 @@ function pick(event: Event) {
           }}
         </p>
       </details>
-      <p v-if="inactive" role="alert" class="alert warning">
-        {{ tr('The reader is outside its time window. Ask the operator for a current grant.',
-              'El permiso de lectura está fuera de vigencia. Solicita un permiso vigente al operador.') }}
+      <p v-if="inactive && !invalidReader" role="alert" class="alert warning">
+        {{ privateReader ? tr(
+          'The local reader expired. Close it and revoke the TEST token in GitHub. Refreshing cannot extend the session.',
+          'El lector local venció. Ciérralo y revoca el token TEST en GitHub. Actualizar no extiende la sesión.',
+        ) : tr(
+          'The reader is outside its time window. Ask the operator for a current grant.',
+          'El permiso de lectura está fuera de vigencia. Solicita un permiso vigente al operador.',
+        ) }}
       </p>
-      <div v-else-if="!matches && selected" role="alert" class="alert warning">
+      <div v-else-if="!invalidReader && !matches && selected" role="alert" class="alert warning">
         <p>{{ tr('Repository, branch or commit differs from the approved scope.',
                  'El repositorio, la rama o el commit no coinciden con el ámbito aprobado.') }}</p>
         <Button type="button" size="sm" :disabled="busy" @click="emit('select', selected)">{{ tr('Restore pinned values', 'Restaurar valores fijados') }}</Button>
       </div>
-      <p v-else-if="selected && selected.setup?.read !== 'metadata_checked'" role="alert" class="alert warning">
+      <p v-else-if="!invalidReader && selected && selected.setup?.read !== 'metadata_checked'" role="alert" class="alert warning">
         {{
           tr(
             'The read reference is unavailable. Ask the operator to check the grant, then refresh here.',
@@ -227,7 +246,7 @@ function pick(event: Event) {
           )
         }}
       </p>
-      <p v-else-if="selected?.setup?.create === 'reference_unavailable'" role="status" class="alert warning">
+      <p v-else-if="!invalidReader && selected?.setup?.create === 'reference_unavailable'" role="status" class="alert warning">
         {{
           tr(
             'Publishing is unavailable. You can still test read access and import an issue.',
@@ -238,7 +257,7 @@ function pick(event: Event) {
       <Button type="button" size="sm" :disabled="loading || busy" @click="read">
         {{ tr('Refresh registration status', 'Actualizar estado del registro') }}
       </Button>
-      <div v-if="selected" class="property-grid">
+      <div v-if="selected && !invalidReader" class="property-grid">
         <div>
           <small>{{ tr('Resource', 'Recurso') }}</small
           ><strong>{{
@@ -258,7 +277,7 @@ function pick(event: Event) {
           }}</strong>
         </div>
       </div>
-      <p v-if="selected" class="muted">
+      <p v-if="selected && !invalidReader" class="muted">
         {{
           tr(
             'Verify this exact resource after saving the policy. Only registered repositories, branches and commits may be used when pinned.',

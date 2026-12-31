@@ -120,10 +120,15 @@ async function send(confirm: boolean) {
       error.value =
         e.status === 400
           ? tr('Check the draft and remove sensitive data.', 'Revisa el borrador y elimina datos confidenciales.')
-          : tr(
-              'Check the connection and read this page again.',
-              'Comprueba la conexión y vuelve a leer esta página.',
-            )
+          : props.privateReader && e.status === 409
+            ? tr(
+                'The import could not be confirmed. Check the board for this issue before retrying. If it is missing, refresh the receipt and read the issue again.',
+                'No se confirmó la importación. Busca la incidencia en el tablero antes de reintentar. Si falta, actualiza el recibo y vuelve a leerla.',
+              )
+            : tr(
+                'Check the connection and read this page again.',
+                'Comprueba la conexión y vuelve a leer esta página.',
+              )
     } else emit('fail', e)
   } finally {
     saving.value = false
@@ -133,7 +138,15 @@ async function send(confirm: boolean) {
 <template>
   <section class="stack intake">
     <h3>{{ tr('Import existing issue', 'Importar incidencia existente') }} · {{ item.number }}</h3>
-    <p class="muted">
+    <div v-if="privateReader" class="selection" data-testid="reader-draft">
+      <strong class="break">GitHub · {{ link.scope }} #{{ item.number }} · {{ labelFor(item.state, lang) }}</strong>
+      <span>{{ tr('Source metadata only. The GitHub title and description stay out of this form.',
+                 'Solo metadatos de origen. Este formulario excluye el título y la descripción de GitHub.') }}</span>
+      <strong>{{ tr('Local ticket', 'Ticket local') }}</strong>
+      <span>{{ tr('Write a title, context and criteria for your team. Keep credentials out of these fields.',
+                 'Escribe un título, contexto y criterios para tu equipo. Deja las credenciales fuera de estos campos.') }}</span>
+    </div>
+    <p v-else class="muted">
       {{
         tr(
           'Write the scope your team should see. The provider description is excluded. This creates one local ticket linked to the observed issue.',

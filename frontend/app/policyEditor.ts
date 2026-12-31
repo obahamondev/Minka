@@ -87,7 +87,9 @@ export function usePolicyEditor(
       canAdmin.value &&
       editPolicy.value &&
       snapshot.value?.version === editVersion.value &&
-      (config.tracker === 'local' || (!!config.binding && bindingReady.value)),
+      // A private reader starts with the generic form defaults until its
+      // registration arrives. Only BindingSelect can confirm a local choice.
+      bindingReady.value && (config.tracker === 'local' || !!config.binding),
   )
   function body() {
     const cfg: Obj = {
