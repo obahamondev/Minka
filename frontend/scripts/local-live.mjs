@@ -206,6 +206,7 @@ export async function localJourney(bin, out) {
     await b.locator('[data-stage-link=technical]').press('Enter')
     await expect(b.locator('[data-design=technical]')).toBeFocused()
     await expect(b.locator('.lr-reader')).toContainText('GET /pulse')
+    await expect(ui(b, 'spec-budget')).toContainText('no model calls')
     await ui(b, 'back-decision').press('Enter')
     await expect(b.locator('.lr-gate')).toBeFocused()
     await view(b, 'design')
@@ -485,6 +486,14 @@ export async function localJourney(bin, out) {
     await observe(c, 'local-live')
     await ui(c, 'lang').click()
     await ui(c, 'theme').click()
+    const animatedColors = await c.evaluate(() =>
+      [...document.querySelectorAll('.lr .button')].some((el) =>
+        getComputedStyle(el).transitionProperty.split(',').some((key) =>
+          ['color', 'background-color', 'background', 'all'].includes(key.trim()),
+        ),
+      ),
+    )
+    assert.equal(animatedColors, false, 'A theme must switch text and button backgrounds together')
     await c.setViewportSize({ width: 390, height: 844 })
     await expect(c.locator('html')).toHaveAttribute('lang', 'es')
     await expect(c.locator('html')).toHaveAttribute('data-theme', 'light')

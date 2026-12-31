@@ -52,11 +52,9 @@ html[data-theme='light'] .lr {
 .lr input:focus {
   border-color: var(--brand);
 }
+/* Change foreground and background together, including during theme switches. */
 .lr .button {
-  transition:
-    background-color 0.16s,
-    border-color 0.16s,
-    transform 0.16s;
+  transition: transform 0.16s;
 }
 .lr .button:not(:disabled):active {
   transform: translateY(1px);
@@ -573,7 +571,6 @@ html[data-theme='light'] .lr {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  transition: background-color 0.18s;
 }
 .lr-stages li b {
   font-size: 12px;
@@ -1082,6 +1079,10 @@ html[data-theme='light'] .lr-stages .current span {
   }
 }
 @media (max-width: 735px) {
+  .lr .button, .lr .lr-return button, .lr .lr-gate .lr-link, .lr .lr-pills button,
+  .lr .lr-package .lr-link, .lr .lr-areas button, .lr .lr-link[data-ui=import-from] {
+    min-height: 44px;
+  }
   .lr-top {
     flex-wrap: wrap;
     gap: 6px;

@@ -246,7 +246,13 @@ function showTests() {
           </p>
           <h2>{{ choices.find((c) => c[0] === design)?.[1] }}</h2>
           <small v-if="lang === 'es'">Documento original en inglés · El ZIP incluye el lector en español.</small>
-          <div v-for="(block, index) in sections" :key="index">
+          <small v-if="design === 'technical'" data-ui="spec-budget">
+            {{ tr(
+              'Limits below are design assumptions. Observed usage is shown separately. This local template makes no model calls.',
+              'Los límites son supuestos del diseño. El consumo observado figura aparte. Esta plantilla local no llama a modelos.',
+            ) }}
+          </small>
+          <div v-for="(block, index) in sections" :key="index" lang="en">
             <h3>{{ block.title }}</h3>
             <p v-for="(item, i) in block.items" :key="i">{{ item }}</p>
           </div>
