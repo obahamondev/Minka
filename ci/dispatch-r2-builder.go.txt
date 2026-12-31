@@ -1,0 +1,80 @@
+// Compile and compare bytes only. This helper does not use the controller
+// journal, approve a ticket, start the service, or accept user code.
+package localrun
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/pilot"
+)
+
+func TestDispatchRevisionTwoBytes(t *testing.T) {
+	const candidate = "27c52d420e88405645a6320cd957d78d1857d9d7"
+	const tests = "sha256:1c71544f1888a89a4bedeb1a3a1697288dcf52408c63a70babeb0c17f0f9b551"
+	const blob = "sha256:d03fb1282cd9938bb91c1dd27e49281cea7b1a4b30aa9e611d27456a66268c06"
+	const manifest = "sha256:45182c640455d3fabdf9011b4e8a22edad1dc970bcceb5089fd0c7fd43e1d3b2"
+	const binary = "sha256:1031eaa150c4ebc88901e79d5a928f31f5ea01db1675b7a2e2fa5e5e084d8ec8"
+	const config = "sha256:009ef821c67c7fd18cac2c31116a846e3e4744de3df763721ea5a66c7b89a5d1"
+	const layer = "sha256:15e760b3b79a195e5dc47c12b335977a12a0b0ea6fa630e995e90e0328587b75"
+	if runtime.GOOS != "linux" || runtime.Version() != "go1.26.12" {
+		t.Fatal("compiler unavailable")
+	}
+	item := domain.Item{Ref: domain.Ref{Binding: "synthetic", Native: "LAB-1"}, Project: "readiness", External: "LAB-1", Revision: "v2", Updated: time.Unix(1, 0).UTC(),
+		Title: "Readiness for dispatch", Body: "GET /dispatch returns 200 with a JSON status of ready",
+		DependenciesKnown: true, State: "ready", Dispatchable: true}
+	plan, err := pilot.Specify(item, domain.Budget{Turns: 1, Attempts: 1, Seconds: 180})
+	if err != nil || plan.Revision != "v2" {
+		t.Fatal("fixture refused")
+	}
+	cases, err := pilot.LocalTests(item)
+	if err != nil || domain.Hash(cases) != tests {
+		t.Fatal("assertions changed")
+	}
+	var first []byte
+	for i := 0; i < 2; i++ {
+		checkout, err := pilot.CheckoutLocal(t.Context(), t.TempDir(), plan)
+		if err != nil {
+			t.Fatal("reconstruction failed", err)
+		}
+		pin, _ := checkout.Candidate()
+		if pin.Head != candidate {
+			t.Fatal("different source")
+		}
+		receipt, material, exe, err := checkout.ServiceBinary(t.Context(), pin, plan)
+		if err != nil || receipt.Exit != 0 || receipt.SHA != candidate || domain.Hash(exe) != binary || material.Path != "/dispatch" {
+			t.Fatal("different binary", err)
+		}
+		image, raw, err := assembleOCI(receipt, tests, exe, &material)
+		if err != nil || image.Purpose != "http-service" || image.Config != config || image.Layer != layer || image.Manifest != manifest || image.Archive != blob || domain.Hash(raw) != blob {
+			t.Fatal("different image")
+		}
+		if i > 0 && !bytes.Equal(first, raw) {
+			t.Fatal("different rebuild")
+		}
+		first = raw
+		if err = checkout.Close(); err != nil {
+			t.Fatal("cleanup refused")
+		}
+	}
+	root := os.Getenv("DISPATCH_R2_TMP")
+	if !filepath.IsAbs(root) || root != os.TempDir() {
+		t.Fatal("use a dedicated temporary directory")
+	}
+	f, err := os.OpenFile(filepath.Join(root, "service.tar"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		t.Fatal("no output")
+	}
+	if n, err := f.Write(first); err != nil || n != len(first) {
+		t.Fatal("short output")
+	}
+	if err = f.Close(); err != nil {
+		t.Fatal("close failed")
+	}
+	t.Log("LAB-1 r2 /dispatch ready | rebuild=2 | exact candidate, tests, ELF, config, layer, manifest, tar | no image execution")
+}
