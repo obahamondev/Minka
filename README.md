@@ -8,7 +8,7 @@
 
 Minka is a Codex-first orchestration platform that turns a work item into a versioned specification, an approved implementation, and independently verified evidence. It is designed around a simple principle: generating code is no longer the hard part. Delivering it reliably, with clear accountability, is.
 
-[Reviewed native app source](https://github.com/obahamondev/Minka/tree/920e086dbb33017bcfbeeebf210300b34609f583) · [Latest engineering branch](https://github.com/obahamondev/Minka/tree/codex/readiness-review) · [Real agent pilot](https://github.com/obahamondev/Minka/actions/runs/52530045557/attempts/1) · [ARM64 service qualification](https://github.com/obahamondev/Minka/actions/runs/52990685487/attempts/1) · [Español](#español)
+[Reviewed native app source](https://github.com/obahamondev/Minka/tree/920e086dbb33017bcfbeeebf210300b34609f583) · [CD rehearsal](https://github.com/obahamondev/Minka/blob/cf5a111246d4a01a5504dee5b1fe58cf1d5f67d2/docs/delivery-rehearsal.md) · [Reviewed engineering branch](https://github.com/obahamondev/Minka/tree/codex/readiness-review) · [Real agent pilot](https://github.com/obahamondev/Minka/actions/runs/52530045557/attempts/1) · [ARM64 service qualification](https://github.com/obahamondev/Minka/actions/runs/52990685487/attempts/1) · [Español](#español)
 
 ## One work item. An auditable lifecycle.
 
@@ -32,7 +32,7 @@ flowchart LR
 - **Explicit human governance:** review and release authorization are distinct decisions bound to exact versions. A rejected specification cannot authorize development.
 - **Independent verification:** build and QA evaluate the same candidate commit; artifacts carry cryptographic identities rather than model-generated assertions of success.
 - **Operator experience:** bilingual desktop-oriented console, lifecycle timeline, Kanban, inspector, code, tests, delivery evidence, audit events and approval inbox.
-- **Target-aware delivery:** qualified OCI images and offline AWS CDK review plans; cloud execution requires authorized environments and credentials.
+- **Target-aware delivery:** qualified OCI images, reviewable AWS CDK plans, and evidence-bound release transitions including safe first-use compensation and rollback. Cloud execution requires separate authorization and credentials.
 
 ## Evidence, not just assertions
 
@@ -42,7 +42,8 @@ flowchart LR
 | **Controller and native source** | [Pinned implementation](https://github.com/obahamondev/Minka/tree/920e086dbb33017bcfbeeebf210300b34609f583): [Go/PostgreSQL](https://github.com/obahamondev/Minka/actions/runs/53014121401), [Chrome](https://github.com/obahamondev/Minka/actions/runs/53014121144), [qualification](https://github.com/obahamondev/Minka/actions/runs/53014121150), and [native macOS](https://github.com/obahamondev/Minka/actions/runs/53014121432) passed. |
 | **ARM64 service artifact** | [Independent GitHub Actions qualification](https://github.com/obahamondev/Minka/actions/runs/52990685487/attempts/1): two reproducible builds, digest-bound OCI image, SBOM, zero Trivy findings in the qualifying scan, isolated live HTTP checks (200/405/404), verified stop. Synthetic LAB-1; not a cloud deployment. |
 | **Native desktop** | Apple Silicon `.app` installed and tested on macOS M2 (equivalent source tree to the published revision): **93 local rehearsal checks**, native window and icon, interactive SPEC architecture diagrams, independent QA, loopback release, rollback, quit/relaunch and persistence. Local signing only; no Apple notarization or external distribution assertion. [Desktop guide](https://github.com/obahamondev/Minka/blob/920e086dbb33017bcfbeeebf210300b34609f583/desktop/app/README.md). |
-| **AWS** | CDK contract and offline plan checks plus real AWS identity and registry preflight. Registry creation, image push and ECS rollout have not yet been executed. |
+| **Integrated CD rehearsal** | [Pinned source and runnable guide](https://github.com/obahamondev/Minka/blob/cf5a111246d4a01a5504dee5b1fe58cf1d5f67d2/docs/delivery-rehearsal.md): real local build, 3/3 QA, HTTPS checks and restart; five ECR/ECS lifecycle scenarios against an in-memory test transport, including recovery and rollback. Zero AWS requests, no remote CI on this separate candidate. |
+| **AWS** | CDK contract and offline plan checks plus historical AWS identity and registry preflight. Registry creation, image push and ECS rollout have not yet been executed. |
 
 The real model pilot, deterministic local exercise, artifact qualification and prospective cloud deployment are separate evidence categories. No production customer workload, production ROI, blanket model quality benchmark or production deployment is claimed.
 
@@ -86,7 +87,7 @@ git checkout 920e086dbb33017bcfbeeebf210300b34609f583
 
 ## Español
 
-Minka convierte tickets en especificaciones versionadas, cambios de código trazables y evidencia de build y QA independientes. Su objetivo es que las decisiones humanas y los resultados del software entregado sean comprobables, no solo veloces. El piloto real PILOT-42 superó sus tres criterios de aceptación; la entrega a producción AWS permanece pendiente de habilitación y verificación.
+Minka convierte tickets en especificaciones versionadas, cambios de código trazables y evidencia de build y QA independientes. Su objetivo es que las decisiones humanas y los resultados del software entregado sean comprobables, no solo veloces. El piloto real PILOT-42 superó sus tres criterios de aceptación. El [ensayo integrado de CD](https://github.com/obahamondev/Minka/blob/cf5a111246d4a01a5504dee5b1fe58cf1d5f67d2/docs/delivery-rehearsal.md) verifica el release local y cinco escenarios ECR/ECS con transporte de prueba; el despliegue real en AWS permanece pendiente de habilitación y verificación.
 
 [Guía de operación y recuperación](https://github.com/obahamondev/Minka/blob/5da44069ec4a4af7a91567c0923d7789ddf9b65a/docs/operations.es.md)
 
