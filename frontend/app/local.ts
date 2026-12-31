@@ -190,7 +190,16 @@ export type Ticket = Omit<Row, 'title' | 'path'> & {
     checks?: Array<{ request: string; status: number; digest: string; elapsed_ms: number }>
   }
 }
+export type Architecture = {
+  source: string
+  stateless: boolean
+  graph: {
+    nodes: { id: string; kind: string; label: string; boundary: string; technology: string; status: string; interface: string }[]
+    edges: { from: string; to: string; protocol: string; endpoint: string; requirements: string[] }[]
+  }
+}
 export type Entry = {
+  architecture: Architecture
   ticket: Ticket
   delivery?: DeliveryPlan
   subject: string

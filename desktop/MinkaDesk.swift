@@ -21,7 +21,27 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var initial: Launch?
     private let check: Bool
     private let reader: Bool
+    #if MINKA_BUNDLE
+    weak var studio: Studio?
+    var mainWindow: NSWindow { window }
+    func reveal() {
+        window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(views[visibleRole])
+    }
+    func detach() {
+        for view in views {
+            view.navigationDelegate = nil
+            view.stopLoading()
+            view.removeFromSuperview()
+        }
+        window.delegate = nil
+        window.orderOut(nil)
+        window.close()
+        tester = nil
+    }
+    #else
     private let parent = getppid()
+    #endif
     private var views = [WKWebView]()
     private var window: NSWindow!
     private var tabs: NSSegmentedControl!
@@ -101,6 +121,9 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
             if let grant = grant { request.setValue(grant, forHTTPHeaderField: "X-Minka-Launch") }
             view.load(request)
         }
+        #if MINKA_BUNDLE
+        studio?.prepare(self, views: views, tabs: tabs)
+        #else
         Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 if let self = self, getppid() != self.parent { exit(0) }
@@ -118,8 +141,9 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
         }
+    #endif
     }
-
+    #if !MINKA_BUNDLE
     private func checkReader(attempt: Int) {
         guard attempt < 80 else { fail("reader-start"); return }
         let test = """
@@ -138,6 +162,19 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
         }
     }
 
+    #else
+    func openWindow(automate: Bool) {
+        menu()
+        studio?.menus()
+        if automate {
+            tester = Rehearsal(views: views, choose: { [weak self] in self?.show($0) })
+            tester?.host = studio
+            tester?.start()
+        } else if !check {
+            reveal()
+        }
+    }
+    #endif
     private func menu() {
         let bar = NSMenu()
         let root = bar.addItem(withTitle: "Minka", action: nil, keyEquivalent: "")
@@ -195,13 +232,20 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
             self.views[index].callAsyncJavaScript(update, arguments: ["spanish": mode >= 2, "light": mode % 2 == 1],
                                                  in: nil, in: .page, completionHandler: nil)
         }
+        #if MINKA_BUNDLE
+        studio?.selected(index)
+        #endif
         if !check { window.makeFirstResponder(views[index]) }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail("web-process") }
     private func fail(_ stage:String) {
+        #if MINKA_BUNDLE
+        studio?.failed(stage)
+        #else
         FileHandle.standardOutput.write(Data(("Minka local window stopped at " + stage + "\n").utf8))
         exit(3)
+        #endif
     }
     private func allowed(_ url: URL?) -> Bool {
         guard let url = url, url.scheme == "https", url.host == host, url.port == port,
@@ -278,6 +322,7 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
     }
 }
 
+#if !MINKA_BUNDLE
 @main
 struct Main {
     @MainActor static func main() {
@@ -295,3 +340,4 @@ struct Main {
         withExtendedLifetime(desk) { app.run() }
     }
 }
+#endif

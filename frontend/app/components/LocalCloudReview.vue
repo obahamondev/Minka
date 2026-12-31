@@ -299,9 +299,9 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
       <p>{{ tr('Includes the event history. Share the review hash separately.',
         'Incluye el historial. Comparte la huella de la revisión por separado.') }}</p>
       <details class="lr-proof">
-        <summary>{{ tr('Verify with the same Minka binary', 'Verificar con el mismo binario Minka') }}</summary>
-        <p>{{ tr('On Mac, save both files to Downloads. From the extracted Minka folder run this offline check.',
-          'En Mac, guarda ambos archivos en Descargas. Desde la carpeta de Minka ejecuta esta verificación sin red.') }}</p>
+        <summary>{{ tr('Optional CLI verification · operator kit', 'Verificación opcional con el kit de operador') }}</summary>
+        <p>{{ tr('Minka has already compared the plans here. Only the separate CLI kit for this same revision uses this command.',
+          'Minka ya comparó los planes aquí. Este comando se usa solo con el kit de consola separado de la misma revisión.') }}</p>
         <code data-ui="handoff-command" tabindex="0">./bin/minka aws plan -review {{ report.digest }} -service "$HOME/Downloads/Minka-service.oci.tar" &lt; "$HOME/Downloads/Minka-aws-review.zip"</code>
       </details>
     </div>

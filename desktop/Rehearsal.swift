@@ -16,6 +16,9 @@ final class Rehearsal {
     private var index=0
     private var expiry=Date()
     private var steps=[Step]()
+    #if MINKA_BUNDLE
+    weak var host: Studio?
+    #endif
 
     init(views:[WKWebView], choose:@escaping (Int)->Void) {
         self.views=views
@@ -50,6 +53,21 @@ final class Rehearsal {
         wait(1,"technical-focus","document.activeElement?.matches('[data-design=technical]') === true")
         wait(1,"document","document.querySelector('.lr-reader')?.textContent.includes('GET /pulse') === true")
         wait(1,"decision-identity","document.querySelector('[data-ui=decision-identity]')?.textContent.includes('LAB-1 · r1 · v3') === true && document.querySelector('[data-ui=reader-decision]')?.textContent.includes('LAB-1 · r1') === true")
+        #if MINKA_BUNDLE
+        click(1,"architecture","[data-design=architecture]")
+        wait(1,"contract-local","document.querySelectorAll('[data-node]').length===2 && document.querySelector('[data-ui=map-checks]')?.textContent.includes('GET /pulse') === true")
+        click(1,"service-proposal","[data-map=service]")
+        tap(1,"map-open")
+        wait(1,"service-graph","document.querySelectorAll('dialog[open] [data-node]').length===5 && Array.from(document.querySelectorAll('dialog[open] .ma img')).filter(i=>i.naturalWidth===80 && new URL(i.src).origin===location.origin).length===6 && document.querySelector('[data-ui=map-status]')?.textContent.includes('Not deployed')===true")
+        click(1,"inspect-iam","[data-node=role]")
+        wait(1,"no-app-iam","document.querySelector('.ma-inspect')?.textContent.includes('no IAM role')===true")
+        tap(1,"map-close")
+        wait(1,"closed-view","!document.querySelector('dialog[open]') && document.activeElement?.matches('[data-ui=map-open]')")
+        click(1,"qa-proposal","[data-map=check]")
+        wait(1,"qa-no-target","document.querySelector('[data-topology=check]')?.textContent.includes('No listener')===true && !document.querySelector('[data-node=ingress]')")
+        click(1,"local-again","[data-map=local]")
+        click(1,"technical-again","[data-design=technical]")
+        #endif
         tap(1,"reader-decision")
         wait(1,"reader-return","document.activeElement?.matches('.lr-gate') === true")
         tap(1,"back-decision")
@@ -118,20 +136,35 @@ final class Rehearsal {
     }
     private func advance() {
         if index>=steps.count {
+            #if MINKA_BUNDLE
+            host?.finishCheck(steps.count)
+            #else
             FileHandle.standardOutput.write(Data("WebKit native checks passed = \(steps.count)\n".utf8))
             NSApp.terminate(nil)
+            #endif
             return
         }
         let step=steps[index]
         if Date()>expiry {
+            #if MINKA_BUNDLE
+            host?.failed(step.name)
+            #else
             FileHandle.standardOutput.write(Data("WebKit stopped at \(step.name)\n".utf8))
             exit(4)
+            #endif
+            return
         }
         choose(step.window)
         views[step.window].evaluateJavaScript(step.expression) { [weak self] answer,_ in
             guard let self=self else { return }
             if let passed=answer as? Bool, passed {
                 self.index += 1
+                #if MINKA_BUNDLE
+                if let host = self.host, host.record(step.name, view: self.views[step.window], resume: { [weak self] in
+                    self?.expiry = Date().addingTimeInterval(25)
+                    self?.advance()
+                }) { return }
+                #endif
                 let next=self.steps.indices.contains(self.index) ? self.steps[self.index].name : ""
                 self.expiry=Date().addingTimeInterval(["build-and-qa","loopback"].contains(next) ? 195 : 25)
             }

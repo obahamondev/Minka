@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/obahamondev/Minka/internal/design"
 	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/phase"
 	"github.com/obahamondev/Minka/internal/pilot"
 )
 
@@ -33,18 +35,39 @@ type Snapshot struct {
 	Active       string          `json:"active,omitempty"`
 	At           int64           `json:"at"`
 }
+
+// This read projection refers to the validated archive for this exact revision.
+// It never adds a deployment projection to the approved architecture or its hash.
+type sketch struct {
+	Graph     design.Graph `json:"graph"`
+	Source    string       `json:"source"`
+	Stateless bool         `json:"stateless"`
+}
+
+func (r review) sketch() (sketch, error) {
+	var d phase.Design
+	var index design.Manifest
+	if r.content.Decode("architecture.json", &d) != nil ||
+		r.content.Decode(design.Index, &index) != nil || index.Digest() != r.doc.Manifest ||
+		domain.Hash(r.content["architecture.json"]) != index.Source {
+		return sketch{}, domain.ErrCorrupt
+	}
+	return sketch{Graph: d.Review.Architecture, Source: index.Source, Stateless: d.Review.Stateless}, nil
+}
+
 type Entry struct {
-	Ticket     Ticket    `json:"ticket"`
-	Subject    string    `json:"subject"`
-	Events     []Event   `json:"events"`
-	Technical  string    `json:"technical"`
-	Functional string    `json:"functional"`
-	Data       string    `json:"data_model"`
-	Source     string    `json:"source,omitempty"`
-	Patch      string    `json:"patch,omitempty"`
-	Tests      string    `json:"tests"`
-	Current    bool      `json:"current"`
-	Delivery   *Delivery `json:"delivery,omitempty"`
+	Architecture sketch    `json:"architecture"`
+	Ticket       Ticket    `json:"ticket"`
+	Subject      string    `json:"subject"`
+	Events       []Event   `json:"events"`
+	Technical    string    `json:"technical"`
+	Functional   string    `json:"functional"`
+	Data         string    `json:"data_model"`
+	Source       string    `json:"source,omitempty"`
+	Patch        string    `json:"patch,omitempty"`
+	Tests        string    `json:"tests"`
+	Current      bool      `json:"current"`
+	Delivery     *Delivery `json:"delivery,omitempty"`
 }
 
 func (e *engine) snapshot(ctx context.Context) (Snapshot, error) {
@@ -130,7 +153,11 @@ func (j *journal) entry(ctx context.Context, id string, version int) (Entry, err
 	if err != nil || domain.Hash(tests) != t.Doc.TestHash {
 		return Entry{}, domain.ErrCorrupt
 	}
-	result := Entry{Ticket: t, Subject: t.subject(), Events: events, Tests: string(tests), Technical: string(r.content["spec.md"]), Functional: string(r.content["functional.md"]), Data: string(r.content["data-model.md"]), Current: current}
+	picture, err := r.sketch()
+	if err != nil {
+		return Entry{}, err
+	}
+	result := Entry{Architecture: picture, Ticket: t, Subject: t.subject(), Events: events, Tests: string(tests), Technical: string(r.content["spec.md"]), Functional: string(r.content["functional.md"]), Data: string(r.content["data-model.md"]), Current: current}
 	if t.Profile == j.profile {
 		d, err := delivery(t, j.hosted)
 		if err != nil {

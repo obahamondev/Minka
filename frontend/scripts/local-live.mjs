@@ -146,6 +146,16 @@ export async function localJourney(bin, out) {
   }
   try {
     const [a, b] = await start()
+    if (process.argv[2] === 'architecture') {
+      const { checkArchitecture } = await import('./local-architecture.mjs')
+      await checkArchitecture({ a, b, ui, observe, stage, log })
+      assert.deepEqual(issues, [])
+      log.accessibility = verifiedScans(['architecture-local', 'architecture-service', 'architecture-mobile-es'])
+      log.checks.push('no page errors, CSP failures or non-loopback application requests')
+      await writeFile(join(out, 'architecture.json'), JSON.stringify(log, null, 2) + '\n', { mode: 0o600 })
+      console.log('Architecture journey', log.operator, log.checks)
+      return log
+    }
     if (process.argv[2] === 'queue') {
       const { verifyQueue } = await import('./local-queue.mjs')
       await verifyQueue({ a, b, stop, start, ui, observe, stage, log })

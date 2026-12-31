@@ -55,3 +55,31 @@ func TestBoundReview(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagramUsesSealedRevision(t *testing.T) {
+	when := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	var archives []review
+	for i, path := range []string{"/pulse", "/ready"} {
+		r, err := compileReview(testProfile, Draft{"Probe service", path, "ready"}, "LAB-1", i+1, when)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a, err := r.sketch()
+		if err != nil || a.Source != domain.Hash(r.content["architecture.json"]) || !a.Stateless ||
+			len(a.Graph.Nodes) != 2 || len(a.Graph.Edges) != 1 ||
+			a.Graph.Edges[0].From != "probe" || a.Graph.Edges[0].To != "api" ||
+			a.Graph.Edges[0].Endpoint != "GET "+path {
+			t.Fatal("unbound architecture", err)
+		}
+		archives = append(archives, r)
+	}
+	a, b := archives[0], archives[1]
+	a.content["architecture.json"] = b.content["architecture.json"]
+	if _, err := a.sketch(); err != domain.ErrCorrupt {
+		t.Fatal("accepted foreign revision")
+	}
+	a.content[design.Index] = b.content[design.Index]
+	if _, err := a.sketch(); err != domain.ErrCorrupt {
+		t.Fatal("replaced manifest")
+	}
+}

@@ -14,15 +14,14 @@ import {
   FileText,
   GitCommitHorizontal,
   History,
-  Laptop,
   Network,
   ScrollText,
-  Server,
   ShieldCheck,
   TestTubeDiagonal,
 } from 'lucide-vue-next'
 import { labels, short, stamp, type Entry } from '../local'
 import LocalDelivery from './LocalDelivery.vue'
+import LocalArchitecture from './LocalArchitecture.vue'
 const props = defineProps<{
   entry: Entry
   lang: 'en' | 'es'
@@ -121,6 +120,12 @@ async function navigate(target: string) {
   destination.scrollIntoView({ block: 'start', inline: 'nearest' })
 }
 defineExpose({ open, navigate })
+async function openDelivery(service: boolean) {
+  section.value = 'delivery'
+  await nextTick()
+  await delivery.value?.openPlan(service)
+  if (!service) panel.value?.querySelector<HTMLElement>('[data-ui=target-check]')?.focus()
+}
 function showTests() {
   code.value = 'tests'
   section.value = 'code'
@@ -212,34 +217,8 @@ function showTests() {
             {{ name }}
           </button>
         </div>
-        <div v-if="design === 'architecture'" class="lr-architecture">
-          <div class="lr-between">
-            <span class="lr-kicker">{{ tr('Planned topology', 'Topología prevista') }}</span
-            ><span class="lr-chip mono">127.0.0.1</span>
-          </div>
-          <div class="lr-nodes">
-            <div class="lr-node">
-              <Laptop :size="26" /><b>{{ tr('Health probe', 'Sonda local') }}</b
-              ><small>{{ tr('Controller', 'Controlador') }} · Go</small>
-            </div>
-            <div class="lr-edge">
-              <span class="mono">GET {{ t.design.draft.path }}</span
-              ><ArrowRight :size="22" /><small>HTTP · JSON</small>
-            </div>
-            <div class="lr-node">
-              <Server :size="26" /><b>{{ tr('Readiness API', 'API de estado') }}</b
-              ><small>Go · net/http</small>
-            </div>
-          </div>
-        </div>
-        <p v-if="design === 'architecture'" class="lr-dim">
-          {{
-            tr(
-              'The service inherits a loopback socket from the controller. The lifetime channel closes on parent exit. A separate timer enforces the three-minute limit.',
-              'El controlador entrega al servicio un puerto de loopback. El cierre del proceso padre corta el canal de vida. Un temporizador limita la ejecución a tres minutos.',
-            )
-          }}
-        </p>
+        <LocalArchitecture v-if="design === 'architecture'" :entry="entry" :lang="lang"
+          @decision="emit('decision')" @delivery="openDelivery" />
         <div v-else class="lr-reader">
           <p v-if="design === 'data_model'" class="lr-group">
             <Database :size="18" />{{
