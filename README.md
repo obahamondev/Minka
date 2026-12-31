@@ -1,107 +1,93 @@
 <picture>
-  <img src="docs/minka-cover.svg" width="1200" alt="Minka — AI-native software factory. From ticket to verified evidence.">
+  <img src="docs/minka-cover.svg" width="1280" alt="Minka — AI-native software factory. From intent to evidence.">
 </picture>
 
 # Minka
 
-**Codex-first, durable agentic software delivery orchestration in Go.**
+**An AI-native software factory for reviewable, traceable software delivery.**
 
-Minka is a software delivery harness that connects a work item to its reviewed design, the code revision that implements it, and the checks that ran on that revision. It is designed for teams that want agents to do more than generate code: scope the work, pause for decisions, preserve context across retries, and make each outcome auditable.
+Minka is a Codex-first orchestration platform that turns a work item into a versioned specification, an approved implementation, and independently verified evidence. It is designed around a simple principle: generating code is no longer the hard part. Delivering it reliably, with clear accountability, is.
 
-[Engineering implementation](https://github.com/obahamondev/Minka/tree/129ffa13dc6d2d6b92c60a63afeadb198b599894) · [Console walkthrough](https://github.com/obahamondev/Minka/blob/129ffa13dc6d2d6b92c60a63afeadb198b599894/docs/evidence/README.md) · [Portable pilot contract](https://github.com/obahamondev/Minka/blob/c4dd92c7bfdd31abec0a7471870e3b9051c2dd8a/docs/specs/portable-pilot.md) · [Español](#español)
+[Reviewed implementation](https://github.com/obahamondev/Minka/tree/5da44069ec4a4af7a91567c0923d7789ddf9b65a) · [Latest engineering branch](https://github.com/obahamondev/Minka/tree/codex/readiness-review) · [Real agent pilot](https://github.com/obahamondev/Minka/actions/runs/52530045557/attempts/1) · [ARM64 service qualification](https://github.com/obahamondev/Minka/actions/runs/52990685487/attempts/1) · [Español](#español)
 
-## How it works
+## One work item. An auditable lifecycle.
 
 ```mermaid
 flowchart LR
-    A[Ticket / intake] --> B[Specification]
+    A[Intake] --> B[Versioned SPEC]
     B --> C{Human review}
-    C -->|Approved revision| D[Development]
-    D --> E[Candidate commit]
+    C -->|Approved exact revision| D[Development]
+    C -->|Rejected| B
+    D --> E[Immutable candidate]
     E --> F[Independent build]
     E --> G[Independent QA]
     F --> H{Evidence gate}
     G --> H
-    H -->|Explicitly authorized| I[Package and deploy]
-    H -->|Blocked| J[Investigate / new revision]
-    J --> B
+    H -->|Qualified and authorized| I[Package / target release]
+    H -->|Failed| B
 ```
 
-- **A durable control plane.** Workflows, attempts, scoped tickets, project policies, reviews and events survive restarts.
-- **Human governance.** Approval binds to an exact revision and manifest, not to a mutable ticket title. Changes have their own impact review and policy gates.
-- **Independent evidence.** Build and QA are tied to the same candidate commit; a model's own success claim does not count as verification.
-- **A private live console.** Go and Nuxt provide a bilingual seven-stage lifecycle, Kanban, ticket inspector, event stream, protected Knowledge and approval inbox.
-- **Cost and state transparency.** Observed usage is distinguished from estimates; missing measurements remain unknown.
-- **Designed for extension.** Typed tracker, agent-runtime and deployment boundaries keep the initial Codex/GitHub path separate from additional providers.
+- **Spec-first engineering:** derive a functional brief, technical specification, architecture and acceptance criteria from a structured design; preserve the reviewed revision and artifact manifest.
+- **Durable orchestration:** Go control plane, persistent workflow state, scoped tickets, queues, attempts, recovery and event history.
+- **Explicit human governance:** review and release authorization are distinct decisions bound to exact versions. A rejected specification cannot authorize development.
+- **Independent verification:** build and QA evaluate the same candidate commit; artifacts carry cryptographic identities rather than model-generated assertions of success.
+- **Operator experience:** bilingual desktop-oriented console, lifecycle timeline, Kanban, inspector, code, tests, delivery evidence, audit events and approval inbox.
+- **Target-aware delivery:** qualified OCI images and offline AWS CDK review plans; cloud execution requires authorized environments and credentials.
 
-## Verified pilot: real agent execution
+## Evidence, not just assertions
 
-On December 29, 2026, **PILOT-42** traversed specification, explicit human approval, development, and independent build and QA for one bounded, stateless Go endpoint.
-
-| Stage | Observed evidence |
+| Scope | What was verified |
 | --- | --- |
-| Specification | Real Codex model turn; 612 observed tokens |
-| Human review | Exact design manifest approved by the operator |
-| Development | Separate real model turn; 761 observed tokens |
-| Candidate | [`719783c`](https://github.com/obahamondev/Minka/commit/719783c0b4fab3e9a6ee652e5aeddeba8118e1f4) |
-| Build and QA | [Independent isolated jobs passed](https://github.com/obahamondev/Minka/actions/runs/52530045557/attempts/1) |
-| Acceptance | GET `/ready` → JSON 200; POST → 405; unknown route → 404 |
-| Usage | **1,373 observed tokens** across the two approved turns |
+| **Real agent execution** | PILOT-42: two real model turns (612 SPEC + 761 development = **1,373 observed tokens**), explicit human review, [exact candidate](https://github.com/obahamondev/Minka/commit/719783c0b4fab3e9a6ee652e5aeddeba8118e1f4), [independent build and 3/3 QA](https://github.com/obahamondev/Minka/actions/runs/52530045557/attempts/1). |
+| **Controller** | [Pinned implementation](https://github.com/obahamondev/Minka/tree/5da44069ec4a4af7a91567c0923d7789ddf9b65a): [Go/PostgreSQL](https://github.com/obahamondev/Minka/actions/runs/52984117319), [Chrome](https://github.com/obahamondev/Minka/actions/runs/52984117315), [qualification](https://github.com/obahamondev/Minka/actions/runs/52984117361), and [native macOS](https://github.com/obahamondev/Minka/actions/runs/52984117351) passed. |
+| **ARM64 service artifact** | [Independent GitHub Actions qualification](https://github.com/obahamondev/Minka/actions/runs/52990685487/attempts/1): two reproducible builds, digest-bound OCI image, SBOM, zero Trivy findings in the qualifying scan, isolated live HTTP checks (200/405/404), verified stop. Synthetic LAB-1; not a cloud deployment. |
+| **Native desktop** | Apple Silicon `.app` candidate tested on macOS: native window, bundled runtime, local lifecycle, QA, rollback, quit/relaunch and persistence. Local signing only; no Apple notarization or external distribution assertion. |
+| **AWS** | CDK contract and offline plan checks plus real AWS identity and registry preflight. Registry creation, image push and ECS rollout have not yet been executed. |
 
-This was a real model pilot in the experimental macOS worker path, not a template fixture. The CI jobs checked the exact generated candidate independently. **No deployment, production environment or monetary cost was verified by this pilot.** The portable observation is distinct from the strict Linux worker's attestation.
+The real model pilot, deterministic local exercise, artifact qualification and prospective cloud deployment are separate evidence categories. No production customer workload, production ROI, blanket model quality benchmark or production deployment is claimed.
 
-## Console and engineering evidence
+## Console
 
 <a href="https://github.com/obahamondev/Minka/blob/129ffa13dc6d2d6b92c60a63afeadb198b599894/docs/evidence/README.md">
   <img src="https://raw.githubusercontent.com/obahamondev/Minka/129ffa13dc6d2d6b92c60a63afeadb198b599894/docs/evidence/minka-overview.png" width="1000" alt="Captured Minka console session showing the lifecycle view and a synthetic local ticket">
 </a>
 
-Published integration revision [`129ffa1`](https://github.com/obahamondev/Minka/commit/129ffa13dc6d2d6b92c60a63afeadb198b599894):
+*Earlier captured console session, using synthetic tickets. See the current implementation branch for the latest work.*
 
-- [Chrome browser suite: 34 checks passed](https://github.com/obahamondev/Minka/actions/runs/52516460840) — authenticated local console, ticket lifecycle, review and authorization boundaries.
-- [Go + PostgreSQL integration passed](https://github.com/obahamondev/Minka/actions/runs/52516460906) — core control-plane and isolated test database policy checks.
-- [macOS ARM64 native console checks passed](https://github.com/obahamondev/Minka/actions/runs/52516460885).
+## Architecture
 
-The screenshot is from a real browser session with **synthetic** tickets. Console verification and the real model pilot are separate evidence; neither establishes a multi-tenant production deployment.
-
-## Technology and architecture
-
-| Layer | Technology / approach |
+| Layer | Technology / responsibility |
 | --- | --- |
-| Controller | Go, typed workflow and policy interfaces |
-| State | SQLite for local operation; PostgreSQL tested in isolated integration |
-| UI | Nuxt, TypeScript, bilingual responsive console, WebGL lifecycle view with 2D fallback |
-| Agents | Codex-first, isolated sessions and explicit permissions |
-| CI | GitHub Actions, independent candidate build and acceptance checks |
-| Deployment | Separate reviewed target adapters; Docker, AWS CDK/ECR, Vercel and Supabase are planned or experimental paths |
-| Observability | Durable event history, SSE, evidence and recorded usage provenance |
+| Desktop / console | macOS Apple Silicon native candidate; Go/Nuxt/TypeScript bilingual console |
+| Control plane | Go, typed role and workflow contracts, durable events and SSE |
+| State | SQLite local workspace; isolated PostgreSQL integration |
+| Agent runtime | Codex-first, explicitly admitted sessions with scoped permissions |
+| Ticket intake | GitHub Issues, Jira and Linear adapter boundaries; local samples are identified as synthetic |
+| Verification | GitHub Actions, independently checked candidate revisions, OCI/SBOM/scanning |
+| Cloud design | AWS CDK/ECR/ECS target; deployment authorization and protected publisher are separate gates |
 
-## Try the integration revision
+[Architecture and decisions](https://github.com/obahamondev/Minka/tree/5da44069ec4a4af7a91567c0923d7789ddf9b65a/docs/specs) · [Acceptance map](https://github.com/obahamondev/Minka/blob/5da44069ec4a4af7a91567c0923d7789ddf9b65a/docs/acceptance.md) · [AWS review](https://github.com/obahamondev/Minka/blob/5da44069ec4a4af7a91567c0923d7789ddf9b65a/infra/cdk/REVIEW.md)
 
-The default branch is this public project overview. **The implementation is on `codex/product-integration`**, with a separately pinned portable pilot branch. Start at the exact verified integration revision rather than assuming all experimental code has been merged into `main`.
+## Explore the code
 
-```bash
+This repository's default branch is the project overview. Reviewed implementation and experimentation branches contain separate development histories. Start with the [exact verified controller revision](https://github.com/obahamondev/Minka/tree/5da44069ec4a4af7a91567c0923d7789ddf9b65a), rather than assuming every experimental commit has been merged into `main`.
+
+```sh
 git clone https://github.com/obahamondev/Minka.git
 cd Minka
-git checkout 129ffa13dc6d2d6b92c60a63afeadb198b599894
+git checkout 5da44069ec4a4af7a91567c0923d7789ddf9b65a
 ```
 
-[Read the exact setup instructions](https://github.com/obahamondev/Minka/blob/129ffa13dc6d2d6b92c60a63afeadb198b599894/README.md) for Go/Node prerequisites, a clean local console smoke check and private account setup. No provider registration, model execution or external deployment is enabled implicitly.
+[Previous local operator instructions](https://github.com/obahamondev/Minka/blob/5da44069ec4a4af7a91567c0923d7789ddf9b65a/desktop/START.md) · [Demo walkthrough](https://github.com/obahamondev/Minka/blob/5da44069ec4a4af7a91567c0923d7789ddf9b65a/docs/review-walkthrough.md) · [Production gates and recovery](https://github.com/obahamondev/Minka/blob/5da44069ec4a4af7a91567c0923d7789ddf9b65a/docs/production-handoff.md)
 
-Explore the [implementation acceptance register](https://github.com/obahamondev/Minka/blob/129ffa13dc6d2d6b92c60a63afeadb198b599894/docs/acceptance.md), [architecture decisions](https://github.com/obahamondev/Minka/blob/129ffa13dc6d2d6b92c60a63afeadb198b599894/docs/specs/decisions.md) and [technical review documents](https://github.com/obahamondev/Minka/blob/129ffa13dc6d2d6b92c60a63afeadb198b599894/docs/specs/design-artifacts.md).
+**Status:** active engineering review. Native desktop distribution, live provider grants, strict Linux worker acceptance and protected cloud deployment have independent acceptance requirements. Model calls, provider credentials and cloud execution are not implicitly enabled.
 
-## Current status
-
-**Active development — not production-ready.** The private console is verified, and the bounded model pilot has passed independent CI. Live provider OAuth, production tracker grants, strict Linux worker admission and an authenticated multi-component release remain separate verification gates. No cloud deployment is represented as complete.
+---
 
 ## Español
 
-**Minka es una software factory agentic, Codex-first, desarrollada en Go.** Transforma tickets en especificaciones revisables, cambios de código con identidad verificable y evidencia de build y QA independientes. La consola Go/Nuxt permite inspeccionar el ciclo de vida, revisar cambios y consultar trazabilidad sin confundir una aprobación con permiso para ejecutar o desplegar.
+Minka convierte tickets en especificaciones versionadas, cambios de código trazables y evidencia de build y QA independientes. Su objetivo es que las decisiones humanas y los resultados del software entregado sean comprobables, no solo veloces. El piloto real PILOT-42 superó sus tres criterios de aceptación; la entrega a producción AWS permanece pendiente de habilitación y verificación.
 
-El piloto real PILOT-42 completó dos turnos independientes (1,373 tokens observados), aprobación humana y CI sobre el mismo commit. El producto está en desarrollo activo; todavía no es un servicio de producción desplegado.
-
-[Guía en español](https://github.com/obahamondev/Minka/blob/129ffa13dc6d2d6b92c60a63afeadb198b599894/docs/demo.es.md) · [Operación y recuperación](https://github.com/obahamondev/Minka/blob/129ffa13dc6d2d6b92c60a63afeadb198b599894/docs/operations.es.md)
-
----
+[Guía de operación y recuperación](https://github.com/obahamondev/Minka/blob/5da44069ec4a4af7a91567c0923d7789ddf9b65a/docs/operations.es.md)
 
 Built by **[Oscar Bahamonde](https://oscarbahamonde.com)**.
