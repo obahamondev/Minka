@@ -352,15 +352,23 @@ function editDraft() {
   else preview.value = undefined
 }
 function ask(action: Action) {
-  if (!entry.value || disabled.value || !current.value) return
+  const dialog = modal.value
+  if (!dialog || dialog.open || !entry.value || disabled.value || !current.value) return
   pendingDecision.value = { action, item: entry.value }
   reason.value = 'scope'
-  modal.value?.showModal()
+  dialog.showModal()
+  void nextTick(() => {
+    if (dialog.open) dialog.querySelector<HTMLElement>('#lr-decision-title')?.focus()
+  })
+}
+function decisionClosed() {
+  // A close event can arrive after the operator has opened a different decision.
+  if (!modal.value?.open) pendingDecision.value = undefined
 }
 function decide() {
   const d = pendingDecision.value
-  if (!d || decisionBlocked.value) return
-  modal.value?.close()
+  if (!modal.value?.open || !d || decisionBlocked.value) return
+  modal.value.close()
   void submit(prepare(d.action, reason.value))
 }
 async function view(id: string, version = 0) {
@@ -999,7 +1007,7 @@ Cache-Control: no-store
         </div>
       </main>
     </div>
-    <dialog ref="modal" class="lr-dialog" aria-labelledby="lr-decision-title" @close="pendingDecision = undefined">
+    <dialog ref="modal" class="lr-dialog" aria-labelledby="lr-decision-title" @close="decisionClosed">
       <section v-if="pendingDecision">
         <div class="lr-between">
           <span class="lr-kicker"
@@ -1007,7 +1015,7 @@ Cache-Control: no-store
             {{ label(role) }}</span
           ><Button size="sm" :aria-label="tr('Close', 'Cerrar')" @click="modal?.close()"><X :size="16" /></Button>
         </div>
-        <h2 id="lr-decision-title">{{ actionText[pendingDecision.action] }}</h2>
+        <h2 id="lr-decision-title" tabindex="-1">{{ actionText[pendingDecision.action] }}</h2>
         <p v-if="pendingDecision.action === 'approve'">
           {{
             tr(

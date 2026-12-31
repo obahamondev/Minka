@@ -55,6 +55,13 @@ final class Rehearsal {
         tap(1,"back-decision")
         wait(1,"decision-focus","document.activeElement?.matches('.lr-gate') === true")
         tap(1,"approve")
+        wait(1,"proposal-focus","document.activeElement?.id === 'lr-decision-title'")
+        // Trigger a real close followed by a different decision before WebKit sends close.
+        wait(1,"change-decision","(() => {const d=document.querySelector('dialog[open]');const reject=document.querySelector('[data-ui=reject]');if(!d||!reject)return false;d.addEventListener('close',()=>{d.dataset.observed='yes'},{once:true});d.querySelector('button').click();reject.click();return true})()")
+        wait(1,"late-close","document.querySelector('dialog[open][data-observed=yes] #lr-decision-title')?.textContent.trim()==='Request changes' && !!document.querySelector('[data-ui=reason]')")
+        click(1,"back-without-approval","dialog[open] .lr-between button")
+        wait(1,"no-approval","!document.querySelector('dialog[open]') && !document.querySelector('[data-ui=decide]') && !!document.querySelector('.lr[data-stage=awaiting_review]')")
+        tap(1,"approve")
         wait(1,"exact-pin","/^sha256:[a-f0-9]{64}$/.test(document.querySelector('.lr-decision-data code')?.textContent || '')")
         tap(1,"decide")
         wait(0,"build-and-qa","!!document.querySelector('.lr[data-stage=awaiting_release]') && !!document.querySelector('[data-artifact=\"package.zip\"]') && !document.querySelector('[data-ui=release]')")

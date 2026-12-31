@@ -217,7 +217,36 @@ export async function localJourney(bin, out) {
     for (const which of ['technical', 'data_model', 'functional', 'architecture'])
       await b.locator('[data-design="' + which + '"]').click()
     await observe(b, 'local-design')
-    await ui(b, 'reject').click()
+    // Browsers enqueue the close event. Reopen in the same task to force the late event.
+    await ui(b, 'approve').click()
+    await expect(b.locator('#lr-decision-title')).toHaveText('Approve design')
+    const firstPin = await b.locator('.lr-decision-data code').first().textContent()
+    const reopened = await b.evaluate(async () => {
+      const dialog = document.querySelector('dialog[aria-labelledby="lr-decision-title"]')
+      const late = new Promise((done) => {
+        dialog.addEventListener('close', () => done(dialog.open), { once: true })
+      })
+      dialog.querySelector('button[aria-label="Close"]').click()
+      document.querySelector('[data-ui="reject"]').click()
+      const firedAfterReopen = await late
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+      return {
+        firedAfterReopen, open: dialog.open, confirmation: !!dialog.querySelector('[data-ui=decide]'),
+        action: dialog.querySelector('#lr-decision-title')?.textContent.trim() || '',
+        hash: dialog.querySelector('.lr-decision-data code')?.textContent || '',
+      }
+    })
+    assert.match(firstPin, /^sha256:[0-9a-f]{64}$/)
+    assert.deepEqual(reopened, {
+      firedAfterReopen: true,
+      open: true,
+      confirmation: true,
+      action: 'Request changes',
+      hash: firstPin,
+    })
+    await expect(b.locator('#lr-decision-title')).toBeFocused()
+    await stage(a, 'awaiting_review')
+    log.checks.push('a late close cannot clear the second decision or approve the first')
     await ui(b, 'reason').selectOption('tests')
     await ui(b, 'decide').click()
     await stage(a, 'rejected')
