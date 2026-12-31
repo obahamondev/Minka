@@ -174,6 +174,10 @@ func (c *change) cloudReview(t Ticket, ev Event, evidence []byte, d *Delivery) (
 			return nil, domain.ErrCorrupt
 		}
 	}
+	return renderReview(t, ev, evidence, d)
+}
+
+func renderReview(t Ticket, ev Event, evidence []byte, d *Delivery) ([]byte, error) {
 	check, err := previewTarget(t, *d, false)
 	if err != nil {
 		return nil, err

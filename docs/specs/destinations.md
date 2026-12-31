@@ -62,3 +62,14 @@ The [executable operator](local-operator.md) demonstrates a temporary loopback r
 | Health | `TestHealthWindow` accepts complete, independently reported minute samples. The broker also verifies readiness, source, digest, business smoke and observation lifetime before promotion. | A real observer and fresh staging and recovery evidence. |
 
 The integration workflow executes the nested Go module with in-memory transports and credential discovery disabled. A successful job proves the contract cases only. No operator command here obtains IAM access, publishes to ECR, runs a cloud task or authorizes spending.
+
+## Revision 06 · TEST evidence and write boundaries
+
+The [private TEST handoff](../../infra/cdk/REVIEW.md#private-test-handoff) binds the controller, event chain, design approval, candidate, package, independent tests and distinct CHECK and SERVICE inputs. A ZIP is issued at the latest version only. A local apply always denies, even after local release. The operator authority remains separate.
+
+| Acceptance | Reproduction | Boundary |
+| --- | --- | --- |
+| Exact review and SERVICE archive | `TestRealLocalLifecycle`, Chrome and native review | Reject a swapped image or controller, truncated ZIP, wrong reviewer, changed budget or stale plan. Unknown bill, zero permitted spend. |
+| Single use and scope | `TestWriteReviewScope` and `TestECRLostAcknowledgement` | The protected journal must recheck and consume a valid grant. A lost response requires readback. |
+| Fargate release and stop | `TestECSRevision` | Require ECR bytes and the running digest. Reject role, network, predecessor and target drift. A missing predecessor never proves rollback. A stop receipt is narrower than account cleanup. |
+| Live staging | Separate approved TEST identity, change set, spend, deployment, smoke and cleanup | Pending. No local role, test or historical receipt authorizes cloud changes. |

@@ -37,7 +37,7 @@ async function openPlan(service: boolean) {
   await nextTick()
   if (service) plan.value?.focusService()
 }
-defineExpose({ openLocal })
+defineExpose({ openLocal, openPlan })
 const trace = ref<'ready' | 'checking' | 'failed' | 'verified'>('ready')
 const digest = ref('')
 let checking: AbortController | undefined

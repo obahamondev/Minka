@@ -17,9 +17,12 @@ import (
 // Targets selects already provisioned task definitions or Lambda versions.
 // The controller checks actual provider state before and after mutation.
 type Targets struct {
-	ECS             *ecs.Client
+	ECS *ecs.Client
+	// ServiceRegistry is used exclusively for immutable readback before a traffic change.
+	ServiceRegistry *Registry
 	Lambda          *lambda.Client
 	Account, Region string
+	Fence           *WriteReview
 }
 
 var _ release.Driver = Targets{}
@@ -48,14 +51,8 @@ func (t Targets) Check(ctx context.Context, v release.Binding) error {
 	}
 	d, a := v.Destination, v.Plan.Artifact
 	if v.Plan.Profile.Target == "ecs-fargate" {
-		r, e := t.ECS.DescribeTaskDefinition(ctx, &ecs.DescribeTaskDefinitionInput{TaskDefinition: &v.Revision})
-		if e != nil || r.TaskDefinition == nil || aws.ToString(r.TaskDefinition.TaskDefinitionArn) != v.Revision {
-			return domain.ErrUnknown
-		}
-		if !reviewedTask(r.TaskDefinition, v) {
-			return domain.ErrStale
-		}
-		return nil
+		_, e := t.definition(ctx, v)
+		return e
 	}
 	r, e := t.Lambda.GetFunction(ctx, &lambda.GetFunctionInput{FunctionName: &d.Resource, Qualifier: &v.Revision})
 	if e != nil || r.Configuration == nil || aws.ToString(r.Configuration.Version) != v.Revision {
@@ -76,15 +73,8 @@ func (t Targets) Current(ctx context.Context, v release.Binding) (string, error)
 	}
 	d := v.Destination
 	if v.Plan.Profile.Target == "ecs-fargate" {
-		r, e := t.ECS.DescribeServices(ctx, &ecs.DescribeServicesInput{Cluster: &d.Slot, Services: []string{d.Resource}})
-		if e != nil || len(r.Failures) != 0 || len(r.Services) != 1 {
-			return "", domain.ErrUnknown
-		}
-		s := r.Services[0]
-		if !stableService(s, d) {
-			return "", domain.ErrUnknown
-		}
-		return aws.ToString(s.TaskDefinition), nil
+		revision, _, _, err := t.resolvedService(ctx, v)
+		return revision, err
 	}
 	r, e := t.Lambda.GetAlias(ctx, &lambda.GetAliasInput{FunctionName: &d.Resource, Name: &d.Slot})
 	if e != nil || r.RoutingConfig != nil && len(r.RoutingConfig.AdditionalVersionWeights) > 0 {
@@ -96,14 +86,14 @@ func (t Targets) Apply(ctx context.Context, v release.Binding, key string, rollb
 	if !domain.Digest(key) {
 		return domain.ErrDenied
 	}
-	if e := t.Check(ctx, v); e != nil {
-		return e
-	}
 	d := v.Destination
 	if v.Plan.Profile.Target == "ecs-fargate" {
-		current, e := t.Current(ctx, v)
-		if e != nil || current == v.Revision {
+		intent, e := t.PlanService(ctx, v, key, rollback)
+		if e != nil || intent == nil {
 			return e
+		}
+		if err := t.Fence.consume(ctx, *intent, &v.Plan.Profile); err != nil {
+			return err
 		}
 		_, e = t.ECS.UpdateService(ctx, &ecs.UpdateServiceInput{Cluster: &d.Slot, Service: &d.Resource, TaskDefinition: &v.Revision},
 			func(o *ecs.Options) { o.RetryMaxAttempts = 1 })
@@ -111,6 +101,9 @@ func (t Targets) Apply(ctx context.Context, v release.Binding, key string, rollb
 			return domain.ErrUnknown
 		}
 		return nil
+	}
+	if err := t.Check(ctx, v); err != nil {
+		return err
 	}
 	current, e := t.Lambda.GetAlias(ctx, &lambda.GetAliasInput{FunctionName: &d.Resource, Name: &d.Slot})
 	if e != nil || current.RevisionId == nil || current.RoutingConfig != nil && len(current.RoutingConfig.AdditionalVersionWeights) > 0 {

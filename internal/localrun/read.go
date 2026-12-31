@@ -192,7 +192,7 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 			return raw, nil
 		}
 		return object(tx, t.Package)
-	case "evidence.json", "aws-review.json":
+	case "evidence.json", "aws-review.json", "aws-review.zip":
 		events, err := j.history(tx, id)
 		if err != nil {
 			return nil, err
@@ -225,20 +225,35 @@ func (j *journal) download(ctx context.Context, id string, version int, subject,
 			}
 			plan = &d
 		}
-		evidence, err := json.MarshalIndent(struct {
-			Mode     string         `json:"mode"`
-			Ticket   Ticket         `json:"ticket"`
-			Events   []Event        `json:"events"`
-			Usage    map[string]any `json:"usage"`
-			Scope    string         `json:"scope"`
-			Delivery *Delivery      `json:"delivery,omitempty"`
-		}{Profile, t, events[:version], usage(), fmt.Sprintf("synthetic principals, local template, %d second loopback limit, no external release", int(releaseTTL.Seconds())), plan}, "", "  ")
+		evidence, err := json.MarshalIndent(exportEvidence{Profile, t, events[:version], usage(), evidenceScope(), plan}, "", "  ")
 		if err != nil || name == "evidence.json" {
 			return evidence, err
 		}
-		return (&change{j: j, tx: tx}).cloudReview(t, events[version-1], evidence, plan)
+		review, err := (&change{j: j, tx: tx}).cloudReview(t, events[version-1], evidence, plan)
+		if err != nil || name == "aws-review.json" {
+			return review, err
+		}
+		// Historical JSON remains reproducible. Create a handoff only at the
+		// selected head, in the same SQLite snapshot as the two documents.
+		if len(events) != version {
+			return nil, domain.ErrStale
+		}
+		return evidenceZip(map[string][]byte{"aws-review.json": review, "evidence.json": evidence})
 	}
 	return nil, sql.ErrNoRows
+}
+
+type exportEvidence struct {
+	Mode     string         `json:"mode"`
+	Ticket   Ticket         `json:"ticket"`
+	Events   []Event        `json:"events"`
+	Usage    map[string]any `json:"usage"`
+	Scope    string         `json:"scope"`
+	Delivery *Delivery      `json:"delivery,omitempty"`
+}
+
+func evidenceScope() string {
+	return fmt.Sprintf("synthetic principals, local template, %d second loopback limit, no external release", int(releaseTTL.Seconds()))
 }
 
 func usage() map[string]any {

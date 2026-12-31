@@ -11,6 +11,7 @@ import {
   CircleAlert,
   CircleCheck,
   Clock3,
+  Cloud,
   Columns3,
   FileCheck2,
   FileText,
@@ -171,6 +172,16 @@ const progress = computed(
         .map((i) => i.action),
     ),
 )
+// Historical selections are pinned to their own event and revision. Later SSE
+// records can be present in entry.events without belonging to this view.
+const lastStep = computed(() => {
+  const ticket = entry.value?.ticket
+  return entry.value?.events.find(
+    (e) => e.version === ticket?.version && e.revision === ticket.revision && e.subject === entry.value?.subject,
+  )
+})
+const completed = computed(() => stages.value.filter((s) => progress.value.has(s.done)).length)
+const reverted = computed(() => state.value === 'rolled_back' && ticket.value?.launch.closed)
 const current = computed(
   () => entry.value?.current && ticket.value?.profile.operator === auth.value?.profile.operator,
 )
@@ -456,7 +467,7 @@ function leave() {
       <div class="lr-group lr-tools">
         <span v-if="auth" class="lr-status" :class="{ offline: !connected }"
           ><i />{{ connected ? tr('Connected', 'Conectado') : tr('Reconnecting', 'Reconectando') }}
-          <small>SSE</small></span
+          <small>{{ tr('Local SSE', 'SSE local') }}</small></span
         >
         <Button v-if="auth" variant="ghost" size="sm" data-ui="runtime" @click="runtime?.showModal()"
           ><Gauge :size="15" />{{ tr('Runtime', 'Entorno') }}</Button
@@ -809,15 +820,20 @@ Cache-Control: no-store
             <li
               v-for="step in stages"
               :key="step.done"
-              :class="{ past: progress.has(step.done), current: step.active.includes(state) }"
+              :class="{
+                past: progress.has(step.done),
+                current: step.active.includes(state),
+                reverted: reverted && step.view === 'delivery',
+              }"
               :aria-current="step.active.includes(state) ? 'step' : undefined"
             >
               <button type="button" :data-stage-link="step.view" @click="show(step.view)">
                 <span>
-                  <Check v-if="progress.has(step.done)" :size="16" />
+                  <Undo2 v-if="reverted && step.view === 'delivery'" :size="16" />
+                  <Check v-else-if="progress.has(step.done)" :size="16" />
                   <component :is="step.icon" v-else :size="16" />
                 </span>
-                <b>{{ step.name }}</b>
+                <b>{{ reverted && step.view === 'delivery' ? label('rolled_back') : step.name }}</b>
                 <i class="sr-only">{{
                   progress.has(step.done)
                     ? tr('Completed', 'Completada')
@@ -828,6 +844,25 @@ Cache-Control: no-store
               </button>
             </li>
           </ol>
+          <div v-if="lastStep" class="lr-activity-strip">
+            <button type="button" data-ui="last-event" @click="show('history')">
+              <span class="sr-only">{{ tr('Open activity', 'Abrir actividad') }}</span>
+              <Activity :size="16" aria-hidden="true" />
+              <span>
+                <b>{{ completed }}/7 {{ tr('local stages', 'etapas locales') }}</b>
+                <span aria-live="polite" aria-atomic="true">
+                  <span class="sr-only">{{ tr('Last event', 'Último evento') }}</span>
+                  {{ label(lastStep.action) }} · {{ stamp(lastStep.at) }}
+                </span>
+              </span>
+              <ChevronRight :size="15" aria-hidden="true" />
+            </button>
+            <button v-if="entry.delivery" type="button" data-ui="jump-cloud" @click="show('aws')">
+              <span class="sr-only">{{ tr('Open offline', 'Abrir sin conexión') }}</span>
+              <Cloud :size="16" aria-hidden="true" />{{ tr('AWS plan', 'Plan AWS') }}
+              <LockKeyhole :size="13" aria-hidden="true" />
+            </button>
+          </div>
           <div class="lr-board">
             <LocalEvidence
               :key="ticket.id + '-' + ticket.revision"

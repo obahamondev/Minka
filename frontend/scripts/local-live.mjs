@@ -2,7 +2,7 @@
 // Only synthetic principals, controller-generated source and a temporary port.
 // Neither bearer grants nor cookies are printed, exported or put into URLs.
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash, X509Certificate } from 'node:crypto'
 import { mkdtemp, readFile, mkdir, rm, writeFile } from 'node:fs/promises'
 import { get } from 'node:http'
@@ -99,7 +99,7 @@ export async function localJourney(bin, out) {
     })
     log.browser = browser.version()
     async function open(role) {
-      const ctx = await browser.newContext({ viewport: { width: 1376, height: 900 } })
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
       const page = await ctx.newPage()
       page.setDefaultTimeout(12000)
       page.on('pageerror', (e) => {
@@ -362,6 +362,19 @@ export async function localJourney(bin, out) {
       archive: image.archive,
       scan: receipt.delivery.image_state,
     }
+    await expect(ui(a, 'last-event')).toContainText('6/7 local stages')
+    await expect(ui(a, 'last-event')).toContainText('Sealed the package')
+    await expect(ui(a, 'last-event')).toHaveAccessibleName(/Open activity.*6\/7/)
+    await expect(ui(a, 'jump-cloud')).toHaveAccessibleName(/Open offline.*AWS plan/)
+    await ui(a, 'last-event').press('Enter')
+    await expect(a.locator('[data-view=history]')).toBeFocused()
+    await ui(a, 'jump-cloud').press('Enter')
+    await expect(ui(a, 'target-service')).toBeFocused()
+    await expect(ui(a, 'cloud-status')).toContainText('Disconnected')
+    await expect(ui(a, 'cloud-status')).toContainText('Not granted')
+    await expect(ui(a, 'cloud-status')).toContainText('Not deployed')
+    await expect(a.locator('[data-artifact="aws-review.zip"]')).toHaveCount(0)
+    await ui(a, 'delivery-local').press('Enter')
     await expect(ui(a, 'native-target')).toContainText('Native binary')
     await ui(a, 'service-plan').press('Enter')
     await expect(ui(a, 'target-service')).toBeFocused()
@@ -432,9 +445,48 @@ export async function localJourney(bin, out) {
     await expect(ui(a, 'service-digest')).toHaveText(service.manifest)
     await expect(ui(a, 'service-pin')).toContainText('@' + service.manifest)
     await expect(ui(a,'service-evidence')).toContainText('/service check · GET /pulse')
-    assert.equal(sha(await download(a, 'service.oci.tar')), service.archive)
+    const serviceBytes = await download(a, 'service.oci.tar')
+    assert.equal(sha(serviceBytes), service.archive)
     await expect(ui(a, 'plan-unresolved')).not.toContainText('ManifestDigest')
     await expect(ui(a, 'plan-unresolved')).toContainText('TargetGroup')
+    await expect(ui(a, 'handoff-command')).toContainText(sha(bytes))
+    const handoff = await download(a, 'aws-review.zip')
+    const runAWS = (argv, code, input = handoff) => {
+      const result = spawnSync(bin, ['aws', ...argv], {
+        cwd: root, input, timeout: 15000, env: { HOME: root, LANG: 'C', TMPDIR: root },
+      })
+      assert.equal(result.status, code, 'Unexpected offline AWS command exit')
+      return result.stdout.length ? JSON.parse(result.stdout.toString()) : null
+    }
+    const args = ['-review', sha(bytes)]
+    const imageArgs = ['-service', 'service.oci.tar']
+    const decision = runAWS(['plan', ...args, ...imageArgs], 0)
+    assert.equal(decision.status, 'offline_blocked')
+    assert.equal(decision.plan.controller, revision.commit)
+    assert.equal(decision.plan.candidate, receipt.ticket.candidate.Head)
+    assert.equal(decision.plan.evidence_sha256, preview.evidence_sha256)
+    assert.equal(decision.plan.service_digest, service.manifest)
+    assert.equal(decision.plan.acceptance_only_digest, image.manifest)
+    assert.equal(decision.plan.service_bytes_verified, true)
+    assert.equal(decision.plan.total_cost_usd, null)
+    assert.deepEqual(decision.plan.test_limits, {
+      desired_tasks: 1, peak_tasks: 2, max_seconds: 900, verified_previous_digest: null,
+      first_failure: 'stop_and_verify_cleanup', cloud_stop_verified: false, cloud_cleanup_verified: false,
+    })
+    await expect(ui(a, 'cloud-recovery')).toContainText('Prior release unverified')
+    const apply = ['apply', ...args, '-plan', decision.plan_sha256, ...imageArgs]
+    const denied = runAWS(apply, 1)
+    assert.equal(denied.status, 'denied')
+    assert.equal(denied.aws_requests, 0)
+    assert.equal(denied.cloud_authorized, false)
+    assert.deepEqual(denied, runAWS(apply, 1), 'same subject must replay the same denial')
+    assert.equal(runAWS(['plan', ...args, '-service', 'validation.oci.tar'], 1), null)
+    assert.equal(runAWS(['plan', ...args], 1, handoff.subarray(0, handoff.length - 1)), null)
+    log.offline = {
+      handoff: sha(handoff), plan: decision.plan_sha256, denial: denied.receipt_sha256,
+      service: decision.plan.service_digest, candidate: decision.plan.candidate, aws_requests: 0,
+    }
+    log.releaseContrast = { desktop: await receiptContrast(a, 'release') }
     await observe(a, 'local-service-plan')
     const planURL = await a.locator('[data-artifact="aws-review.json"]').evaluate((el) => el.href)
     assert.ok(planURL.startsWith(origin + '/'))
@@ -477,6 +529,7 @@ export async function localJourney(bin, out) {
       await seen
       await expect(ui(a, 'plan-failed')).toBeVisible()
       await expect(a.locator('[data-artifact="aws-review.json"]')).toHaveCount(0)
+      await expect(a.locator('[data-artifact="aws-review.zip"]')).toHaveCount(0)
     }
     await ui(a, 'plan-check').click()
     await expect(ui(a, 'plan-match')).toBeVisible()
@@ -551,10 +604,19 @@ export async function localJourney(bin, out) {
     await expect(ui(c, 'service-evidence')).toContainText('Identidad y salud del servicio')
     await expect(ui(c, 'service-digest')).toHaveText(service.manifest)
     await expect(ui(c, 'service-no-match')).toBeVisible()
+    await expect(ui(c, 'last-event')).toContainText('7/7 etapas locales')
+    await expect(ui(c, 'cloud-status')).toContainText('Sin conexión')
+    await expect(ui(c, 'cloud-recovery')).toContainText('Sin release anterior')
+    await expect(ui(c, 'cloud-status')).toContainText('Sin desplegar')
+    await expect(c.locator('[data-artifact="aws-review.zip"]')).toBeVisible()
+    log.releaseContrast.mobile = await receiptContrast(c, 'release')
     await observe(c, 'local-plan-mobile-es')
     await ui(c, 'rollback').click()
     await stage(d, 'rolled_back')
     await assert.rejects(() => probe(url), { code: 'ECONNREFUSED' })
+    await expect(ui(d, 'last-event')).toContainText('Verified rollback')
+    await expect(d.locator('[data-stage-link=delivery]')).toContainText('Rolled back')
+    await expect(c.locator('[data-artifact="aws-review.zip"]')).toHaveCount(0)
     await view(d, 'history')
     await observe(d, 'local-history')
     const finalData = await download(d, 'evidence.json')
@@ -641,6 +703,10 @@ export async function localJourney(bin, out) {
     log.checks.push(
       'restart at release gate',
       'real loopback health',
+      'keyboard navigation from last event to a disconnected AWS service plan',
+      'desktop and mobile contrast on release controls and local stages',
+      'exported AWS evidence checked against the actual SERVICE bytes and controller',
+      'idempotent apply denial, wrong OCI type and truncated handoff rejected',
       'mobile Spanish and light theme',
       'manual rollback and independent ECONNREFUSED',
       'wrong checksum and changed reviewer rejected, original event log matches both roles',
@@ -737,6 +803,24 @@ export async function localJourney(bin, out) {
         'local-receipt',
         'local-receipt-mobile-es',
       ])
+    // Optional private reproducibility sample. Restrict to the scripted synthetic
+    // ticket and only keep the pre-release snapshot after the whole run passed.
+    if (process.env.MINKA_REVIEW_EXAMPLE === '1') {
+      assert.equal(log.principal, 'synthetic')
+      assert.equal(decision.synthetic, true)
+      assert.equal(denied.synthetic, true)
+      assert.equal(decision.aws_requests, 0)
+      assert.equal(decision.plan.review_sha256, sha(bytes))
+      assert.equal(decision.plan.service_archive_sha256, sha(serviceBytes))
+      const example = join(out, 'offline')
+      await mkdir(example, { mode: 0o700 })
+      for (const [file, content] of [
+        ['Minka-aws-review.zip', handoff],
+        ['Minka-service.oci.tar', serviceBytes],
+        ['plan.json', JSON.stringify(decision, null, 2) + '\n'],
+        ['denied.json', JSON.stringify(denied, null, 2) + '\n'],
+      ]) await writeFile(join(example, file), content, { flag: 'wx', mode: 0o600 })
+    }
     await writeFile(join(out, 'local-receipt.json'), JSON.stringify(log, null, 2) + '\n', { mode: 0o600 })
     console.log(
       'Local journey',

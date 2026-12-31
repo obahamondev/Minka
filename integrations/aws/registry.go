@@ -2,6 +2,7 @@ package awstarget
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
@@ -22,6 +23,7 @@ type Registry struct {
 	Required                                                    []string
 	Expected                                                    release.Artifact
 	Manifest                                                    []byte
+	Fence                                                       *WriteReview
 }
 
 var _ release.Registry = Registry{}
@@ -102,7 +104,19 @@ func (r Registry) immutable(ctx context.Context) error {
 	return nil
 }
 
+// Only ECR's typed missing-tag result permits a first write. Access denial,
+// incomplete reads and a different digest are never interpreted as absence.
+var errNoTag = errors.New("unassigned operation tag")
+
 func (r Registry) Lookup(ctx context.Context, key string) (release.Artifact, error) {
+	a, err := r.read(ctx, key)
+	if errors.Is(err, errNoTag) {
+		return release.Artifact{}, domain.ErrUnknown
+	}
+	return a, err
+}
+
+func (r Registry) read(ctx context.Context, key string) (release.Artifact, error) {
 	if e := r.validate(key); e != nil {
 		return release.Artifact{}, e
 	}
@@ -111,7 +125,11 @@ func (r Registry) Lookup(ctx context.Context, key string) (release.Artifact, err
 	}
 	tag := "minka-" + key[7:]
 	result, e := r.Client.DescribeImages(ctx, &ecr.DescribeImagesInput{RepositoryName: &r.Repository, RegistryId: &r.Account, ImageIds: []et.ImageIdentifier{{ImageTag: &tag}}})
-	if e != nil || len(result.ImageDetails) != 1 || aws.ToString(result.NextToken) != "" {
+	var missing *et.ImageNotFoundException
+	if errors.As(e, &missing) {
+		return release.Artifact{}, errNoTag
+	}
+	if e != nil || result == nil || len(result.ImageDetails) != 1 || aws.ToString(result.NextToken) != "" {
 		return release.Artifact{}, domain.ErrUnknown
 	}
 	img := result.ImageDetails[0]
@@ -126,7 +144,38 @@ func (r Registry) Lookup(ctx context.Context, key string) (release.Artifact, err
 	if img.ImageStatus != et.ImageStatusActive {
 		return release.Artifact{}, domain.ErrUnknown
 	}
+	// Read the actual manifest by digest. A tag or the PutImage response
+	// alone does not prove the single-image OCI bytes survived the push.
+	got, err := r.Client.BatchGetImage(ctx, &ecr.BatchGetImageInput{
+		RegistryId: &r.Account, RepositoryName: &r.Repository,
+		ImageIds:           []et.ImageIdentifier{{ImageDigest: &r.Expected.Digest}},
+		AcceptedMediaTypes: []string{ociManifest},
+	})
+	if err != nil || got == nil || len(got.Failures) != 0 || len(got.Images) != 1 {
+		return release.Artifact{}, domain.ErrUnknown
+	}
+	im := got.Images[0]
+	if im.ImageId == nil || aws.ToString(im.ImageId.ImageDigest) != r.Expected.Digest ||
+		aws.ToString(im.RepositoryName) != r.Repository || aws.ToString(im.RegistryId) != r.Account ||
+		aws.ToString(im.ImageManifestMediaType) != ociManifest ||
+		aws.ToString(im.ImageManifest) != string(r.Manifest) {
+		return release.Artifact{}, domain.ErrStale
+	}
 	return r.Expected, nil
+}
+
+// PlanPublish requires actual typed absence. An existing, verified operation
+// has nothing left to submit, even after an ambiguous SDK response.
+func (r Registry) PlanPublish(ctx context.Context, key string) (*WriteIntent, error) {
+	_, err := r.read(ctx, key)
+	if err == nil {
+		return nil, nil
+	}
+	if !errors.Is(err, errNoTag) {
+		return nil, err
+	}
+	i := r.intent()
+	return &i, nil
 }
 
 func (r Registry) Publish(ctx context.Context, a release.Artifact, key string) (string, error) {
@@ -136,7 +185,14 @@ func (r Registry) Publish(ctx context.Context, a release.Artifact, key string) (
 	if domain.Key(a) != domain.Key(r.Expected) {
 		return "", domain.ErrDenied
 	}
-	if err := r.immutable(ctx); err != nil {
+	intent, err := r.PlanPublish(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	if intent == nil {
+		return r.Expected.RegistryRef, nil
+	}
+	if err := r.Fence.consume(ctx, *intent, nil); err != nil {
 		return "", err
 	}
 	// An accepted request and a lost response require the same readback.

@@ -10,8 +10,8 @@ let inspector
 // The generic audit leaves color-mix() backgrounds for review. Check the
 // actual solid-color layers on the receipt and navigation in each theme.
 // Report aggregate ratios only. Never serialize text or selectors.
-export async function receiptContrast(page) {
-  const stats = await page.evaluate(() => {
+export async function receiptContrast(page, area = 'receipt') {
+  const stats = await page.evaluate((target) => {
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 1
     const ctx = canvas.getContext('2d', { willReadFrequently: true })
@@ -21,7 +21,10 @@ export async function receiptContrast(page) {
       const linear = (v) => (v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4)
       return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
     }
-    const elements = document.querySelectorAll('.lr-tabs button, .lr-check-trace :is(p,code,b,button)')
+    const pick = target === 'release'
+      ? '.lr-cloud-recovery :is(b,p,span), .lr-cloud-status :is(b,small,p), .lr-cloud-review :is(strong,b,p,button,a,summary), .lr-cloud-map :is(small,span), .lr-quote :is(b,small), .lr-hold li, .lr-activity-strip :is(b,button,[aria-live]), .lr-stages b'
+      : '.lr-tabs button, .lr-check-trace :is(p,code,b,button)'
+    const elements = [...document.querySelectorAll(pick)].filter((el) => el.getClientRects().length > 0)
     const ratios = Array.from(elements, (el) => {
       const stack = []
       for (let ancestor = el; ancestor; ancestor = ancestor.parentElement) {
@@ -41,8 +44,9 @@ export async function receiptContrast(page) {
       return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
     })
     return { samples: ratios.length, minimum: Math.floor(Math.min(...ratios) * 100) / 100 }
-  })
-  assert.ok(stats.samples >= 11 && stats.minimum >= 4.5, 'Receipt text contrast below WCAG AA')
+  }, area)
+  assert.ok(stats.samples >= (area === 'release' ? 36 : 11) && stats.minimum >= 4.5,
+    area + ' text contrast below WCAG AA or missing samples ' + JSON.stringify(stats))
   return stats
 }
 

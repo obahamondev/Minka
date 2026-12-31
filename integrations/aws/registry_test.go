@@ -1,18 +1,26 @@
 package awstarget
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	cw "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	"github.com/obahamondev/Minka/internal/domain"
 	"github.com/obahamondev/Minka/internal/release"
 )
+
+type syntheticProbe func(*http.Request) (*http.Response, error)
+
+func (f syntheticProbe) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func TestECRLostAcknowledgement(t *testing.T) {
 	account := "000000000000"
@@ -26,7 +34,8 @@ func TestECRLostAcknowledgement(t *testing.T) {
 	writes, lookups := 0, 0
 	repository := map[string]any{"registryId": account, "repositoryName": "sample", "repositoryUri": uri, "imageTagMutability": "IMMUTABLE"}
 	detail := map[string]any{"imageManifestMediaType": ociManifest, "artifactMediaType": ociConfig, "registryId": account, "repositoryName": "sample", "imageDigest": digest, "imageStatus": "ACTIVE", "imageTags": []string{"minka-" + op[7:]}}
-	ack := false
+	ack, exists, unavailable, different, missingBytes := false, false, false, false, false
+	manifestReads := 0
 	client := ecr.NewFromConfig(config(func(req *http.Request) (*http.Response, error) {
 		action := req.Header.Get("X-Amz-Target")
 		switch {
@@ -41,20 +50,57 @@ func TestECRLostAcknowledgement(t *testing.T) {
 				t.Fatal("unexpected registry write inputs")
 			}
 			writes++
+			exists = true
 			if ack {
 				return resp("{}"), nil
 			}
 			return nil, domain.ErrUnknown
 		case strings.HasSuffix(action, "DescribeImages"):
+			if unavailable {
+				return nil, domain.ErrUnknown
+			}
+			if !exists {
+				x := resp(`{"__type":"ImageNotFoundException","message":"missing"}`)
+				x.StatusCode = 400
+				return x, nil
+			}
 			lookups++
 			b, _ := json.Marshal(detail)
 			return resp(fmt.Sprintf(`{"imageDetails":[%s]}`, b)), nil
+		case strings.HasSuffix(action, "BatchGetImage"):
+			manifestReads++
+			var in struct {
+				RegistryId, RepositoryName string
+				ImageIds                   []struct{ ImageDigest, ImageTag string }
+				AcceptedMediaTypes         []string
+			}
+			if json.NewDecoder(req.Body).Decode(&in) != nil || in.RegistryId != account || in.RepositoryName != "sample" || len(in.ImageIds) != 1 ||
+				in.ImageIds[0].ImageDigest != digest || in.ImageIds[0].ImageTag != "" || len(in.AcceptedMediaTypes) != 1 || in.AcceptedMediaTypes[0] != ociManifest {
+				t.Fatal("digest readback not pinned")
+			}
+			if missingBytes {
+				return resp(`{"images":[],"failures":[{"failureCode":"ImageNotFound"}]}`), nil
+			}
+			raw := string(manifest)
+			if different {
+				raw += " "
+			}
+			return resp(fmt.Sprintf(`{"images":[{"imageId":{"imageDigest":%q},"imageManifest":%q,"imageManifestMediaType":%q,"repositoryName":"sample","registryId":%q}]}`, digest, raw, ociManifest, account)), nil
 		default:
 			t.Fatal("unexpected operation")
 		}
 		return nil, domain.ErrDenied
 	}))
-	registry := Registry{client, account, "sample", uri, op, sha, digest, []string{"check"}, a, manifest}
+	registry := Registry{Client: client, Account: account, Repository: "sample", URI: uri, Operation: op, FinalSHA: sha, BuildProfile: digest,
+		Required: []string{"check"}, Expected: a, Manifest: manifest}
+	if _, err := registry.Publish(t.Context(), a, op); !errors.Is(err, domain.ErrDenied) || writes != 0 {
+		t.Fatal("no release authority", err)
+	}
+	allowed, err := registry.PlanPublish(t.Context(), op)
+	if err != nil || allowed == nil {
+		t.Fatal("missing publish intent", err)
+	}
+	registry.Fence = testFence(*allowed)
 	for _, bad := range []string{
 		`{"schemaVersion":2}`,
 		strings.Replace(string(manifest), ociManifest, "application/vnd.oci.image.index.v1+json", 1),
@@ -77,6 +123,11 @@ func TestECRLostAcknowledgement(t *testing.T) {
 	if writes != 0 || lookups != 0 {
 		t.Fatal("invalid descriptor sent to SDK")
 	}
+	unavailable = true
+	if _, err := registry.Publish(t.Context(), a, op); !errors.Is(err, domain.ErrUnknown) || writes != 0 {
+		t.Fatal("read failure authorized a write", err)
+	}
+	unavailable = false
 	if ref, e := registry.Publish(t.Context(), a, op); e != nil || ref != a.RegistryRef || writes != 1 || lookups != 1 {
 		t.Fatal(e, writes, lookups)
 	}
@@ -109,8 +160,33 @@ func TestECRLostAcknowledgement(t *testing.T) {
 	if _, e := registry.Publish(t.Context(), a, op); e == nil || writes != 1 {
 		t.Fatal("mutable identity")
 	}
-	ack = true
+	if ref, err := registry.Publish(t.Context(), registry.Expected, op); err != nil || ref != registry.Expected.RegistryRef || writes != 1 || manifestReads != 2 {
+		t.Fatal("replay wrote again", err)
+	}
+	different = true
+	if _, err := registry.Publish(t.Context(), registry.Expected, op); !errors.Is(err, domain.ErrStale) || writes != 1 {
+		t.Fatal("changed manifest accepted", err)
+	}
+	different = false
+	missingBytes = true
+	if _, err := registry.Publish(t.Context(), registry.Expected, op); !errors.Is(err, domain.ErrUnknown) || writes != 1 {
+		t.Fatal("partial manifest lookup wrote again", err)
+	}
+	missingBytes = false
 	detail["imageDigest"] = domain.Hash(nil)
+	if _, err := registry.Publish(t.Context(), registry.Expected, op); !errors.Is(err, domain.ErrStale) || writes != 1 {
+		t.Fatal("immutable tag collision caused a write", err)
+	}
+	// Separate first publish with a successful response and mismatching readback.
+	ack, exists = true, false
+	if _, err := registry.Publish(t.Context(), registry.Expected, op); !errors.Is(err, domain.ErrDenied) || writes != 1 {
+		t.Fatal("tag no longer visible cannot authorize a retry", err)
+	}
+	// Independent synthetic first-write case, with a new operation tag.
+	op = domain.Key("second-release")
+	registry.Operation = op
+	detail["imageTags"] = []string{"minka-" + op[7:]}
+	registry.Fence = testFence(registry.intent())
 	if ref, err := registry.Publish(t.Context(), registry.Expected, op); !errors.Is(err, domain.ErrUnknown) || ref != "" || writes != 2 {
 		t.Fatal("a successful API response must not substitute for readback", err)
 	}
@@ -123,7 +199,9 @@ func TestECSRevision(t *testing.T) {
 	dest := release.Destination{Account: "000000000000", Region: "us-east-1", Resource: "arn:aws:ecs:us-east-1:000000000000:service/test/sample", Slot: "test", Container: "api", ProbeURL: "https://example.invalid/check"}
 	task := "arn:aws:ecs:us-east-1:000000000000:task-definition/demo:8"
 	sha := "431dff1773ff8d991c3494966511c099733a6c0e"
-	digest := domain.Key("image")
+	manifest := []byte(fmt.Sprintf(`{"schemaVersion":2,"mediaType":%q,"config":{"mediaType":%q,"size":350,"digest":%q},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar","size":131072,"digest":%q}]}`,
+		ociManifest, ociConfig, domain.Key("service-config"), domain.Key("service-layer")))
+	digest := domain.Hash(manifest)
 	uri := dest.Account + ".dkr.ecr.us-east-1.amazonaws.com/minka-sample"
 	a := release.Artifact{Type: "oci", Source: sha, BuildRun: "demo", Digest: digest, RegistryRef: uri + "@" + digest, BuildProfile: digest, Provenance: digest, SBOM: digest, Scan: "passed", Checks: []release.Check{{ID: "check", Source: sha, Status: "passed", At: 1, Proof: digest}}}
 	p := release.Profile{CostMicros: new(int64), CapMicros: new(int64), ObservationSeconds: 60, EvidenceAgeSeconds: 120, Project: "sample", Version: "v1", Environment: "staging", Target: "ecs-fargate", Policy: digest, BuildProfile: digest, Required: []string{"check"}, Registry: uri, DestinationHash: domain.Key(dest)}
@@ -157,6 +235,14 @@ func TestECSRevision(t *testing.T) {
             "launchType":"FARGATE","platformVersion":"1.4.0","networkConfiguration":{"awsvpcConfiguration":{"assignPublicIp":"DISABLED",
             "securityGroups":["sg-00000000000000000"],"subnets":["subnet-11111111111111111","subnet-00000000000000000"]}}}]}]}`
 	describedTask, describedService := sampleTask, sampleService
+	taskARN := ecsPrefix(dest) + "task/test/" + strings.Repeat("c", 32)
+	listed := fmt.Sprintf(`{"taskArns":[%q]}`, taskARN)
+	healthy := fmt.Sprintf(`{"tasks":[{"taskArn":%q,"clusterArn":"arn:aws:ecs:us-east-1:000000000000:cluster/test","group":"service:sample",
+      "taskDefinitionArn":%q,"launchType":"FARGATE","platformVersion":"1.4.0","lastStatus":"RUNNING","desiredStatus":"RUNNING",
+      "healthStatus":"HEALTHY","containers":[{"taskArn":%q,"name":"api","image":%q,"imageDigest":%q,"lastStatus":"RUNNING","healthStatus":"HEALTHY"}]}]}`, taskARN, task, taskARN, a.RegistryRef, digest)
+	running := healthy
+	oldTask, oldDigest := current, domain.Key("old")
+	initial := strings.ReplaceAll(strings.ReplaceAll(healthy, task, oldTask), digest, oldDigest)
 	writes := 0
 	client := ecs.NewFromConfig(config(func(req *http.Request) (*http.Response, error) {
 		action := req.Header.Get("X-Amz-Target")
@@ -171,12 +257,101 @@ func TestECSRevision(t *testing.T) {
 			}
 			current = task
 			return resp("{}"), nil
+		case strings.HasSuffix(action, "ListTasks"):
+			var request struct {
+				Cluster, ServiceName, DesiredStatus string
+				MaxResults                          int
+			}
+			if json.NewDecoder(req.Body).Decode(&request) != nil || request.Cluster != dest.Slot || request.ServiceName != "sample" || request.DesiredStatus != "RUNNING" || request.MaxResults != 2 {
+				t.Fatal("unscoped task listing")
+			}
+			return resp(listed), nil
+		case strings.HasSuffix(action, "DescribeTasks"):
+			var request struct {
+				Cluster string
+				Tasks   []string
+			}
+			if json.NewDecoder(req.Body).Decode(&request) != nil || request.Cluster != dest.Slot || len(request.Tasks) != 1 || request.Tasks[0] != taskARN {
+				t.Fatal("wrong task described")
+			}
+			if current == oldTask {
+				return resp(initial), nil
+			}
+			return resp(running), nil
 		case strings.HasSuffix(action, "DescribeServices"):
 			return resp(fmt.Sprintf(describedService, dest.Resource, current, current)), nil
 		}
 		return nil, domain.ErrDenied
 	}))
-	driver := Targets{ECS: client, Account: dest.Account, Region: dest.Region}
+	publishKey := domain.Key("ecr-operation")
+	published := true
+	registryClient := ecr.NewFromConfig(config(func(req *http.Request) (*http.Response, error) {
+		switch action := req.Header.Get("X-Amz-Target"); {
+		case strings.HasSuffix(action, "DescribeRepositories"):
+			return resp(fmt.Sprintf(`{"repositories":[{"registryId":"000000000000","repositoryName":"minka-sample","repositoryUri":%q,"imageTagMutability":"IMMUTABLE"}]}`, uri)), nil
+		case strings.HasSuffix(action, "DescribeImages"):
+			return resp(fmt.Sprintf(`{"imageDetails":[{"imageManifestMediaType":%q,"artifactMediaType":%q,"registryId":"000000000000","repositoryName":"minka-sample","imageDigest":%q,"imageStatus":"ACTIVE","imageTags":[%q]}]}`, ociManifest, ociConfig, digest, "minka-"+publishKey[7:])), nil
+		case strings.HasSuffix(action, "BatchGetImage"):
+			if !published {
+				return resp(`{"failures":[{"failureCode":"ImageNotFound"}]}`), nil
+			}
+			return resp(fmt.Sprintf(`{"images":[{"imageId":{"imageDigest":%q},"imageManifest":%q,"imageManifestMediaType":%q,"repositoryName":"minka-sample","registryId":"000000000000"}]}`, digest, manifest, ociManifest)), nil
+		default:
+			t.Fatal("ECS cannot publish layers or manifests")
+		}
+		return nil, domain.ErrDenied
+	}))
+	registry := &Registry{Client: registryClient, Account: dest.Account, Repository: "minka-sample", URI: uri, Operation: publishKey, FinalSHA: sha,
+		BuildProfile: digest, Required: p.Required, Expected: a, Manifest: manifest}
+	driver := Targets{ECS: client, Account: dest.Account, Region: dest.Region, ServiceRegistry: registry}
+	if err := driver.Apply(t.Context(), v, digest, false); !errors.Is(err, domain.ErrDenied) || writes != 0 {
+		t.Fatal("missing guard", err)
+	}
+	describedService = `{"failures":[{"arn":%q,"reason":"MISSING"}],"services":[],"ignored":[%q,%q]}`
+	if err := driver.Apply(t.Context(), v, digest, true); !errors.Is(err, ErrNoPredecessor) || writes != 0 {
+		t.Fatal("first launch cannot roll back", err)
+	}
+	describedService = sampleService
+	intent, err := driver.PlanService(t.Context(), v, digest, false)
+	if err != nil || intent == nil || intent.PreviousDigest != oldDigest || intent.PreviousRevision != oldTask || writes != 0 {
+		t.Fatal("invalid predecessor", err)
+	}
+	driver.Fence = testFence(*intent)
+	published = false
+	if err := driver.Apply(t.Context(), v, digest, false); !errors.Is(err, domain.ErrUnknown) || writes != 0 {
+		t.Fatal("missing service readback", err)
+	}
+	published = true
+	if err := driver.Apply(t.Context(), v, digest, true); err == nil || writes != 0 {
+		t.Fatal("swap rollback")
+	}
+	for from, to := range map[string]string{
+		"sg-00000000000000000":     "sg-22222222222222222",
+		"subnet-11111111111111111": "subnet-22222222222222222",
+		"targetgroup/minka-test":   "targetgroup/minka-other",
+	} {
+		// Even a consistent primary and service with valid IDs cannot
+		// replace the network or target selected in the reviewed intent.
+		describedService = strings.ReplaceAll(sampleService, from, to)
+		if describedService == sampleService {
+			t.Fatal("inactive test", from)
+		}
+		if err := driver.Apply(t.Context(), v, digest, false); !errors.Is(err, domain.ErrDenied) || writes != 0 {
+			t.Fatal("network drift", err)
+		}
+	}
+	describedService = sampleService
+	describedTask = strings.ReplaceAll(sampleTask, "role/minka-review", "role/minka-other")
+	if err := driver.Apply(t.Context(), v, digest, false); !errors.Is(err, domain.ErrDenied) || writes != 0 {
+		t.Fatal("execution role drift", err)
+	}
+	describedTask = sampleTask
+	original := initial
+	initial = strings.ReplaceAll(initial, oldDigest, domain.Key("newer"))
+	if err := driver.Apply(t.Context(), v, digest, false); !errors.Is(err, domain.ErrDenied) || writes != 0 {
+		t.Fatal("predecessor drift", err)
+	}
+	initial = original
 	if e = driver.Apply(t.Context(), v, digest, false); e != nil {
 		t.Fatal(e)
 	}
@@ -186,6 +361,79 @@ func TestECSRevision(t *testing.T) {
 	if e = driver.Apply(t.Context(), v, digest, false); e != nil || writes != 1 {
 		t.Fatal("duplicate update", e)
 	}
+	t.Run("verified staging needs fresh ECR, running task, smoke and monitor", func(t *testing.T) {
+		// All transports below are local doubles. Only the SDK, monitor and
+		// release protocol run here. There is no AWS identity or HTTP listener.
+		probeDigest, smoke, changeAfterProbe, observed := digest, true, false, true
+		probes := 0
+		broker := release.Broker{
+			Targets: map[string]release.Binding{v.Key(): v}, Driver: driver,
+			Transport: syntheticProbe(func(r *http.Request) (*http.Response, error) {
+				if r.Method != http.MethodGet || r.URL.String() != dest.ProbeURL || r.Header.Get("Cache-Control") != "no-store, no-cache" {
+					t.Fatal("probe outside approved target")
+				}
+				probes++
+				if changeAfterProbe {
+					published = false
+				}
+				return resp(fmt.Sprintf(`{"Source":%q,"Digest":%q,"Ready":true,"Healthy":true,"Smoke":%t}`, sha, probeDigest, smoke)), nil
+			}),
+			Monitor: func(ctx context.Context, b release.Binding, r release.Receipt) (release.Observation, error) {
+				now := time.Now().UTC()
+				window := &series{}
+				if observed {
+					window.points = []cw.Datapoint{{Timestamp: aws.Time(now.Truncate(time.Minute).Add(-time.Minute)), Minimum: aws.Float64(1)}}
+				}
+				m := Health{Account: dest.Account, Region: dest.Region, Project: p.Project}
+				return m.read(ctx, b, r, window, now)
+			},
+		}
+		r, err := broker.Inspect(t.Context(), v.Key())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Model the earlier admission of a TEST task whose minute is now complete.
+		r.At = time.Now().UTC().Truncate(time.Minute).Add(-time.Minute).Unix()
+		if ev, err := broker.Verify(t.Context(), r); err != nil || !ev.Valid(plan) || probes != 1 {
+			t.Fatal("complete synthetic chain refused", err)
+		}
+		published = false
+		if _, err := broker.Inspect(t.Context(), v.Key()); err == nil {
+			t.Fatal("matched running task accepted without ECR readback")
+		}
+		if err := driver.Apply(t.Context(), v, digest, false); err == nil || writes != 1 {
+			t.Fatal("reconciliation skipped ECR or repeated a write", err)
+		}
+		published = true
+		changeAfterProbe = true
+		if _, err := broker.Verify(t.Context(), r); err == nil {
+			t.Fatal("registry disappeared during independent probe")
+		}
+		changeAfterProbe = false
+		published = true
+		probeDigest = oldDigest
+		if _, err := broker.Verify(t.Context(), r); err == nil {
+			t.Fatal("another release passed its smoke result")
+		}
+		probeDigest = digest
+		smoke = false
+		if ev, err := broker.Verify(t.Context(), r); err != nil || ev.Valid(plan) {
+			t.Fatal("expected a measured smoke failure", err)
+		}
+		smoke = true
+		observed = false
+		if _, err := broker.Verify(t.Context(), r); !errors.Is(err, domain.ErrWait) {
+			t.Fatal("missing independent observation", err)
+		}
+		describedService = strings.ReplaceAll(sampleService, "sg-00000000000000000", "sg-22222222222222222")
+		if _, err := broker.Inspect(t.Context(), v.Key()); !errors.Is(err, domain.ErrStale) {
+			t.Fatal("changed service network counted as existing receipt", err)
+		}
+		describedService = sampleService
+		if writes != 1 {
+			t.Fatal("verification duplicated service update")
+		}
+	})
 	for before, after := range map[string]string{
 		`"timeout":4`: `"timeout":30`, `"retries":3`: `"retries":1`,
 		`"interval":15`: `"interval":60`, `"startPeriod":15`: `"startPeriod":120`,
@@ -230,6 +478,66 @@ func TestECSRevision(t *testing.T) {
 		}
 	}
 	describedService = sampleService
+	for _, bad := range []string{
+		strings.Replace(healthy, `"imageDigest":"`+digest, `"imageDigest":"`+domain.Key("other"), 1),
+		strings.Replace(healthy, "service:sample", "service:other", 1),
+		strings.Replace(healthy, task+"\"", "other\"", 1),
+		strings.Replace(healthy, "HEALTHY", "UNKNOWN", 1),
+		strings.ReplaceAll(healthy, "RUNNING", "STOPPED"),
+		strings.Replace(healthy, "\"containers\":", "\"enableExecuteCommand\":true,\"containers\":", 1),
+		strings.Replace(healthy, a.RegistryRef, uri+":latest", 1),
+		strings.Replace(healthy, `"tasks":`, `"failures":[{"reason":"MISSING"}],"tasks":`, 1),
+	} {
+		running = bad
+		if bad == healthy {
+			t.Fatal("inactive running-task mutation")
+		}
+		if _, e := driver.Current(t.Context(), v); e == nil {
+			t.Fatal("accepted a divergent running task")
+		}
+		if e := driver.Apply(t.Context(), v, digest, false); e == nil || writes != 1 {
+			t.Fatal("rewrote during uncertain rollout", e)
+		}
+	}
+	running = healthy
+	for _, page := range []string{`{"taskArns":[]}`, fmt.Sprintf(`{"taskArns":[%q],"nextToken":"another-page"}`, taskARN), fmt.Sprintf(`{"taskArns":[%q,%q]}`, taskARN, taskARN), strings.Replace(listed, "/test/", "/other/", 1)} {
+		listed = page
+		if _, err := driver.Current(t.Context(), v); err == nil {
+			t.Fatal("ambiguous task read")
+		}
+	}
+	// An empty list alone does not prove that the recorded task stopped.
+	stopped := strings.ReplaceAll(healthy, "RUNNING", "STOPPED")
+	stopped = strings.Replace(stopped, `"taskArn":`, `"stoppedAt":1700000000,"taskArn":`, 1)
+	describedService = strings.ReplaceAll(strings.ReplaceAll(sampleService, `"desiredCount":1`, `"desiredCount":0`), `"runningCount":1`, `"runningCount":0`)
+	listed = `{"taskArns":[]}`
+	running = healthy
+	if _, e := driver.VerifyServiceStop(t.Context(), v, []string{taskARN}); !errors.Is(e, domain.ErrWait) {
+		t.Fatal("running task counted as stopped", e)
+	}
+	running = stopped
+	proof, e := driver.VerifyServiceStop(t.Context(), v, []string{taskARN})
+	if e != nil || proof.Tasks != 1 || !domain.Digest(proof.Proof) || proof.Digest != digest || proof.State != "service_stopped" {
+		t.Fatal("no stop receipt", e)
+	}
+	for _, bad := range [][]string{nil, {taskARN, taskARN}, {strings.Replace(taskARN, "test/", "other/", 1)}} {
+		if _, e := driver.VerifyServiceStop(t.Context(), v, bad); !errors.Is(e, domain.ErrDenied) {
+			t.Fatal("invalid task set")
+		}
+	}
+	running = strings.ReplaceAll(stopped, digest, domain.Key("different"))
+	if _, e := driver.VerifyServiceStop(t.Context(), v, []string{taskARN}); !errors.Is(e, domain.ErrStale) {
+		t.Fatal("other image accepted")
+	}
+	running = stopped
+	listed = `{"taskArns":[],"nextToken":"unknown"}`
+	if _, e := driver.VerifyServiceStop(t.Context(), v, []string{taskARN}); !errors.Is(e, domain.ErrUnknown) {
+		t.Fatal("incomplete stop accepted")
+	}
+	describedService = sampleService
+	if _, e := driver.VerifyServiceStop(t.Context(), v, []string{taskARN}); !errors.Is(e, domain.ErrWait) || writes != 1 {
+		t.Fatal("other tasks remain")
+	}
 	wrong := v
 	wrong.Destination.Slot = "other"
 	wrong.Plan.Profile.DestinationHash = domain.Key(wrong.Destination)

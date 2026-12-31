@@ -94,5 +94,6 @@ func assertCloudExport(t *testing.T, j *journal, snapshot Ticket) []byte {
 		!domain.Digest(x.Event) || domain.Sensitive(b) {
 		t.Fatal("incorrect offline review")
 	}
+	assertOfflinePlan(t, j, snapshot, domain.Hash(b), download)
 	return b
 }

@@ -144,6 +144,11 @@ func TestLocalBrowserBoundary(t *testing.T) {
 	do(none, plan, nil, 401, nil)
 	do(b, plan, nil, 403, nil)
 	do(a, ref+domain.Hash(nil)+"/aws-review.json", nil, 409, nil)
+	handoff := ref + entry.Subject + "/aws-review.zip"
+	do(none, handoff, nil, 401, nil)
+	do(b, handoff, nil, 403, nil)
+	do(a, ref+domain.Hash(nil)+"/aws-review.zip", nil, 409, nil)
+	do(a, strings.Replace(handoff, j.profile.Workspace, "other", 1), nil, 404, nil)
 	do(a, strings.Replace(plan, j.profile.Workspace, "other", 1), nil, 404, nil)
 	do(a, ref+domain.Hash(nil)+"/review.zip", nil, 409, nil)
 	res, z := do(b, ref+entry.Subject+"/review.zip", nil, 200, nil)

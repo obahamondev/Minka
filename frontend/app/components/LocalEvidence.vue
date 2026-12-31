@@ -100,6 +100,11 @@ async function navigate(target: string) {
   } else if (target === 'build' || target === 'qa') {
     section.value = 'checks'
     selector = target === 'build' ? '[data-result=build]' : '[data-result=qa]'
+  } else if (target === 'aws') {
+    section.value = 'delivery'
+    await nextTick()
+    await delivery.value?.openPlan(true)
+    return
   } else if (target === 'delivery' || target === 'receipt') {
     section.value = 'delivery'
     await nextTick()

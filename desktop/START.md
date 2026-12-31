@@ -31,13 +31,13 @@ The numbered role switches are local to the Mac window. Only language and theme 
 
 ## AWS review · Revisión de AWS
 
-**After rollback** choose Delivery → AWS plan → Verify plans offline → Save review. Save Event log without changing the ticket. Expand **Bound inputs and missing parameters** to compare both SHA-256 values in the same folder. The plan contains the verified CDK templates and unresolved parameters. Neither file permits a release. A local launch changes the ticket version. Recheck and export both files again if it changes.
+**After rollback** select **AWS plan** next to the last event. Verify plans offline, then choose **Plan and evidence · ZIP** and **Service OCI**. Save both in Downloads. Expand **Verify with the same Minka binary** and select the command. From the extracted Minka folder, run that exact command. If a file already exists, save to an empty folder and adjust both paths. Never replace an earlier handoff.
 
-**Tras revertir**, elige **Abrir recibo → Verificar recibo**. Para guardar el plan, elige Entrega → Plan AWS → Verificar planes sin red → Guardar revisión. Guarda también Registro en la misma carpeta. Abre **Entradas vinculadas y parámetros faltantes**. Compara ambos SHA-256. Si cambia la versión, comprueba y descarga de nuevo ambos archivos. Estas acciones no contactan a AWS.
+**Tras revertir** abre **Plan AWS** junto al último evento y pulsa **Verificar planes sin red**. Guarda **Plan y evidencia · ZIP** y **OCI de servicio** en Descargas. Abre **Verificar con el mismo binario Minka**. Copia la orden y ejecútala en la carpeta descomprimida de Minka. Si el nombre ya existe, usa una carpeta nueva y ajusta las dos rutas.
 
-```sh
-shasum -a 256 Minka-aws-review.json Minka-evidence.json
-```
+`offline_blocked` with `service_bytes_verified=true` confirms local integrity. Share the review SHA-256 independently. An export describes one immutable snapshot. Verify again after a change. A first failed TEST release needs verified stop and cleanup. A rollback needs a previous healthy version and a fresh probe. The AWS account is disconnected, the total price is unknown and the authorized cloud spend is zero.
+
+`offline_blocked` con `service_bytes_verified=true` acredita integridad local. Comparte el SHA-256 de la revisión por separado. Si cambia la versión, verifica y descarga de nuevo. Si falla el primer lanzamiento TEST, verifica la parada y la limpieza. Revertir exige una versión anterior sana y una nueva prueba. La cuenta AWS está desconectada, el costo total es desconocido y el gasto autorizado es cero.
 
 ## GitHub TEST · Optional private reader / Lector privado opcional
 

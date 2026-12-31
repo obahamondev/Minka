@@ -1,6 +1,10 @@
 package awstarget
 
 import (
+	"context"
+	"errors"
+	api "github.com/aws/aws-sdk-go-v2/service/ecs"
+	"github.com/obahamondev/Minka/internal/domain"
 	"regexp"
 	"slices"
 	"strings"
@@ -137,4 +141,151 @@ func stableService(s ecs.Service, d release.Destination) bool {
 		sameNetwork(primary.NetworkConfiguration, s.NetworkConfiguration) &&
 		len(primary.CapacityProviderStrategy)+len(primary.ServiceConnectResources)+len(primary.VolumeConfigurations)+len(primary.VpcLatticeConfigurations) == 0 &&
 		(primary.ServiceConnectConfiguration == nil || !primary.ServiceConnectConfiguration.Enabled)
+}
+
+// running verifies a single service task through provider readback. CloudWatch
+// and the independent HTTP probe remain separate requirements of the broker.
+func (t Targets) running(ctx context.Context, b release.Binding, revision string) (string, error) {
+	d := b.Destination
+	name, ok := strings.CutPrefix(d.Resource, ecsPrefix(d)+"service/"+d.Slot+"/")
+	if !ok || !ecsName.MatchString(name) {
+		return "", domain.ErrDenied
+	}
+	list, err := t.ECS.ListTasks(ctx, &api.ListTasksInput{
+		Cluster: &d.Slot, ServiceName: &name, DesiredStatus: ecs.DesiredStatusRunning, MaxResults: aws.Int32(2),
+	})
+	if err != nil || list == nil || len(list.TaskArns) != 1 || aws.ToString(list.NextToken) != "" {
+		return "", domain.ErrUnknown
+	}
+	id, ok := strings.CutPrefix(list.TaskArns[0], ecsPrefix(d)+"task/"+d.Slot+"/")
+	if !ok || !taskID.MatchString(id) {
+		return "", domain.ErrStale
+	}
+	result, err := t.ECS.DescribeTasks(ctx, &api.DescribeTasksInput{Cluster: &d.Slot, Tasks: list.TaskArns})
+	if err != nil || result == nil || len(result.Failures) != 0 || len(result.Tasks) != 1 {
+		return "", domain.ErrUnknown
+	}
+	task := result.Tasks[0]
+	if aws.ToString(task.TaskArn) != list.TaskArns[0] || aws.ToString(task.ClusterArn) != ecsPrefix(d)+"cluster/"+d.Slot ||
+		aws.ToString(task.Group) != "service:"+name || aws.ToString(task.TaskDefinitionArn) != revision ||
+		task.LaunchType != ecs.LaunchTypeFargate || aws.ToString(task.PlatformVersion) != "1.4.0" || task.EnableExecuteCommand ||
+		len(task.Containers) != 1 {
+		return "", domain.ErrStale
+	}
+	c := task.Containers[0]
+	if aws.ToString(c.Name) != d.Container || aws.ToString(c.TaskArn) != list.TaskArns[0] ||
+		!domain.Digest(aws.ToString(c.ImageDigest)) || aws.ToString(c.Image) != b.Plan.Profile.Registry+"@"+aws.ToString(c.ImageDigest) {
+		return "", domain.ErrStale
+	}
+	if aws.ToString(task.DesiredStatus) != "RUNNING" || aws.ToString(task.LastStatus) != "RUNNING" ||
+		task.HealthStatus != ecs.HealthStatusHealthy || aws.ToString(c.LastStatus) != "RUNNING" ||
+		c.HealthStatus != ecs.HealthStatusHealthy || c.ExitCode != nil {
+		return "", domain.ErrUnknown
+	}
+	return aws.ToString(c.ImageDigest), nil
+}
+
+var taskID = regexp.MustCompile("^[0-9a-f]{32}$")
+
+// ErrNoPredecessor identifies the one explicit no-service response. Timeouts,
+// denied reads and in-flight deployments never prove absence or recovery.
+var ErrNoPredecessor = errors.New("no prior service: verify stop and cleanup, rollback unavailable")
+
+// readService compares the deployment, task and actual running image. A
+// structurally valid but unreviewed network must not inherit a permit.
+func (t Targets) readService(ctx context.Context, b release.Binding) (ecs.Service, string, error) {
+	d := b.Destination
+	r, e := t.ECS.DescribeServices(ctx, &api.DescribeServicesInput{Cluster: &d.Slot, Services: []string{d.Resource}})
+	if e == nil && r != nil && len(r.Services) == 0 && len(r.Failures) == 1 && aws.ToString(r.Failures[0].Arn) == d.Resource && aws.ToString(r.Failures[0].Reason) == "MISSING" {
+		return ecs.Service{}, "", ErrNoPredecessor
+	}
+	if e != nil || r == nil || len(r.Failures) != 0 || len(r.Services) != 1 || !stableService(r.Services[0], d) {
+		return ecs.Service{}, "", domain.ErrUnknown
+	}
+	s := r.Services[0]
+	rev := aws.ToString(s.TaskDefinition)
+	digest, e := t.running(ctx, b, rev)
+	if e != nil {
+		return ecs.Service{}, "", e
+	}
+	if rev == b.Revision && digest != b.Plan.Artifact.Digest {
+		return ecs.Service{}, "", domain.ErrStale
+	}
+	return s, digest, nil
+}
+
+func (t Targets) definition(ctx context.Context, b release.Binding) (*ecs.TaskDefinition, error) {
+	r, e := t.ECS.DescribeTaskDefinition(ctx, &api.DescribeTaskDefinitionInput{TaskDefinition: &b.Revision})
+	if e != nil || r == nil || r.TaskDefinition == nil || aws.ToString(r.TaskDefinition.TaskDefinitionArn) != b.Revision {
+		return nil, domain.ErrUnknown
+	}
+	if !reviewedTask(r.TaskDefinition, b) {
+		return nil, domain.ErrStale
+	}
+	return r.TaskDefinition, nil
+}
+
+// resolvedService is the common read path for a switch, a replay and both
+// sides of the broker's smoke probe. A live process can keep running after
+// its image is removed. A matching task alone cannot prove recoverability.
+func (t Targets) resolvedService(ctx context.Context, b release.Binding) (revision, previous, destination string, err error) {
+	def, err := t.definition(ctx, b)
+	if err != nil {
+		return "", "", "", err
+	}
+	s, prev, err := t.readService(ctx, b)
+	if err != nil {
+		return "", "", "", err
+	}
+	registry := t.ServiceRegistry
+	if registry == nil || registry.Account != t.Account || registry.URI != b.Plan.Profile.Registry ||
+		!domain.Digest(registry.Operation) || domain.Key(registry.Expected) != domain.Key(b.Plan.Artifact) {
+		return "", "", "", domain.ErrDenied
+	}
+	artifact, err := registry.Lookup(ctx, registry.Operation)
+	if err != nil {
+		return "", "", "", err
+	}
+	if domain.Key(artifact) != domain.Key(b.Plan.Artifact) {
+		return "", "", "", domain.ErrStale
+	}
+	network := s.NetworkConfiguration.AwsvpcConfiguration
+	subnets := slices.Clone(network.Subnets)
+	slices.Sort(subnets)
+	container := def.ContainerDefinitions[0]
+	dst := domain.Key("minka.aws.service.v1", b, aws.ToString(def.ExecutionRoleArn),
+		container.LogConfiguration.Options, subnets, network.SecurityGroups, aws.ToString(s.LoadBalancers[0].TargetGroupArn))
+	dst = domain.Key(dst, registry.Operation)
+	prior := aws.ToString(s.TaskDefinition)
+	if prior == b.Revision && t.Fence != nil && t.Fence.Intent.Destination != dst {
+		return "", "", "", domain.ErrStale
+	}
+	return prior, prev, dst, nil
+}
+
+// PlanService is read-only. A nil intent means the target already matches.
+// The protected caller reviews the exact infrastructure, operation and
+// predecessor. Apply reconstructs them immediately before the final fence.
+func (t Targets) PlanService(ctx context.Context, b release.Binding, key string, rollback bool) (*WriteIntent, error) {
+	if !domain.Digest(key) || !t.allows(b) || b.Plan.Profile.Target != "ecs-fargate" ||
+		(t.ServiceRegistry != nil && t.ServiceRegistry.Operation == key) {
+		return nil, domain.ErrDenied
+	}
+	prior, prev, dst, err := t.resolvedService(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	if prior == b.Revision {
+		return nil, nil
+	}
+	if b.Plan.Artifact.Digest == prev {
+		return nil, domain.ErrConflict
+	}
+	action := "ecs:UpdateService"
+	if rollback {
+		action = "ecs:Rollback"
+	}
+	return &WriteIntent{Action: action, Operation: key, Account: t.Account, Region: t.Region, Resource: b.Destination.Resource,
+		Candidate: b.Plan.Artifact.Source, Digest: b.Plan.Artifact.Digest, Artifact: domain.Key(b.Plan.Artifact), Destination: dst,
+		PreviousRevision: prior, PreviousDigest: prev}, nil
 }

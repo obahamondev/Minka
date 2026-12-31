@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import {
   ArrowRight,
   Box,
@@ -9,6 +9,7 @@ import {
   FileCheck2,
   LockKeyhole,
   ShieldCheck,
+  TimerReset,
 } from 'lucide-vue-next'
 import { short, type Entry, type DeliveryPlan } from '../local'
 import { releaseGates, verifyCloudReview } from '../cloudReview'
@@ -29,6 +30,7 @@ const cost = computed(() => props.p.estimate.compute_usd.replace(/0+$/, ''))
 const service = ref(props.initialService)
 const serviceChoice = ref<HTMLButtonElement>()
 function focusService() {
+  service.value = true
   serviceChoice.value?.focus({ preventScroll: true })
   serviceChoice.value?.scrollIntoView({ block: 'center', inline: 'nearest' })
 }
@@ -38,9 +40,21 @@ const selected = computed(() => (service.value ? report.value?.service : report.
 const fault = ref('')
 const state = ref<'ready' | 'checking' | 'failed' | 'verified'>('ready')
 let check: AbortController | undefined
-onBeforeUnmount(() => check?.abort())
+function resetPlan() {
+  check?.abort()
+  check = undefined
+  report.value = undefined
+  state.value = 'ready'
+  fault.value = ''
+}
+watch(() => [props.entry.subject, props.entry.current] as const, (next, old) => {
+  if (next[0] !== old[0] || next[1] !== old[1]) resetPlan()
+})
+onBeforeUnmount(resetPlan)
+const blockers = computed(() => selected.value?.blocked_by ?? releaseGates(service.value, !!web.value))
+
 async function verifyPlan() {
-  if (state.value === 'checking') return
+  if (state.value === 'checking' || !props.entry.current) return
   report.value = undefined
   const request = new AbortController()
   check = request
@@ -48,13 +62,16 @@ async function verifyPlan() {
   const until = setTimeout(() => request.abort(), 15000)
   try {
     const value = await verifyCloudReview(props.entry, props.download, request.signal)
+    if (check !== request) return
     if (request.signal.aborted) throw Error('timeout')
     report.value = value
     state.value = 'verified'
   } catch (error) {
+    if (check !== request) return
     fault.value = request.signal.aborted ? 'timeout' : error instanceof Error ? error.message : 'unknown'
     state.value = 'failed'
   } finally {
+    if (check === request) check = undefined
     clearTimeout(until)
   }
 }
@@ -81,6 +98,25 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
     <span class="lr-chip lr-warning" data-ui="aws-blocked">
       <LockKeyhole :size="13" />{{ tr('Apply blocked', 'Aplicación bloqueada') }}
     </span>
+  </div>
+  <div class="lr-cloud-status" data-ui="cloud-status">
+    <div>
+      <small>{{ tr('AWS account', 'Cuenta AWS') }}</small>
+      <b>{{ tr('Disconnected', 'Sin conexión') }}</b>
+    </div>
+    <div>
+      <small>{{ tr('Cloud approval', 'Aprobación AWS') }}</small>
+      <b>{{ tr('Not granted', 'Pendiente') }}</b>
+    </div>
+    <div>
+      <small>{{ tr('Deployment', 'Despliegue') }}</small>
+      <b>{{ tr('Not deployed', 'Sin desplegar') }}</b>
+    </div>
+    <p>
+      <LockKeyhole :size="15" aria-hidden="true" />
+      {{ tr('An operator must verify a dedicated TEST identity first. Local approval only covers this device.',
+        'Primero, un operador debe verificar una identidad TEST dedicada. La aprobación local solo cubre este equipo.') }}
+    </p>
   </div>
   <div class="lr-cloud-review">
     <div class="lr-cloud-choose" role="group" :aria-label="tr('Review target', 'Destino de revisión')">
@@ -176,15 +212,11 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
         </template>
       </details>
     </section>
-    <div v-if="arm && entry.current" class="lr-group">
-      <a
-        v-if="service && web"
-        class="lr-link"
-        data-artifact="service.oci.tar"
-        :href="download('service.oci.tar')"
-        download="service.oci.tar"
-        ><Download :size="15" />{{ tr('Service OCI', 'OCI de servicio') }} · {{ (web.bytes / 1048576).toFixed(1) }} MiB</a>
-
+    <p v-if="!entry.current" class="lr-warning" data-ui="plan-history">
+      {{ tr('Historical record. Open the latest ticket version to export a new review.',
+        'Versión histórica. Abre la versión actual del ticket para exportar una nueva revisión.') }}
+    </p>
+    <div v-else-if="arm" class="lr-group lr-cloud-actions">
       <button
         type="button"
         class="lr-link"
@@ -202,13 +234,20 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
         }}
       </button>
       <a
+        v-if="service && web"
+        class="lr-link"
+        data-artifact="service.oci.tar"
+        :href="download('service.oci.tar')"
+        download="service.oci.tar"
+        ><Download :size="15" />{{ tr('Service OCI', 'OCI de servicio') }} · {{ (web.bytes / 1048576).toFixed(1) }} MiB</a>
+      <a
         v-if="report"
         class="lr-link"
         data-artifact="aws-review.json"
         :href="download('aws-review.json')"
         download="aws-review.json"
       >
-        <Download :size="15" />{{ tr('Save review', 'Guardar revisión') }}
+        <Download :size="15" />{{ tr('Review JSON', 'Revisión JSON') }}
       </a>
     </div>
     <div role="status" aria-live="polite" aria-atomic="true">
@@ -248,6 +287,24 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
         </p>
       </template>
     </div>
+    <div v-if="web && service && report && entry.current" class="lr-cloud-export">
+      <a
+        class="lr-link"
+        data-artifact="aws-review.zip"
+        :href="download('aws-review.zip')"
+        download="aws-review.zip"
+      >
+        <Download :size="16" />{{ tr('Plan and evidence', 'Plan y evidencia') }} · ZIP
+      </a>
+      <p>{{ tr('Includes the event history. Share the review hash separately.',
+        'Incluye el historial. Comparte la huella de la revisión por separado.') }}</p>
+      <details class="lr-proof">
+        <summary>{{ tr('Verify with the same Minka binary', 'Verificar con el mismo binario Minka') }}</summary>
+        <p>{{ tr('On Mac, save both files to Downloads. From the extracted Minka folder run this offline check.',
+          'En Mac, guarda ambos archivos en Descargas. Desde la carpeta de Minka ejecuta esta verificación sin red.') }}</p>
+        <code data-ui="handoff-command" tabindex="0">./bin/minka aws plan -review {{ report.digest }} -service "$HOME/Downloads/Minka-service.oci.tar" &lt; "$HOME/Downloads/Minka-aws-review.zip"</code>
+      </details>
+    </div>
     <details v-if="selected && report" class="lr-proof">
       <summary>
         {{ tr('Bound inputs and missing parameters', 'Entradas vinculadas y parámetros faltantes') }}
@@ -281,7 +338,7 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
       }}</small></span
     >
     <ArrowRight :size="15" /><span
-      ><Cloud :size="19" />ECS<small>{{ tr('Off', 'Inactivo') }}</small></span
+      ><Cloud :size="19" />ECS<small>{{ tr('Not run', 'Sin ejecutar') }}</small></span
     >
   </div>
   <div class="lr-quote">
@@ -303,14 +360,24 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
       ><b>{{ tr('Unknown', 'Sin medir') }}</b>
     </div>
   </div>
+  <div v-if="service" class="lr-cloud-recovery" data-ui="cloud-recovery">
+    <div class="lr-group"><TimerReset :size="16" aria-hidden="true" />
+      <b>{{ tr('Recovery plan', 'Plan de recuperación') }}</b>
+      <span>{{ tr('Prior release unverified', 'Versión anterior sin verificar') }}</span>
+    </div>
+    <p>{{ tr('First launch without a previous release? Stop the service, confirm all tasks stopped and check cleanup.',
+      'Sin release anterior, detén el servicio, confirma la parada de todas las tareas y verifica la limpieza.') }}</p>
+    <p>{{ tr('Rollback requires a healthy COMPLETED revision. Recheck its running digest and private HTTP probe.',
+      'Revertir exige una revisión COMPLETED sana. Verifica de nuevo el digest en ejecución y la prueba HTTP privada.') }}</p>
+  </div>
   <details class="lr-proof">
-    <summary v-if="service">{{ tr('Service costs to review', 'Costos del servicio por revisar') }}</summary>
+    <summary v-if="service">{{ tr('TEST limits and costs to review', 'Límites y costos de TEST por revisar') }}</summary>
     <summary v-else>{{ p.estimate.region }} · 0.25 vCPU · 0.5 GB · {{ p.estimate.seconds }} s</summary>
     <p v-if="service">
       {{
         tr(
-          'Estimate continuous runtime, private networking, logs, load balancing and overlapping tasks during rollout. The three-minute test rate does not cover a service.',
-          'Cotiza la ejecución continua, red privada, logs, balanceador y tareas simultáneas durante la entrega. La tarifa de una prueba de tres minutos no cubre el servicio.',
+          'Proposed TEST limit: 1 task, 2 during rollout, up to 15 minutes with an independent stop timer. Budget alerts can arrive late. Include ECR, logs, data, load balancing, private endpoints and NAT when used.',
+          'TEST propuesto con 1 tarea, hasta 2 durante el cambio y 15 minutos con parada independiente. Las alertas de presupuesto pueden tardar. Incluye ECR, logs, tráfico, balanceador, endpoints privados y NAT si aplica.',
         )
       }}
     </p>
@@ -328,11 +395,12 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
   <div class="lr-hold">
     <h3>
       {{
-        selected ? tr('Still blocked', 'Siguen pendientes') : tr('Cloud prerequisites', 'Requisitos de nube')
+        tr('Pending checks', 'Controles pendientes')
+      }} · {{ blockers.length
       }}
     </h3>
     <ul>
-      <li v-for="b in selected?.blocked_by ?? releaseGates(service, !!web)" :key="b">
+      <li v-for="b in blockers" :key="b">
         <LockKeyhole :size="13" aria-hidden="true" />{{ cloudBlocks[b] || b }}
       </li>
     </ul>
@@ -358,8 +426,8 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
     <p v-else>
       {{
         tr(
-          'The plan requires a prior healthy digest and a private target. ECS rollback is configured on failure. Verify the restored revision with an independent smoke check.',
-          'El plan exige un digest estable anterior y un destino privado. ECS contempla reversión si falla el despliegue. Verifica la versión restaurada con una prueba independiente.',
+          'A protected release binds the exact ECR bytes, execution role, target group, two private subnets and security group. The independent monitor must confirm recovery.',
+          'La entrega vincula los bytes de ECR, el rol de ejecución, el grupo de destino, dos subredes privadas y el grupo de seguridad. Un monitor independiente debe confirmar la recuperación.',
         )
       }}
     </p>

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/obahamondev/Minka"
 	"github.com/obahamondev/Minka/internal/domain"
+	"github.com/obahamondev/Minka/internal/localrun"
 	"github.com/obahamondev/Minka/internal/pilot"
 	"github.com/obahamondev/Minka/internal/pilotimport"
 	"github.com/obahamondev/Minka/internal/workflow"
@@ -38,6 +39,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	if args[0] == "project" {
 		return checkProject(args[1:])
+	}
+	if args[0] == "aws" {
+		return localrun.AWSCommand(args[1:], os.Stdin, os.Stdout)
 	}
 	if args[0] == "local" {
 		return localCommand(ctx, args[1:])
