@@ -25,6 +25,8 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
     private var views = [WKWebView]()
     private var window: NSWindow!
     private var tabs: NSSegmentedControl!
+    private var visibleRole = 0
+    private var displayChange = 0
     private var tester: Rehearsal?
 
     init?(_ setup: Launch, check: Bool, reader: Bool) {
@@ -78,6 +80,7 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
         for (index,grant) in roles.enumerated() {
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .nonPersistent()
+            if !reader { config.applicationNameForUserAgent = "MinkaLocalDesk/1" }
             config.preferences.javaScriptCanOpenWindowsAutomatically = false
             let view = WKWebView(frame: .zero, configuration: config)
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -163,8 +166,35 @@ final class Desk: NSObject, NSApplicationDelegate, NSWindowDelegate,
     @objc private func selectRole(_ sender: NSMenuItem) { show(sender.tag) }
     private func show(_ index:Int) {
         guard views.indices.contains(index) else { return }
+        guard !reader, index != visibleRole else { return }
+        let previous = views[visibleRole]
+        visibleRole = index
+        displayChange += 1
+        let expected = displayChange
         tabs.selectedSegment = index
         for (i,view) in views.enumerated() { view.isHidden = i != index }
+        // Two appearance bits only. No page-supplied text, identity, ticket,
+        // authorization, storage or callable native bridge crosses sessions.
+        let read = """
+            (() => {
+              const doc = document.documentElement
+              if (location.pathname !== '/local' || !document.querySelector('.lr-shell') ||
+                  !['en','es'].includes(doc.lang) || !['dark','light'].includes(doc.dataset.theme)) return -1
+              return (doc.lang === 'es' ? 2 : 0) + (doc.dataset.theme === 'light' ? 1 : 0)
+            })()
+            """
+        previous.evaluateJavaScript(read) { [weak self] answer, error in
+            guard let self = self, error == nil, self.displayChange == expected,
+                  let mode = answer as? Int, (0...3).contains(mode) else { return }
+            let update = """
+                if (location.pathname !== '/local' || !document.querySelector('.lr-shell')) return
+                const doc = document.documentElement
+                if ((doc.lang === 'es') !== spanish) document.querySelector('.lr-top [data-ui=lang]')?.click()
+                if ((doc.dataset.theme === 'light') !== light) document.querySelector('.lr-top [data-ui=theme]')?.click()
+                """
+            self.views[index].callAsyncJavaScript(update, arguments: ["spanish": mode >= 2, "light": mode % 2 == 1],
+                                                 in: nil, in: .page, completionHandler: nil)
+        }
         if !check { window.makeFirstResponder(views[index]) }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

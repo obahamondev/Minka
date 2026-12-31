@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
-  ArrowRight,
   Check,
   ChevronRight,
   CircleAlert,
@@ -83,8 +82,8 @@ const grants = computed(
   () =>
     ({
       github: tr(
-        'One dedicated repository. A separate reader needs Metadata, Issues and Contents, all read-only. GitHub login uses a different OAuth App.',
-        'Un repositorio específico. El lector independiente requiere Metadata, Issues y Contents de solo lectura. El inicio de sesión usa otra OAuth App.',
+        'This example never contacts GitHub. The separate TEST reader needs a valid read-only grant for Metadata, Issues and Contents in one repository. OAuth login is independent.',
+        'Este ejemplo no contacta a GitHub. El lector TEST independiente requiere acceso vigente de solo lectura a Metadata, Issues y Contents de un repositorio. El inicio OAuth va por separado.',
       ),
       jira: tr(
         'Pin the site and project ID, request Browse Projects and verify the board mapping.',
@@ -106,7 +105,13 @@ const canImport = computed(
       (row.value?.stage === 'awaiting_review' && !!row.value.expires && props.now >= row.value.expires) ||
       ['rejected', 'canceled', 'failed', 'interrupted', 'rolled_back'].includes(row.value?.stage || '')),
 )
-const note = computed(() => (props.notice?.provider === props.provider ? props.notice.code : ''))
+const note = computed(() => {
+  if (caption(selected.value) === 'expired') return 'source_expired'
+  if (caption(selected.value) === 'revoked') return 'source_revoked'
+  if (selected.value.origin?.state === 'closed') return 'closed'
+  return props.notice?.provider === props.provider ? props.notice.code : ''
+})
+const warningNote = computed(() => ['source_revoked', 'source_expired', 'closed'].includes(note.value))
 const pendingVersion = ref(-1)
 function ask(action: SourceAction) {
   pendingVersion.value = selected.value.version
@@ -140,8 +145,8 @@ watch(
     <p class="lr-lead">
       {{
         tr(
-          'Choose a test adapter to read one issue. Changes stay in this workspace.',
-          'Elige un adaptador de prueba para leer un ticket. Los cambios quedan en este espacio.',
+          'Connect a synthetic reader and preview one issue. No provider login or external write.',
+          'Conecta un lector sintético y revisa un ticket. Sin iniciar sesión en el proveedor ni escribir fuera de este equipo.',
         )
       }}
     </p>
@@ -236,8 +241,12 @@ watch(
         <p v-else class="lr-dim">
           {{ tr('Only the creator manages this source.', 'Solo el creador gestiona esta fuente.') }}
         </p>
-        <p class="lr-group lr-good" role="status" v-if="note && note !== 'rate_limited'" data-ui="source-note">
-          <ShieldCheck :size="16" />{{ label(note) }}
+        <p class="lr-group" :class="warningNote ? 'lr-warning' : 'lr-good'" role="status"
+          v-if="note && !selected.retry_at && note !== 'rate_limited'" data-ui="source-note">
+          <CircleAlert v-if="warningNote" :size="16" /><ShieldCheck v-else :size="16" />
+          {{ note === 'closed'
+            ? tr('Issue closed. Reopen the example before importing.', 'Ticket cerrado. Reabre el ejemplo para importar.')
+            : label(note) }}
         </p>
         <details v-if="author && open" class="lr-experiments">
           <summary><Webhook :size="15" /> {{ tr('Test changes and failures', 'Probar cambios y fallos') }}</summary>
@@ -358,15 +367,16 @@ watch(
           </ol>
         </article>
         <article class="lr-card lr-inset lr-access">
-          <div class="lr-group lr-kicker">
+          <div class="lr-group lr-kicker" data-ui="real-disconnected">
             <CloudOff :size="16" />{{ tr('Real provider · Disconnected', 'Proveedor real · Desconectado') }}
           </div>
           <p class="lr-dim">{{ grants }}</p>
           <div class="lr-group">
             <KeyRound :size="15" />{{
-              tr('Setup in the authenticated console', 'Configuración en la consola autenticada')
+              provider === 'github'
+                ? tr('Live read pending · Separate session', 'Lectura real pendiente · Sesión separada')
+                : tr('Requires a separate authenticated console', 'Requiere otra consola autenticada')
             }}
-            <ArrowRight :size="14" /><code>minka serve</code>
           </div>
         </article>
       </div>

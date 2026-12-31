@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   ArrowRight,
   Box,
@@ -25,6 +25,19 @@ const p = computed(() => props.entry.delivery)
 const arm = computed(() => t.value.validation_image)
 const ci = computed(() => p.value?.matched_check)
 const aws = ref(false)
+const plan = ref<InstanceType<typeof LocalCloudReview>>()
+const startWithService = ref(false)
+function openLocal() {
+  aws.value = false
+}
+async function openPlan(service: boolean) {
+  if (aws.value && !service) return
+  startWithService.value = service
+  aws.value = true
+  await nextTick()
+  if (service) plan.value?.focusService()
+}
+defineExpose({ openLocal })
 const trace = ref<'ready' | 'checking' | 'failed' | 'verified'>('ready')
 const digest = ref('')
 let checking: AbortController | undefined
@@ -81,11 +94,11 @@ const path = computed(() => [
 <template>
   <section class="lr-delivery" :data-scan="p?.image_state || 'other_revision'">
     <div class="lr-pills">
-      <button type="button" data-ui="delivery-local" :aria-pressed="!aws" @click="aws = false">
+      <button type="button" data-ui="delivery-local" :aria-pressed="!aws" @click="openLocal">
         <Laptop :size="14" />{{ tr('Local evidence', 'Evidencia local') }}
       </button>
-      <button type="button" data-ui="delivery-aws" :aria-pressed="aws" @click="aws = true">
-        <Cloud :size="14" />{{ tr('AWS plan', 'Plan AWS') }}
+      <button type="button" data-ui="delivery-aws" :aria-pressed="aws" @click="openPlan(false)">
+        <Cloud :size="14" />{{ tr('AWS plan · offline', 'Plan AWS · sin red') }}
       </button>
     </div>
     <template v-if="!aws">
@@ -99,8 +112,8 @@ const path = computed(() => [
         <span class="lr-symbol"><Laptop :size="21" /></span>
         <div>
           <h2>{{ tr('Local service', 'Servicio local') }}</h2>
-          <p class="lr-dim">
-            {{ tr('One private port · 180 s maximum', 'Un puerto privado · máximo 180 s') }}
+          <p class="lr-dim" data-ui="native-target">
+            {{ tr('Native binary · loopback · up to 180 s', 'Binario nativo · loopback · hasta 180 s') }}
           </p>
         </div>
         <span
@@ -291,12 +304,34 @@ const path = computed(() => [
           </details>
         </section>
       </div>
-      <button class="lr-link" @click="aws = true">
-        {{ tr('Review service image and AWS plan', 'Revisar imagen del servicio y plan AWS') }} <ArrowRight :size="15" />
-      </button>
+      <div v-if="p" class="lr-package" data-ui="local-service-image">
+        <span class="lr-symbol arm"><Container :size="21" /></span>
+        <div>
+          <h2>{{ tr('Service image', 'Imagen de servicio') }}</h2>
+          <p class="lr-dim">Linux · ARM64 · HTTP</p>
+        </div>
+        <code class="mono">{{ t.service_image ? short(t.service_image.manifest) : tr('Pending', 'Pendiente') }}</code>
+        <div class="lr-span">
+          <p class="lr-dim">
+            {{ !t.service_image
+              ? tr('Packaging follows QA. The local launch uses a native binary.',
+                'La imagen se crea tras la QA. La ejecución local usa el binario nativo.')
+              : p.matched_service
+                ? tr('A separate CI run matches this image. AWS has no release approval.',
+                  'Una ejecución de CI coincide con esta imagen. AWS sigue sin autorización.')
+                : tr('Image built. Container health and scan are unverified. AWS is blocked.',
+                  'Imagen generada. Falta verificar la salud y el análisis del contenedor. AWS bloqueado.') }}
+          </p>
+          <button type="button" data-ui="service-plan" class="lr-link" @click="openPlan(true)">
+            {{ tr('Review service image and AWS plan', 'Revisar imagen del servicio y plan AWS') }} <ArrowRight :size="15" />
+          </button>
+        </div>
+      </div>
     </template>
     <LocalCloudReview
       v-else-if="p"
+      ref="plan"
+      :initial-service="startWithService"
       :key="entry.subject"
       :entry="entry"
       :lang="lang"

@@ -15,6 +15,7 @@ import { releaseGates, verifyCloudReview } from '../cloudReview'
 
 const props = defineProps<{
   entry: Entry
+  initialService: boolean
   p: DeliveryPlan
   lang: 'en' | 'es'
   download: (name: string) => string
@@ -25,7 +26,13 @@ const arm = computed(() => t.value.validation_image)
 const web = computed(() => t.value.service_image)
 const scan = computed(() => props.p.matched_service)
 const cost = computed(() => props.p.estimate.compute_usd.replace(/0+$/, ''))
-const service = ref(false)
+const service = ref(props.initialService)
+const serviceChoice = ref<HTMLButtonElement>()
+function focusService() {
+  serviceChoice.value?.focus({ preventScroll: true })
+  serviceChoice.value?.scrollIntoView({ block: 'center', inline: 'nearest' })
+}
+defineExpose({ focusService })
 const report = shallowRef<Awaited<ReturnType<typeof verifyCloudReview>>>()
 const selected = computed(() => (service.value ? report.value?.service : report.value?.check))
 const fault = ref('')
@@ -80,7 +87,7 @@ const cloudBlocks = computed<Record<string, string>>(() => ({
       <button type="button" data-ui="target-check" :aria-pressed="!service" @click="service = false">
         <FileCheck2 :size="16" /> {{ tr('One-shot QA', 'QA puntual') }}
       </button>
-      <button type="button" data-ui="target-service" :aria-pressed="service" @click="service = true">
+      <button ref="serviceChoice" type="button" data-ui="target-service" :aria-pressed="service" @click="service = true">
         <Cloud :size="16" /> {{ tr('Service', 'Servicio') }}
       </button>
     </div>

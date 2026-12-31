@@ -91,6 +91,8 @@ const {
 } = useLocal()
 const lang = ref<'en' | 'es'>('en')
 const dark = ref(true)
+// This hint only controls shortcut labels. Authority always comes from the session.
+const desktop = import.meta.client && navigator.userAgent.includes('MinkaLocalDesk/1')
 const panel = ref<'ticket' | 'board' | 'sources'>('ticket')
 const provider = ref<Provider>('github')
 const boundSource = (origin: Origin) => snap.value?.sources.find((s) => s.target.provider === origin.provider)
@@ -114,6 +116,15 @@ const alertState = (stage: string) =>
   ['failed', 'rejected', 'interrupted', 'canceled', 'closure_unconfirmed'].includes(stage)
 const disabled = computed(() => pending.value || !!unsure.value || !!unresolved.value)
 const navigation = computed(() => !!snap.value?.tickets.length)
+// Never switch a reviewer away from an open ticket or select a decision from SSE.
+const queued = computed(() => {
+  if (role.value !== 'reviewer' || !snap.value) return
+  return snap.value.tickets.find((row) =>
+    (row.stage === 'awaiting_review' || row.stage === 'awaiting_release') &&
+    (row.expires || 0) > now.value && !staleOrigin(row.origin) &&
+    (panel.value !== 'ticket' || row.id !== selected.value || !entry.value?.current),
+  )
+})
 const canRevise = computed(
   () =>
     author.value &&
@@ -128,14 +139,15 @@ const canRevise = computed(
     ].includes(state.value),
 )
 const stages = computed(() => [
-  { name: tr('Triage', 'Clasificación'), icon: ListChecks, done: 'routed', active: ['intake', 'triage'] },
-  { name: tr('Design', 'Diseño'), icon: FileText, done: 'manifest_sealed', active: [] },
-  { name: tr('Review', 'Revisión'), icon: FileCheck2, done: 'spec_approved', active: ['awaiting_review'] },
-  { name: tr('Develop', 'Desarrollo'), icon: Braces, done: 'candidate_recorded', active: ['developing'] },
-  { name: tr('Build', 'Compilar'), icon: Box, done: 'build_passed', active: ['building'] },
-  { name: 'QA', icon: TestTubeDiagonal, done: 'acceptance_passed', active: ['testing'] },
+  { name: tr('Triage', 'Clasificación'), view: 'requirements', icon: ListChecks, done: 'routed', active: ['intake', 'triage'] },
+  { name: 'SPEC', view: 'technical', icon: FileText, done: 'manifest_sealed', active: [] },
+  { name: tr('Review', 'Revisión'), view: 'review', icon: FileCheck2, done: 'spec_approved', active: ['awaiting_review'] },
+  { name: tr('Develop', 'Desarrollo'), view: 'code', icon: Braces, done: 'candidate_recorded', active: ['developing'] },
+  { name: tr('Build', 'Compilar'), view: 'build', icon: Box, done: 'build_passed', active: ['building'] },
+  { name: 'QA', view: 'qa', icon: TestTubeDiagonal, done: 'acceptance_passed', active: ['testing'] },
   {
     name: tr('Local release', 'Entrega local'),
+    view: 'delivery',
     icon: PackageCheck,
     done: 'health_passed',
     active: ['packaging', 'awaiting_release', 'starting', 'probing', 'live', 'stopping'],
@@ -198,8 +210,8 @@ const nextStep = computed(() => {
           )
         : author.value
           ? tr(
-              'Switch to Reviewer to inspect the scope and approve this exact design.',
-              'Pasa a Revisor para comprobar el alcance y aprobar este diseño exacto.',
+              'Open this ticket as Reviewer. Compare the SPEC with the three tests, then approve or request changes.',
+              'Abre el ticket como Revisor. Compara la SPEC con las tres pruebas y aprueba o pide cambios.',
             )
           : tr(
               'Check the scope and locked tests before generating one Go file.',
@@ -210,8 +222,8 @@ const nextStep = computed(() => {
         ? tr('Request a new review of the existing package.', 'Solicita otra revisión del mismo paquete.')
         : author.value
           ? tr(
-              'The reviewer must examine the commit and authorize one local launch.',
-              'El revisor debe verificar el commit y autorizar un inicio local.',
+              'Switch to Reviewer to check the commit and decide whether to start the local service.',
+              'Pasa a Revisor para comprobar el commit y decidir si inicias el servicio local.',
             )
           : tr(
               'Review the diff and independent checks. A launch will rebuild and compare the binary.',
@@ -234,8 +246,8 @@ const nextStep = computed(() => {
       )
     case 'packaging':
       return tr(
-        'Compiling the ARM64 test image offline and sealing the service package.',
-        'Compilando la imagen ARM64 de pruebas sin red y sellando el paquete del servicio.',
+        'Building separate QA and service images offline and sealing the local package.',
+        'Preparando por separado las imágenes de QA y servicio sin red y sellando el paquete local.',
       )
     case 'starting':
       return tr(
@@ -246,8 +258,8 @@ const nextStep = computed(() => {
       return tr('Checking GET, POST and an unknown route.', 'Verificando GET, POST y una ruta desconocida.')
     case 'live':
       return tr(
-        'Three HTTP checks passed. Roll back now or wait for automatic closure.',
-        'Pasaron tres pruebas HTTP. Revierte ahora o espera al cierre automático.',
+        'The local binary passed three HTTP checks. Roll back now or wait for automatic closure.',
+        'El binario local pasó tres pruebas HTTP. Revierte ahora o espera al cierre automático.',
       )
     case 'stopping':
       return tr('Stopping the process and checking its port.', 'Deteniendo el proceso y verificando el puerto.')
@@ -298,9 +310,16 @@ function openForm(kind: 'create' | 'revise') {
   preview.value = undefined
   error.value = ''
   replayed.value = false
+  focusScreen()
 }
 function focusScreen() {
-  void nextTick(() => document.querySelector<HTMLElement>('.lr-content h1')?.focus())
+  void nextTick(() => focusTarget('.lr-content h1'))
+}
+function focusTarget(selector: string) {
+  const target = document.querySelector<HTMLElement>(selector)
+  if (!target) return
+  target.focus({ preventScroll: true })
+  target.scrollIntoView({ block: 'start', inline: 'nearest' })
 }
 function openSources(which: Provider = provider.value) {
   provider.value = which
@@ -348,14 +367,26 @@ async function view(id: string, version = 0) {
   panel.value = 'ticket'
   await choose(id, version)
   await nextTick()
-  document.querySelector<HTMLElement>('#local-ticket')?.focus()
+  focusTarget('#local-ticket')
+}
+async function openQueued(id: string) {
+  if (disabled.value || queued.value?.id !== id) return
+  await view(id)
+  // Read the server's current version again before navigating to its evidence.
+  if (current.value && ticket.value?.id === id && !expired.value && !blockedSource.value) {
+    if (state.value === 'awaiting_review') show('technical')
+    else if (state.value === 'awaiting_release') show('checks')
+  }
 }
 function confirmTicket() {
   if (form.value && preview.value && !revisionChanged.value) void submit(prepare(form.value))
 }
 function show(kind: string) {
-  inspector.value?.open(kind)
-  document.querySelector<HTMLElement>('.lr-details')?.scrollIntoView({ block: 'nearest' })
+  if (kind === 'decision' || (kind === 'review' && !progress.value.has('spec_approved'))) {
+    focusTarget('.lr-gate')
+    return
+  }
+  void inspector.value?.navigate(kind === 'review' ? 'history' : kind)
 }
 watchEffect(() => {
   if (import.meta.client) {
@@ -513,6 +544,15 @@ function leave() {
         </div>
       </aside>
       <main class="lr-content">
+        <div v-if="queued" class="lr-next" data-ui="queued">
+          <span class="lr-group" role="status">
+            <Inbox :size="17" />{{ label(queued.stage) }} · {{ queued.id }} · r{{ queued.revision }}
+            <b class="mono">{{ queued.path }}</b>
+          </span>
+          <Button size="sm" :disabled="disabled" data-ui="queued-open" @click="openQueued(queued.id)">
+            {{ tr('Open', 'Abrir') }} {{ queued.id }} <ArrowRight :size="15" />
+          </Button>
+        </div>
         <div v-if="replayed && panel === 'ticket'" class="lr-group lr-good" role="status" data-ui="reconciled">
           <CircleCheck :size="16" />{{
             tr(
@@ -563,8 +603,8 @@ function leave() {
           <p class="lr-dim">
             {{
               tr(
-                'Use synthetic data. This workspace generates one small Go service, checks it and can run it for up to three minutes on this computer.',
-                'Usa datos sintéticos. Este espacio genera un servicio pequeño en Go, lo verifica y puede ejecutarlo en este equipo hasta tres minutos.',
+                'Use synthetic data. Review the SPEC, build a Go service and try it on this computer for up to three minutes.',
+                'Usa datos sintéticos. Revisa la SPEC, compila un servicio Go y pruébalo en este equipo hasta tres minutos.',
               )
             }}
           </p>
@@ -641,8 +681,8 @@ function leave() {
               <p class="lr-dim">
                 {{
                   tr(
-                    'The test source is locked before code generation. Another role must approve the resulting design.',
-                    'Las pruebas se fijan antes de generar código. Otro rol debe aprobar el diseño resultante.',
+                    'Creating the ticket seals the SPEC and these tests. The separate Reviewer session decides whether to generate code.',
+                    'Crear el ticket fija la SPEC y las pruebas. La sesión de Revisor decide si se genera el código.',
                   )
                 }}
               </p>
@@ -741,17 +781,20 @@ Cache-Control: no-store
               :class="{ past: progress.has(step.done), current: step.active.includes(state) }"
               :aria-current="step.active.includes(state) ? 'step' : undefined"
             >
-              <span
-                ><Check v-if="progress.has(step.done)" :size="16" /><component :is="step.icon" v-else :size="16"
-              /></span>
-              <b>{{ step.name }}</b
-              ><i class="sr-only">{{
-                progress.has(step.done)
-                  ? tr('Completed', 'Completada')
-                  : step.active.includes(state)
-                    ? tr('Current', 'Actual')
-                    : tr('Pending', 'Pendiente')
-              }}</i>
+              <button type="button" :data-stage-link="step.view" @click="show(step.view)">
+                <span>
+                  <Check v-if="progress.has(step.done)" :size="16" />
+                  <component :is="step.icon" v-else :size="16" />
+                </span>
+                <b>{{ step.name }}</b>
+                <i class="sr-only">{{
+                  progress.has(step.done)
+                    ? tr('Completed', 'Completada')
+                    : step.active.includes(state)
+                      ? tr('Current', 'Actual')
+                      : tr('Pending', 'Pendiente')
+                }}</i>
+              </button>
             </li>
           </ol>
           <div class="lr-board">
@@ -763,9 +806,10 @@ Cache-Control: no-store
               :download="download"
               :locked="disabled"
               @visit="view(ticket.id, $event)"
+              @decision="show('decision')"
             />
             <aside class="lr-right">
-              <section v-if="!current" class="lr-card lr-gate">
+              <section v-if="!current" class="lr-card lr-gate" tabindex="-1" :aria-label="label(state)">
                 <p class="lr-kicker">{{ tr('Historical snapshot', 'Versión anterior') }}</p>
                 <h2>{{ label(state) }}</h2>
                 <p>
@@ -778,6 +822,8 @@ Cache-Control: no-store
               <section
                 v-else
                 class="lr-card lr-gate"
+                tabindex="-1"
+                :aria-label="label(state)"
                 :class="{
                   attention: alertState(state) || expired,
                   success: state === 'live' || state === 'rolled_back',
@@ -801,6 +847,18 @@ Cache-Control: no-store
                   />{{ label(state) }}
                 </h2>
                 <p>{{ blockedSource && state.startsWith('awaiting') ? label('source_blocked') : nextStep }}</p>
+                <div v-if="author && !expired && !blockedSource && state.startsWith('awaiting')" class="lr-handoff" data-ui="handoff">
+                  <kbd v-if="desktop" aria-label="Command 2">⌘2</kbd>
+                  {{ label('reviewer') }} · {{ ticket.id }} · r{{ ticket.revision }}
+                </div>
+                <button v-if="blockedSource && ticket.design.origin && state !== 'rolled_back'" class="lr-link"
+                  type="button" data-ui="inspect-source" @click="openSources(ticket.design.origin.provider)">
+                  <Link2 :size="15" />{{ tr('Check source access', 'Ver acceso de origen') }} <ArrowRight :size="14" />
+                </button>
+                <button v-else-if="state === 'awaiting_review'" class="lr-link" type="button"
+                  data-ui="open-spec" @click="show('technical')">
+                  <FileText :size="15" />{{ tr('Read SPEC', 'Leer SPEC') }} <ArrowRight :size="14" />
+                </button>
                 <p v-if="ticket.problem" class="lr-warning">{{ label(ticket.problem) }}</p>
                 <code v-if="state === 'live'" class="lr-live-address" data-ui="address"
                   >http://{{ ticket.launch.address }}{{ ticket.design.draft.path }}</code
@@ -883,6 +941,10 @@ Cache-Control: no-store
                     @click="ask('cancel')"
                     ><X :size="14" />{{ actionText.cancel }}</Button
                   >
+                  <Button v-if="state === 'rolled_back' && entry.delivery && ticket.launch.closed && !ticket.problem && ticket.launch.checks?.length === 3 && ticket.validation_image"
+                    data-ui="receipt-link" variant="primary" @click="show('receipt')">
+                    <ShieldCheck :size="16" />{{ tr('Open receipt', 'Abrir recibo') }}
+                  </Button>
                   <Button v-if="state === 'rolled_back'" data-ui="open-history" @click="show('history')"
                     >{{ tr('Inspect history', 'Ver historial') }}<ChevronRight :size="15"
                   /></Button>
@@ -919,6 +981,9 @@ Cache-Control: no-store
         <div v-else-if="!navigation" class="lr-wait">
           <Inbox :size="32" />
           <h1>{{ tr('Review queue is clear', 'Sin revisiones pendientes') }}</h1>
+          <div v-if="desktop" class="lr-handoff" data-ui="start-owner">
+            <kbd aria-label="Command 1">⌘1</kbd>{{ label('creator') }}
+          </div>
           <p>
             {{
               tr(
@@ -945,16 +1010,16 @@ Cache-Control: no-store
         <p v-if="pendingDecision.action === 'approve'">
           {{
             tr(
-              'Generate one Go file, build it and package the independent tests as an ARM64 image. Starting the service requires another decision.',
-              'Genera un archivo Go, compílalo y empaqueta las pruebas independientes en una imagen ARM64. Iniciar el servicio requiere otra decisión.',
+              'Generate one Go file and check the same commit independently. Package QA and the service as separate ARM64 images. Starting the local binary requires another decision.',
+              'Genera un archivo Go y verifica el mismo commit por separado. Empaqueta QA y el servicio en imágenes ARM64 distintas. El binario local requiere otra decisión para iniciarse.',
             )
           }}
         </p>
         <p v-else-if="pendingDecision.action === 'release'">
           {{
             tr(
-              'Start this exact package on a temporary loopback port. It will close automatically within three minutes. No external deployment.',
-              'Inicia este paquete exacto en un puerto temporal de loopback. Se cerrará automáticamente en tres minutos. Sin despliegue externo.',
+              'Run this package’s native binary on 127.0.0.1 for up to three minutes. Neither container runs. AWS stays blocked.',
+              'Ejecuta el binario nativo de este paquete en 127.0.0.1 hasta tres minutos. Los contenedores no se inician. AWS sigue bloqueado.',
             )
           }}
         </p>

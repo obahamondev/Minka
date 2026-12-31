@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import {
   ArrowRight,
   Box,
@@ -29,7 +29,9 @@ const props = defineProps<{
   download: (name: string) => string
   locked: boolean
 }>()
-const emit = defineEmits<{ visit: [version: number] }>()
+const emit = defineEmits<{ visit: [version: number]; decision: [] }>()
+const panel = ref<HTMLElement>()
+const delivery = ref<InstanceType<typeof LocalDelivery>>()
 const t = computed(() => props.entry.ticket)
 const tr = (en: string, es: string) => (props.lang === 'es' ? es : en)
 const label = (id: string) => labels[id]?.[props.lang === 'es' ? 1 : 0] || id.replaceAll('_', ' ')
@@ -88,7 +90,32 @@ const order = computed(() => [...props.entry.events].reverse())
 function open(name: string) {
   section.value = name
 }
-defineExpose({ open })
+// Explicit navigation moves focus. SSE updates never impersonate user input.
+async function navigate(target: string) {
+  let selector = '[data-view][aria-pressed=true]'
+  if (target === 'technical') {
+    section.value = 'design'
+    design.value = 'technical'
+    selector = '[data-design=technical]'
+  } else if (target === 'build' || target === 'qa') {
+    section.value = 'checks'
+    selector = target === 'build' ? '[data-result=build]' : '[data-result=qa]'
+  } else if (target === 'delivery' || target === 'receipt') {
+    section.value = 'delivery'
+    await nextTick()
+    delivery.value?.openLocal()
+    selector = target === 'receipt' ? '[data-ui=trace-check]' : '[data-ui=delivery-local]'
+  } else {
+    section.value = target
+    if (target === 'code') code.value = 'patch'
+  }
+  await nextTick()
+  const destination = panel.value?.querySelector<HTMLElement>(selector)
+  if (!destination) return
+  destination.focus({ preventScroll: true })
+  destination.scrollIntoView({ block: 'start', inline: 'nearest' })
+}
+defineExpose({ open, navigate })
 function showTests() {
   code.value = 'tests'
   section.value = 'code'
@@ -96,7 +123,7 @@ function showTests() {
 </script>
 
 <template>
-  <section class="lr-card lr-details" :aria-label="tr('Ticket evidence', 'Evidencias del ticket')">
+  <section ref="panel" class="lr-card lr-details" :aria-label="tr('Ticket evidence', 'Evidencias del ticket')">
     <nav class="lr-tabs" :aria-label="tr('Ticket sections', 'Secciones del ticket')">
       <button
         v-for="s in steps"
@@ -287,7 +314,8 @@ function showTests() {
         <div v-if="t.candidate" class="lr-hash">
           <GitCommitHorizontal :size="19" /><code>{{ t.candidate.Head }}</code>
         </div>
-        <section v-for="(result, i) in results" :key="i" class="lr-receipt">
+        <section v-for="(result, i) in results" :key="i" class="lr-receipt" :data-result="i ? 'qa' : 'build'"
+          tabindex="-1" :aria-label="result.label">
           <div class="lr-between">
             <b>{{ result.label }}</b>
             <span
@@ -335,7 +363,7 @@ function showTests() {
           >
         </details>
       </section>
-      <LocalDelivery v-else-if="section === 'delivery'" :entry="entry" :lang="lang" :download="download" />
+      <LocalDelivery ref="delivery" v-else-if="section === 'delivery'" :entry="entry" :lang="lang" :download="download" />
       <section v-else>
         <div class="lr-between">
           <h2>{{ tr('Immutable history', 'Historial inmutable') }}</h2>
@@ -367,6 +395,13 @@ function showTests() {
           </li>
         </ol>
       </section>
+    </div>
+    <div class="lr-return" v-if="entry.current">
+      <button type="button" data-ui="back-decision" class="lr-link" @click="emit('decision')">
+        <ShieldCheck :size="15" />
+        {{ tr('Decision & status', 'Decisión y estado') }} · {{ t.id }} · r{{ t.revision }}
+        <ArrowRight :size="14" />
+      </button>
     </div>
     <footer class="lr-files">
       <span class="lr-group"><ShieldCheck :size="15" /> {{ tr('Evidence', 'Evidencia') }}</span>

@@ -156,6 +156,7 @@ export async function localJourney(bin, out) {
     // First inspect a hand-authored request, then import the single issue.
     // Only the test transport is synthetic. Use the installed API and journal.
     await ui(a, 'sources').click()
+    await expect(ui(a, 'real-disconnected')).toContainText('Disconnected')
     await expect(a.locator('[data-provider="github"]')).toHaveAttribute('aria-pressed', 'true')
     await ui(a, 'source-connect').focus()
     await a.keyboard.press('Enter')
@@ -200,6 +201,13 @@ export async function localJourney(bin, out) {
     await expect(ui(a, 'approve')).toHaveCount(0)
     await observe(b, 'local-review')
     log.checks.push('one ticket after lost acknowledgement', 'reviewer sees the update over SSE')
+    await expect(ui(a, 'handoff')).toContainText('LAB-1')
+    await expect(b.locator('[data-stage-link]')).toHaveCount(7)
+    await b.locator('[data-stage-link=technical]').press('Enter')
+    await expect(b.locator('[data-design=technical]')).toBeFocused()
+    await expect(b.locator('.lr-reader')).toContainText('GET /pulse')
+    await ui(b, 'back-decision').press('Enter')
+    await expect(b.locator('.lr-gate')).toBeFocused()
     await view(b, 'design')
     for (const which of ['technical', 'data_model', 'functional', 'architecture'])
       await b.locator('[data-design="' + which + '"]').click()
@@ -235,7 +243,10 @@ export async function localJourney(bin, out) {
     await view(b, 'code')
     await expect(b.locator('.lr-code pre')).toContainText('func routes()')
     await observe(b, 'local-code')
-    await view(b, 'checks')
+    await b.locator('[data-stage-link=build]').press('Enter')
+    await expect(b.locator('[data-result=build]')).toBeFocused()
+    await b.locator('[data-stage-link=qa]').press('Enter')
+    await expect(b.locator('[data-result=qa]')).toBeFocused()
     await expect(b.locator('.lr-receipt').first()).toContainText('exit 0')
     await observe(b, 'local-checks')
     const pack = await download(a, 'package.zip')
@@ -308,6 +319,12 @@ export async function localJourney(bin, out) {
       archive: image.archive,
       scan: receipt.delivery.image_state,
     }
+    await expect(ui(a, 'native-target')).toContainText('Native binary')
+    await ui(a, 'service-plan').press('Enter')
+    await expect(ui(a, 'target-service')).toBeFocused()
+    await expect(ui(a, 'target-service')).toHaveAttribute('aria-pressed', 'true')
+    await expect(ui(a, 'service-no-match')).toBeVisible()
+    await ui(a, 'delivery-local').press('Enter')
     await ui(a, 'delivery-aws').focus()
     await a.keyboard.press('Enter')
     await expect(ui(a, 'aws-blocked')).toBeVisible()
@@ -503,8 +520,8 @@ export async function localJourney(bin, out) {
     log.evidence = sha(finalData)
     log.events = final.events.length
     log.http = final.ticket.launch.checks
-    await view(d, 'delivery')
-    await ui(d, 'delivery-local').click()
+    await ui(d, 'receipt-link').press('Enter')
+    await expect(ui(d, 'trace-check')).toBeFocused()
     // Alter a single intercepted, synthetic read. Leave the journal intact.
     // A fresh hash of the wrong decision must also fail the snapshot check.
     const endpoint = await d.locator('[data-artifact="evidence.json"]').evaluate((a) => a.href)
@@ -587,6 +604,7 @@ export async function localJourney(bin, out) {
     await ui(c, 'source-revoke').click()
     await ui(c, 'source-accept').click()
     await expect(ui(c, 'source-connect')).toBeVisible()
+    await expect(ui(c, 'source-note')).toHaveClass(/lr-warning/)
     await expect(ui(c, 'source-import')).toHaveCount(0)
     await ui(d, 'sources').click()
     await expect(d.locator('[data-provider="github"]')).toContainText('Reader revoked')
@@ -598,7 +616,10 @@ export async function localJourney(bin, out) {
       await ui(c, 'confirm').click()
       await stage(c, 'awaiting_review')
       if (provider === 'jira') {
-        await d.locator('[data-ticket="LAB-2"]').click()
+        await expect(ui(d, 'queued')).toContainText('LAB-2')
+        await expect(ui(d, 'approve')).toHaveCount(0)
+        await ui(d, 'queued-open').press('Enter')
+        await expect(d.locator('[data-design=technical]')).toBeFocused()
         await stage(d, 'awaiting_review')
         await ui(d, 'approve').click()
         await expect(ui(d, 'decide')).toBeEnabled()
